@@ -2,7 +2,11 @@
 /**
  * 模型配置：两层结构，全部来自/写入 settings/models.json
  *   Vendor  → 厂商：baseURL + apiKeyEnv（环境变量名）
- *   ModelDef → 模型：modelId + path + 类别与输入模态，归属某个 vendor
+ *   ModelDef → 模型：modelId + path + 类别与输入模态
+ *
+ * 这里只回答「有哪些模型、怎么连、有什么能力」；
+ * 「各类别默认用哪个模型」和「类别级默认参数」都在「模型偏好」里设置，
+ * 避免默认标记散落在按厂商分组的多张卡片上。
  *
  * 数据源是 models store：打开时 load() 取最新配置做本地草稿；
  * 保存成功后再 load() 刷新 store，选中模型即时生效。
@@ -12,12 +16,12 @@
 
 // ———————————— imports ————————————
 import { computed, onMounted, reactive, ref, toRaw } from 'vue'
-import { MODALITIES, MODEL_CATEGORIES, PROTOCOLS, isProtocol } from '@pkg/models/types.ts'
+import { IMG_PROTOCOLS, isProtocol, LANG_PROTOCOLS, MODALITIES, MODEL_CATEGORIES } from '@pkg/models/types.ts'
 import { setVendors } from '@ui/http'
 import { useModelsStore } from '@ui/stores/models.ts'
 
 import type { Ref } from 'vue'
-import type { Modality, ModelCategory, Protocol, Vendor } from '@pkg/models/types.ts'
+import type { Modality, ModelCategory, ModelDef, Protocol, Vendor } from '@pkg/models/types.ts'
 
 // ============================================================================
 // states
@@ -39,6 +43,8 @@ const protocolLabels: Record<Protocol, string> = {
   'openai-chat': 'OpenAI Chat',
   'openai-responses': 'OpenAI Responses',
   anthropic: 'Anthropic',
+  'openai-img': 'OpenAI 图片（同步）',
+  'dashscope-img-async': 'DashScope 图片（异步）',
 }
 
 const models = useModelsStore()
@@ -106,6 +112,19 @@ function removeModel(vendorId: string, modelId: string): void {
   if (idx !== -1) v.models.splice(idx, 1)
 }
 
+/** 类别 → 可选协议子集：图片模型只能选图片协议，其余暂用语言协议。 */
+function protocolsFor(category: ModelCategory): readonly Protocol[] {
+  return category === 'image' ? IMG_PROTOCOLS : LANG_PROTOCOLS
+}
+
+/** 切换类别后，当前协议不在新子集内则重置为首项，避免留下非法组合。 */
+function handleCategoryChange(m: ModelDef): void {
+  const allowed = protocolsFor(m.category)
+  if (allowed.includes(m.protocol)) return
+  const fallback = allowed[0]
+  if (fallback !== undefined) m.protocol = fallback
+}
+
 // —— 校验 & 保存 ——
 
 function validate(): string | null {
@@ -118,6 +137,7 @@ function validate(): string | null {
       if (!m.modelId.trim()) return `厂商 ${v.name} 有未填写 modelId 的模型`
       if (!m.path.startsWith('/')) return `模型 ${m.modelId || '(未填)'} 的 path 必须以 / 开头`
       if (!isProtocol(m.protocol)) return `模型 ${m.modelId || '(未填)'} 的协议无效`
+      if (!protocolsFor(m.category).includes(m.protocol)) return `模型 ${m.modelId || '(未填)'} 的协议与类别不匹配`
       if (m.inputModalities.length === 0) return `模型 ${m.modelId || '(未填)'} 至少需要选择一种输入模态`
     }
   }
@@ -245,14 +265,14 @@ onMounted(async () => {
               <label class="field protocol-field">
                 <span class="field-label">协议</span>
                 <select v-model="m.protocol" class="input input-sm select">
-                  <option v-for="protocol in PROTOCOLS" :key="protocol" :value="protocol">
+                  <option v-for="protocol in protocolsFor(m.category)" :key="protocol" :value="protocol">
                     {{ protocolLabels[protocol] }}
                   </option>
                 </select>
               </label>
               <label class="field category-field">
                 <span class="field-label">模型类别</span>
-                <select v-model="m.category" class="input input-sm select">
+                <select v-model="m.category" class="input input-sm select" @change="handleCategoryChange(m)">
                   <option v-for="category in MODEL_CATEGORIES" :key="category" :value="category">
                     {{ categoryLabels[category] }}
                   </option>

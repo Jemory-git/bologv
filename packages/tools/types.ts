@@ -5,6 +5,7 @@
  * 新增一个 tool = 在 impl/ 下加文件导出 Tool 对象 + discover.ts 清单加一行。
  */
 
+import type { IMGMService } from '@pkg/models/image/types.ts'
 import type { LLMService } from '@pkg/models/language/types.ts'
 import type { ModelCategory, Modality } from '@pkg/models/types.ts'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
@@ -21,6 +22,8 @@ export interface ToolFsApi {
   readAsBase64(relPath: string): Promise<{ mime: string; data: string }>
   /** 写入文本文件；目录不存在时自动创建。 */
   writeText(relPath: string, content: string): Promise<void>
+  /** 写入二进制文件（base64 入参）；目录不存在时自动创建。用于保存生成的图片等字节产物。 */
+  writeBinary(relPath: string, base64: string): Promise<void>
   /** 列出目录下的条目。 */
   listDir(relPath: string): Promise<{ name: string; isDir: boolean }[]>
   /** 文件/目录元信息。 */
@@ -94,13 +97,15 @@ export interface ModelRequirement {
 export interface ToolRunContext {
   /** LLM 服务引用 —— tool 内部需要调模型时直接用。 */
   llm: LLMService
+  /** 图片生成服务；未注册图片插件时为 undefined。 */
+  imageGen?: IMGMService
   /** 文件系统能力；未配置 rootDir 时为 undefined。 */
   fs?: ToolFsApi
   /** Shell 能力；未启用时为 undefined。 */
   shell?: ToolShellApi
   /** 工具注册表只读视图 —— 供 query_capabilities 等元工具枚举可用能力。 */
   tools: ToolRegistry
-  /** 按需求挑选一个可用模型的 modelId（读取最新模型配置）；无匹配返回 undefined。 */
+  /** 按需求挑选一个可用模型的配置 id（读取最新模型配置）；无匹配返回 undefined。 */
   pickModel(requirement: ModelRequirement): Promise<string | undefined>
   /** 参考文件读取能力（任意绝对路径）；未注入时为 undefined。 */
   referenceReader?: ReferenceReaderApi
@@ -137,8 +142,25 @@ export interface Tool {
 export interface ToolResult {
   /** 模型可见的文本结果。 */
   content: string
-  /** 机器可读的结构化副产物（供 loop/投影消费）；自由形状，各工具自定义键。 */
+  /**
+   * 机器可读的结构化副产物（供 loop/投影消费）；自由形状，各工具自定义键。
+   * 留下文件的工具用 ARTIFACTS_DATA_KEY 提交清单，UI 按轮收集后统一展示。
+   */
   data?: Record<string, unknown>
+}
+
+/**
+ * 工具产出物：留在本机磁盘上的一个独立文件（图片、文本、音视频等）。
+ *
+ * 结构直接复用 ReferenceMeta —— 「一个本地文件的身份信息」只有一份定义，
+ * 于是图标、预览窗口、尺寸/大小展示都能走参考文件那条现成链路，不必为产出再造一套。
+ */
+export interface ToolArtifact extends ReferenceMeta {
+  /** 上游临时地址（可能过期）；UI 与后续生图优先使用，失效后回退本地文件。 */
+  url?: string
+  /** 媒体原始尺寸，供 UI 标注；非媒体不填。 */
+  width?: number
+  height?: number
 }
 
 /**
@@ -196,6 +218,12 @@ export const QUERY_CAPABILITIES_TOOL_NAME = 'query_capabilities'
 
 /** tool/result.data 中「本会话激活的工具名数组」的约定键；发现投影据此识别。 */
 export const DISCOVERED_TOOLS_DATA_KEY = 'discoveredTools'
+
+/**
+ * tool/result.data 中「本轮产出的文件清单」的约定键（值为 ToolArtifact[]）。
+ * 任何工具都可以用它上报产出；UI 不关心是哪个工具产出的，只按轮收集展示。
+ */
+export const ARTIFACTS_DATA_KEY = 'artifacts'
 
 // —— tools.json 配置形状 ——
 

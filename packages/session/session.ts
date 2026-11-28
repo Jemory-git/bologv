@@ -40,6 +40,21 @@ export function createSessionService(
     nextSeq = (loaded.at(-1)?.seq ?? 0) + 1
   })
 
+  /** 把积压事件按批写盘；串行链保证 seq 单调。没有积压时直接复用队尾。 */
+  const flushPending = (): Promise<void> => {
+    if (pending.length === 0) return queue
+    const task = queue.then(async () => {
+      while (pending.length > 0) {
+        const n = pending.length
+        const batch = pending.slice(0, n)
+        await store.append(batch)
+        pending.splice(0, n)
+      }
+    })
+    queue = task.catch(() => undefined)
+    return task
+  }
+
   const service: SessionService = {
     id: sessionId,
 
@@ -61,23 +76,22 @@ export function createSessionService(
       return events
     },
 
-    flush() {
-      if (pending.length === 0) return queue
-      const task = queue.then(async () => {
-        while (pending.length > 0) {
-          const n = pending.length
-          const batch = pending.slice(0, n)
-          await store.append(batch)
-          pending.splice(0, n)
-        }
-      })
-      queue = task.catch(() => undefined)
-      return task
-    },
+    flush: flushPending,
 
+    /**
+     * 关闭实例：先落盘再释放 store。
+     *
+     * 「何时落盘」是策略（checkpoint），「关闭不能丢数据」是契约——两者分开，
+     * 所以这里不依赖调用方先 flush 过。flush 失败也照样关闭，避免写锁泄漏；
+     * 错误向上抛给调用方决定告警方式。
+     */
     async close() {
       await loading.catch(() => undefined)
-      await store.close()
+      try {
+        await flushPending()
+      } finally {
+        await store.close()
+      }
     },
   }
 

@@ -1,22 +1,15 @@
 /**
  * HTTP 层业务错误定义。
  *
- * handler 里 throw AppError 子类表示**业务错误**（参数错、找不到、冲突）；
- * 错误 → envelope 的翻译统一在 middleware/error.ts 的 errorMiddleware。
+ * handler 里 throw 这些错误表示**业务错误**（参数错、找不到、冲突）；
+ * 它们都是 Http200Error 的子类，「错误 → envelope」的翻译统一在 middleware/error.ts，
+ * 这里只负责给出语义与错误码。
  */
 
-/** 所有业务错误的基类，携带 status（映射到 errCode）。 */
-export class AppError extends Error {
-  readonly status: number
-  constructor(message: string, status: number) {
-    super(message)
-    this.name = 'AppError'
-    this.status = status
-  }
-}
+import { Http200Error } from '@pkg/errors'
 
 /** 400 — 参数缺失、类型不符。 */
-export class ValidationError extends AppError {
+export class ValidationError extends Http200Error {
   constructor(message: string) {
     super(message, 400)
     this.name = 'ValidationError'
@@ -24,7 +17,7 @@ export class ValidationError extends AppError {
 }
 
 /** 404 — 请求的资源不存在。 */
-export class NotFoundError extends AppError {
+export class NotFoundError extends Http200Error {
   constructor(message: string) {
     super(message, 404)
     this.name = 'NotFoundError'
@@ -32,7 +25,7 @@ export class NotFoundError extends AppError {
 }
 
 /** 409 — 资源状态冲突（如 session 已在运行中）。 */
-export class ConflictError extends AppError {
+export class ConflictError extends Http200Error {
   constructor(message: string) {
     super(message, 409)
     this.name = 'ConflictError'

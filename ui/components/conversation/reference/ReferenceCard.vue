@@ -8,6 +8,7 @@
  *   - 图标区域是放大镜光标，明确表达「可查看」。
  */
 import { computed } from 'vue'
+import { referenceWorkPath } from '@pkg/session/references.ts'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { useService } from '@ui/use'
 import { referenceIcon } from './reference-icon.ts'
@@ -41,9 +42,12 @@ function formatSize(size: number): string {
 /**
  * 预览是应用级只读能力：卡片自己调用即可，父组件只关心列表增删，
  * 不必为同一个动作在输入框和历史消息里各转发一次事件。
+ * 预览走 referenceWorkPath：历史消息里的图片预览的是发送时的快照，
+ * 与模型读到的字节一致，原文件被改动或移走也不影响回看。
  */
 function onPreview(): void {
-  void bridge.previewReference({ ...props.reference })
+  const reference = props.reference
+  void bridge.previewReference({ ...reference, path: referenceWorkPath(reference) })
 }
 
 function onRemove(): void {

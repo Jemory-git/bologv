@@ -13,6 +13,7 @@
  * 不认识任何具体工具；发现等结构化副产物由投影消费。
  */
 
+import { Http200Error } from '@pkg/errors'
 import type { PluginObject } from '@pkg/cordis'
 import {
   CHECKPOINT_SERVICE_NAME,
@@ -39,7 +40,7 @@ export interface AgentInput {
  */
 export type ImageEmbedResolver = (
   references: readonly ReferenceMeta[],
-  model: string,
+  modelRef: string,
 ) => Promise<ImageEmbedParts>
 
 /**
@@ -56,7 +57,7 @@ export type SystemPromptBuilder = (input: {
 }
 
 export interface AgentLoopService {
-  run(input: AgentInput, model: string): Promise<string>
+  run(input: AgentInput, modelRef: string): Promise<string>
 }
 
 export const AGENT_LOOP_SERVICE_NAME = 'agentLoop'
@@ -71,12 +72,12 @@ export const agentLoopPlugin: PluginObject = {
     const llm = ctx.require<LLMService>(LLM_SERVICE_NAME)
     const tools = ctx.require<ToolRegistry>(TOOLS_SERVICE_NAME)
     const manager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
-    const maxSteps = Number(config?.maxSteps ?? 6)
+    const maxSteps = Number(config?.maxSteps ?? 10)
     const resolveImageEmbeds = config?.resolveImageEmbeds as ImageEmbedResolver | undefined
     const buildSystemPrompt = config?.buildSystemPrompt as SystemPromptBuilder | undefined
 
     ctx.provide<AgentLoopService>(AGENT_LOOP_SERVICE_NAME, {
-      async run(input, model) {
+      async run(input, modelRef) {
         // 可选依赖在使用时解析：并发启动下 apply 时它可能尚未就绪。
         const checkpoint = ctx.get<CheckpointService>(CHECKPOINT_SERVICE_NAME)
         const session = manager.active
@@ -91,7 +92,7 @@ export const agentLoopPlugin: PluginObject = {
         const favoriteToolNames = new Set(allTools.filter((t) => tools.isFavorite(t.name)).map((t) => t.name))
 
         // 引用集合在 run 内恒定（循环只追加 assistant/tool 事件），解析一次即可，避免每步重读磁盘。
-        const imageEmbeds = await resolveImageEmbeds?.(collectReferences(session.events()), model) ?? new Map()
+        const imageEmbeds = await resolveImageEmbeds?.(collectReferences(session.events()), modelRef) ?? new Map()
 
         for (let step = 0; step < maxSteps; step += 1) {
           // 安全点：请求模型之前保证历史已落盘。
@@ -120,7 +121,7 @@ export const agentLoopPlugin: PluginObject = {
               description: t.description,
               parameters: t.parameters,
             })),
-            model,
+            modelRef,
           })
 
           if (result.kind === 'text') {
@@ -133,9 +134,15 @@ export const agentLoopPlugin: PluginObject = {
             return result.text
           }
 
-          // 推理信封先落一条空文本 assistant 事件（投影据此把信封与 tool_calls 合并回同一条消息）。
-          if (result.providerState !== undefined) {
-            session.append({ type: 'assistant/message', text: '', providerState: result.providerState })
+          // 推理信封与「调用前的说明文字」同属这一轮 assistant 消息，一起落一条事件；
+          // 投影据此把信封、文字与 tool_calls 合并回同一条消息，用户也因此看得到调用原因。
+          const preamble = result.text ?? ''
+          if (preamble !== '' || result.providerState !== undefined) {
+            session.append({
+              type: 'assistant/message',
+              text: preamble,
+              ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
+            })
           }
 
           // 先记录本轮所有调用（投影合并为一条 assistant.tool_calls），再逐个执行回灌结果。
@@ -145,61 +152,62 @@ export const agentLoopPlugin: PluginObject = {
 
           for (const call of result.calls) {
             const tool = allTools.find((t) => t.name === call.name)
-            if (tool === undefined) {
-              session.append({
-                type: 'tool/result',
-                callId: call.id,
-                name: call.name,
-                ok: false,
-                content: `unknown tool: ${call.name}`,
-              })
-              continue
-            }
-
-            // 激活门禁：未下发的工具不执行，回灌指引让模型走 query_capabilities 正路。
-            if (!sentNames.has(call.name)) {
-              session.append({
-                type: 'tool/result',
-                callId: call.id,
-                name: call.name,
-                ok: false,
-                content: `工具 ${call.name} 未在本轮激活，不能直接调用。先调用 ${QUERY_CAPABILITIES_TOOL_NAME} 查询并激活，再调用。`,
-              })
-              continue
-            }
-
-            try {
-              // 通用执行：文本进 content，结构化副产物进 data，原样记录，不认识具体工具。
-              const raw = await tool.run(call.args)
-              const content = typeof raw === 'string' ? raw : raw.content
-              const data = typeof raw === 'string' ? undefined : raw.data
-              session.append({
-                type: 'tool/result',
-                callId: call.id,
-                name: call.name,
-                ok: true,
-                content,
-                ...(data !== undefined ? { data } : {}),
-              })
-            } catch (error) {
-              session.append({
-                type: 'tool/result',
-                callId: call.id,
-                name: call.name,
-                ok: false,
-                content: String(error),
-              })
-            }
+            const outcome = await invokeCall(call, tool, sentNames)
+            session.append({
+              type: 'tool/result',
+              callId: call.id,
+              name: call.name,
+              ...outcome,
+            })
+            // 工具产物（生成的图片等）可能很贵且不可复得：结果一出内存就立刻写盘，
+            // 不等下一个检查点——进程被重启时最多丢内存里最后一条，不丢整批成果。
+            await checkpoint?.at('after-tool-result')
           }
         }
 
-        throw new Error(`agent loop exceeded max steps (${maxSteps})`)
+        throw new Http200Error(`已达到最大推理步数（${maxSteps}），本轮中止`, 500)
       },
     })
   },
 }
 
 // —— 辅助 ——
+
+/** 一次工具调用的结局：三种失败来源与一种成功，统一成 tool/result 的载荷。 */
+interface CallOutcome {
+  ok: boolean
+  content: string
+  data?: Record<string, unknown>
+}
+
+/**
+ * 执行一次工具调用。调用方只管落库，不必在每个失败分支里重复 append。
+ * 未知名 → 直接失败；未激活 → 回灌激活指引（发现协议）；执行抛错 → 记失败。
+ */
+async function invokeCall(
+  call: { id: string; name: string; args: Record<string, unknown> },
+  tool: Tool | undefined,
+  sentNames: ReadonlySet<string>,
+): Promise<CallOutcome> {
+  if (tool === undefined) return { ok: false, content: `unknown tool: ${call.name}` }
+  if (!sentNames.has(call.name)) {
+    return {
+      ok: false,
+      content: `工具 ${call.name} 未在本轮激活，不能直接调用。先调用 ${QUERY_CAPABILITIES_TOOL_NAME} 查询并激活，再调用。`,
+    }
+  }
+
+  try {
+    // 通用执行：文本进 content，结构化副产物进 data，原样记录，不认识具体工具。
+    const raw = await tool.run(call.args)
+    if (typeof raw === 'string') return { ok: true, content: raw }
+    return raw.data === undefined
+      ? { ok: true, content: raw.content }
+      : { ok: true, content: raw.content, data: raw.data }
+  } catch (error) {
+    return { ok: false, content: String(error) }
+  }
+}
 
 /** 从本会话事件投影累积已激活的工具名（union 所有 tool/result.data.discoveredTools）。 */
 function projectDiscovered(events: readonly SessionEvent[]): Set<string> {

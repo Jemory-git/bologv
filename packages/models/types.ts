@@ -5,14 +5,33 @@
  * 聊天能力的 Service Definition 在 language/types.ts（按任务子目录拆分）。
  */
 
-// —— 协议 ——
+// —— 协议（按任务作用域）——
 
-/** 模型 API 的参数协议阵营；决定请求/响应如何翻译（language/protocols/）。 */
-export const PROTOCOLS = ['openai-chat', 'openai-responses', 'anthropic'] as const
-export type Protocol = (typeof PROTOCOLS)[number]
+/** 语言任务的参数协议阵营；决定聊天请求/响应如何翻译（language/protocols/）。 */
+export const LANG_PROTOCOLS = ['openai-chat', 'openai-responses', 'anthropic'] as const
+export type LangProtocol = (typeof LANG_PROTOCOLS)[number]
+
+export function isLangProtocol(value: unknown): value is LangProtocol {
+  return typeof value === 'string' && LANG_PROTOCOLS.includes(value as LangProtocol)
+}
+
+/**
+ * 图片生成任务的参数协议阵营（image/protocols/）。
+ * 每个值是一套完整调用方言，含调用模式（同步单发 / 异步提交+轮询）——
+ * 模式不同意味着端点、请求头、响应解码都不同，故并入协议而非独立字段。
+ */
+export const IMG_PROTOCOLS = ['openai-img', 'dashscope-img-async'] as const
+export type ImgProtocol = (typeof IMG_PROTOCOLS)[number]
+
+export function isImgProtocol(value: unknown): value is ImgProtocol {
+  return typeof value === 'string' && IMG_PROTOCOLS.includes(value as ImgProtocol)
+}
+
+/** 模型协议 = 语言协议 | 图片协议；配置 UI 按 category 取对应子集。 */
+export type Protocol = LangProtocol | ImgProtocol
 
 export function isProtocol(value: unknown): value is Protocol {
-  return typeof value === 'string' && PROTOCOLS.includes(value as Protocol)
+  return isLangProtocol(value) || isImgProtocol(value)
 }
 
 // —— 类别与模态 ——
@@ -42,11 +61,19 @@ export function isModality(value: unknown): value is Modality {
 
 // —— 配置形状 ——
 
+/**
+ * 配置模型引用，即 ModelDef.id。
+ * 与上游 API 的 modelId 严格区分：聚合厂商可以提供同名模型，只有配置 id 能唯一选中一项。
+ */
+export type ModelRef = string
+
 export interface ModelDef {
+  /** 配置身份；选择、偏好持久化与运行时解析都使用它。 */
   id: string
-  modelId: string    // API 模型标识，如 "deepseek-chat"
+  /** 上游 API 模型标识，如 "deepseek-chat"；只用于适配器编码，不承担配置身份。 */
+  modelId: string
   path: string       // endpoint path，如 "/chat/completions"
-  /** 该模型 API 的参数协议；必填，无缺省回退。同一厂商下不同模型可走不同协议（chat / responses）。 */
+  /** 该模型 API 的参数协议；必填，无缺省回退。语言模型取 LangProtocol，图片模型取 ImgProtocol。 */
   protocol: Protocol
   /** 主要任务类别，由用户显式指定。 */
   category: ModelCategory

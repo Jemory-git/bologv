@@ -54,7 +54,7 @@ export interface SessionService {
   events(): readonly SessionEvent[]
   /** 把积压事件写入存储；没有待写时立即返回。 */
   flush(): Promise<void>
-  /** 释放资源（关闭底层 store），幂等。 */
+  /** 关闭实例：先写入积压事件，再释放底层 store；幂等。 */
   close(): Promise<void>
 }
 

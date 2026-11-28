@@ -15,8 +15,11 @@
 import type { PluginObject } from '@pkg/cordis'
 import { fetchModel } from '@pkg/http'
 import type { ModelConfig } from '@pkg/http'
-import { ApiKeyMissingError, ModelNotFoundError } from '@pkg/models'
-import type { ModelDef, Vendor } from '@pkg/models/types.ts'
+import { LOG_SERVICE_NAME } from '@pkg/log/types.ts'
+import type { LogService } from '@pkg/log/types.ts'
+import { ApiKeyMissingError, isLangProtocol, ModelNotFoundError } from '@pkg/models'
+import type { Vendor } from '@pkg/models/types.ts'
+import { findModel, resolveApiKey } from '../resolve.ts'
 import { LLM_SERVICE_NAME } from './types.ts'
 import type { ChatRequest, LLMService } from './types.ts'
 import { adapters } from './protocols/index.ts'
@@ -24,20 +27,6 @@ import { adapters } from './protocols/index.ts'
 interface PluginConfig {
   /** 厂商配置读取器，由组合根注入；每次 chat 读取最新配置。 */
   getVendors: () => Promise<Vendor[]>
-}
-
-function findModel(vendors: Vendor[], modelId: string): { vendor: Vendor; model: ModelDef } | null {
-  for (const v of vendors) {
-    const m = v.models.find((m) => m.modelId === modelId)
-    if (m !== undefined) return { vendor: v, model: m }
-  }
-  return null
-}
-
-function resolveApiKey(vendor: Vendor): string | undefined {
-  const envName = vendor.apiKeyEnv?.trim()
-  if (!envName) return undefined
-  return process.env[envName]
 }
 
 export const plugin: PluginObject = {
@@ -51,12 +40,12 @@ export const plugin: PluginObject = {
     const service: LLMService = {
       async chat(request: ChatRequest) {
         const vendors = await getVendors()
-        const target = findModel(vendors, request.model)
+        const target = findModel(vendors, request.modelRef)
         if (target === null) {
           throw new ModelNotFoundError(
             vendors.length === 0
               ? '没有可用的厂商配置，请在设置里添加'
-              : `找不到模型 ${request.model}，请在设置里添加`,
+              : `找不到模型配置 ${request.modelRef}，请在设置里重新选择`,
           )
         }
 
@@ -67,7 +56,12 @@ export const plugin: PluginObject = {
           )
         }
 
-        const adapter = adapters[target.model.protocol]
+        // 协议守卫：图片等非语言协议的模型不能用于聊天。
+        const protocol = target.model.protocol
+        if (!isLangProtocol(protocol)) {
+          throw new ModelNotFoundError(`模型 ${target.model.modelId} 不是语言模型，不能用于对话`)
+        }
+        const adapter = adapters[protocol]
 
         // 信封过滤单点：标签不匹配（换厂商/换协议）的信封不回传。
         // map 新对象，禁止改写只读事件引用。
@@ -84,7 +78,9 @@ export const plugin: PluginObject = {
           path: target.model.path,
         }
         const body = adapter.encode({ ...request, messages }, target.model.modelId)
-        const raw = await fetchModel(modelConfig, { body, headers: adapter.headers(apiKey) })
+        // 日志按需取：日志插件缺失时行为不变；取用点放在调用期，避免并发启动的竞态。
+        const log = ctx.get<LogService>(LOG_SERVICE_NAME)?.scope('language')
+        const raw = await fetchModel(modelConfig, { body, headers: adapter.headers(apiKey), log })
         const result = adapter.decode(raw)
 
         // vendorId 盖章单点：适配器 decode 只填 protocol+data（vendorId 空串占位）。

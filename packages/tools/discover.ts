@@ -11,12 +11,13 @@
 
 import { editFile } from './impl/edit-file.ts'
 import { findFiles } from './impl/find-files.ts'
+import { generateImage } from './impl/img-gen.ts'
+import { understandImage } from './impl/img-understand.ts'
 import { grepFiles } from './impl/grep-files.ts'
 import { queryCapabilities } from './impl/query-capabilities.ts'
 import { readFile } from './impl/read-file.ts'
 import { shellExec } from './impl/shell-exec.ts'
 import { getSystemInfo } from './impl/system-info.ts'
-import { understandImage } from './impl/understand-image.ts'
 import { writeFile } from './impl/write-file.ts'
 import type { ToolFactory } from './types.ts'
 
@@ -30,6 +31,7 @@ export function discoverTools(): ToolFactory[] {
     editFile,
     shellExec,
     understandImage,
+    generateImage,
     getSystemInfo,
   ]
 }

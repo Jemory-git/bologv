@@ -3,7 +3,8 @@
    * 对话视图：自包含发送逻辑，状态从 Pinia store 读。
    *
    * - 历史 entries / pending：useChatStore()
-   * - 选中模型：useModelsStore()，随 POST /api/chat 必传
+   * - 选中模型：useModelsStore()，仅用于前端可读性与前置提示；
+   *   实际主模型由服务端读取「模型偏好」中的语言默认模型
    * - 发消息：tuple 返回无 try/catch
    *   （bridge.onEvent 推送会把本轮 events 统一填进 store，这里不关心返回值）
    */
@@ -28,8 +29,7 @@
     const referencePaths = typeof payload === 'string' ? [] : payload.referencePaths
     if ((text === '' && referencePaths.length === 0) || chat.pending) return
 
-    const model = models.selectedModelId
-    if (model === null) {
+    if (models.selectedModelRef === null) {
       chat.appendError('没有可用的语言模型，请先在「配置模型」中添加')
       return
     }
@@ -55,7 +55,7 @@
       chat.openSession(id)
     }
 
-    const [, body] = await httpChat({ text, referencePaths, model, sessionId })
+    const [, body] = await httpChat({ text, referencePaths, sessionId })
 
     if (body.code !== 0) {
       chat.appendError(`请求失败：${body.msg || 'api error'}`)
@@ -72,7 +72,7 @@
 
 <template>
   <section class="chat-view">
-    <Header title="当前会话" :model="models.selectedModelId ?? '未配置模型'" />
+    <Header title="当前会话" :model="models.selectedModelLabel ?? '未配置模型'" />
 
     <Body :entries="chat.entries" :pending="chat.pending" @suggest="send($event)" />
     <Input :pending="chat.pending" @send="send($event)" />

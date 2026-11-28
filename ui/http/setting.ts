@@ -1,5 +1,8 @@
 import { http } from './fetch.ts'
 import type {
+  ModelPreferencesPutRequest,
+  ModelPreferencesPutResponse,
+  ModelPreferencesResponse,
   ModelsPutRequest,
   ModelsPutResponse,
   ModelsResponse,
@@ -14,6 +17,14 @@ export function getVendors() {
 
 export function setVendors(body: ModelsPutRequest) {
   return http.put<ModelsPutResponse>('/api/models', body)
+}
+
+export function getModelPreferences() {
+  return http.get<ModelPreferencesResponse>('/api/models/preferences')
+}
+
+export function setModelPreferences(body: ModelPreferencesPutRequest) {
+  return http.put<ModelPreferencesPutResponse>('/api/models/preferences', body)
 }
 
 export function getWorkspace() {

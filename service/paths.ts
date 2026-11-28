@@ -24,6 +24,8 @@ export const APP_PATHS = {
   settingsDir: join(userDataDir, 'settings'),
   /** 会话日志根目录：每个会话一个子目录。 */
   sessionsDir: join(userDataDir, 'sessions'),
+  /** 应用运行日志目录：普通日志落盘位置（与会话事件日志区分开）。 */
+  logsDir: join(userDataDir, 'logs'),
   /** 用户自行安装的外置插件目录。 */
   userPluginsDir: join(userDataDir, 'plugins'),
   /** 随应用分发的示例插件目录；打包后位于 asar 内。 */

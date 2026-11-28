@@ -74,11 +74,6 @@ onBeforeUnmount(() => stopMaximizedListener?.())
       color: var(--text);
     }
 
-    &:focus-visible {
-      outline: 0.1rem solid var(--accent-line);
-      outline-offset: -0.1rem;
-    }
-
     &.close:hover {
       color: #fff;
     }

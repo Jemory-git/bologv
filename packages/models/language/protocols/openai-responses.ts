@@ -7,7 +7,7 @@
  * 依据：documents/bytedance/response.md。
  */
 
-import { LLMResponseError } from '@pkg/models'
+import { ModelResponseError } from '@pkg/models'
 import type { ChatContentPart, ChatMessage, ChatRequest, LLMResult, ToolCall } from '../types.ts'
 import type { ProtocolAdapter } from './types.ts'
 
@@ -88,7 +88,7 @@ export const openaiResponses: ProtocolAdapter = {
 
   decode(raw) {
     const output = (raw as ResponsesResponse | undefined)?.output
-    if (!Array.isArray(output)) throw new LLMResponseError('openai-responses: 响应缺少 output 数组')
+    if (!Array.isArray(output)) throw new ModelResponseError('openai-responses: 响应缺少 output 数组')
 
     const calls: ToolCall[] = []
     const texts: string[] = []
@@ -96,7 +96,7 @@ export const openaiResponses: ProtocolAdapter = {
     for (const item of output) {
       if (item?.type === 'function_call') {
         if (typeof item.call_id !== 'string' || typeof item.name !== 'string') {
-          throw new LLMResponseError('openai-responses: function_call 缺少 call_id 或 name')
+          throw new ModelResponseError('openai-responses: function_call 缺少 call_id 或 name')
         }
         calls.push({ id: item.call_id, name: item.name, args: parseArgs(item.arguments, item.name) })
       } else if (item?.type === 'message') {
@@ -114,9 +114,16 @@ export const openaiResponses: ProtocolAdapter = {
       : undefined
 
     if (calls.length > 0) {
-      return { kind: 'tool_calls', calls, ...(providerState !== undefined ? { providerState } : {}) }
+      const text = texts.join('\n\n')
+      return {
+        kind: 'tool_calls',
+        calls,
+        // 调用前的说明文字与 function_call 同属一条 assistant 消息，不能丢。
+        ...(text !== '' ? { text } : {}),
+        ...(providerState !== undefined ? { providerState } : {}),
+      }
     }
-    if (texts.length === 0) throw new LLMResponseError('openai-responses: 响应没有 message 或 function_call 输出')
+    if (texts.length === 0) throw new ModelResponseError('openai-responses: 响应没有 message 或 function_call 输出')
     return { kind: 'text', text: texts.join(''), ...(providerState !== undefined ? { providerState } : {}) }
   },
 }
@@ -133,7 +140,8 @@ function toInputContent(content: string | ChatContentPart[]): string | InputItem
   if (typeof content === 'string') return content
   return content.map((part): InputItem => {
     if (part.type === 'text') return { type: 'input_text', text: part.text }
-    return { type: 'input_image', image_url: `data:${part.mimeType};base64,${part.data}` }
+    // 远端图片直接用原链接：image_url 同时接受 data URL 与 http(s)。
+    return { type: 'input_image', image_url: part.source === 'url' ? part.url : `data:${part.mimeType};base64,${part.data}` }
   })
 }
 
@@ -151,16 +159,16 @@ function toPlainText(content: string | ChatContentPart[]): string {
 /** 工具参数必须是 JSON 对象字符串；解析失败或形状不符都转成域错误。 */
 function parseArgs(raw: unknown, toolName: string): Record<string, unknown> {
   if (typeof raw !== 'string') {
-    throw new LLMResponseError(`openai-responses: 工具 "${toolName}" 的 arguments 不是字符串`)
+    throw new ModelResponseError(`openai-responses: 工具 "${toolName}" 的 arguments 不是字符串`)
   }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   } catch {
-    throw new LLMResponseError(`openai-responses: 工具 "${toolName}" 的 arguments 不是合法 JSON`)
+    throw new ModelResponseError(`openai-responses: 工具 "${toolName}" 的 arguments 不是合法 JSON`)
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new LLMResponseError(`openai-responses: 工具 "${toolName}" 的 arguments 必须是 JSON 对象`)
+    throw new ModelResponseError(`openai-responses: 工具 "${toolName}" 的 arguments 必须是 JSON 对象`)
   }
   return parsed as Record<string, unknown>
 }

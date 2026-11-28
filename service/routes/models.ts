@@ -1,13 +1,23 @@
 /**
  * 模型配置读写。
- *   GET  /api/models  → data: Vendor[]
- *   PUT  /api/models  → data: { ok: true }
+ *   GET  /api/models             → data: Vendor[]
+ *   PUT  /api/models             → data: { ok: true }
+ *   GET  /api/models/preferences → data: ModelPreferences
+ *   PUT  /api/models/preferences → data: { ok: true }
  */
 
 import Router from '@koa/router'
-import { loadModels, parseVendors, saveModels } from '../storage/index.ts'
+import {
+  loadModelPreferences,
+  loadModels,
+  parseModelPreferences,
+  parseVendors,
+  saveModelPreferences,
+  saveModels,
+} from '../storage/index.ts'
 import { ValidationError } from '../errors.ts'
-import type { ModelsPutRequest } from '../../shared/dto.ts'
+import type { ModelPreferencesPutRequest, ModelsPutRequest } from '../../shared/dto.ts'
+import type { ModelPreferences } from '@pkg/models'
 import type { Vendor } from '@pkg/models/types.ts'
 
 export const modelsRouter = new Router()
@@ -26,5 +36,21 @@ modelsRouter.put('/', async (ctx: KoaContext) => {
     throw new ValidationError(error instanceof Error ? error.message : String(error))
   }
   await saveModels(vendors)
+  ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
+})
+
+modelsRouter.get('/preferences', async (ctx: KoaContext) => {
+  ctx.apiSuccess({ msg: 'ok', data: await loadModelPreferences() })
+})
+
+modelsRouter.put('/preferences', async (ctx: KoaContext) => {
+  const body = (ctx.request.body ?? {}) as ModelPreferencesPutRequest
+  let preferences: ModelPreferences
+  try {
+    preferences = parseModelPreferences(body, await loadModels())
+  } catch (error) {
+    throw new ValidationError(error instanceof Error ? error.message : String(error))
+  }
+  await saveModelPreferences(preferences)
   ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
 })

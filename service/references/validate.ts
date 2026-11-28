@@ -11,10 +11,10 @@ import { inspectReferencePath } from './files.ts'
 /** 逐条检查并按路径去重；任一路径无效即抛错（与 inspect 路由的逐条容错不同）。 */
 export async function assertReferencesUsable(
   paths: readonly string[],
-  model: string,
+  modelRef: string,
 ): Promise<ReferenceMeta[]> {
   if (paths.length === 0) return []
-  await findModelDef(model)
+  await findModelDef(modelRef) // 为什么放这里？
   const references: ReferenceMeta[] = []
   const seen = new Set<string>()
 

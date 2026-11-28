@@ -18,7 +18,12 @@ const project = fileURLToPath(new URL('.', import.meta.url))
  */
 const alias: Record<string, string> = {
   '@ui': fileURLToPath(new URL('./ui', import.meta.url)),
+  '@shared': fileURLToPath(new URL('./shared', import.meta.url)),
   '@pkg/cordis': fileURLToPath(new URL('./packages/cordis/index.ts', import.meta.url)),
+  '@pkg/errors': fileURLToPath(new URL('./packages/errors/index.ts', import.meta.url)),
+  // log 的子模块别名：types.ts 仅纯类型，运行时代码（node:fs）不得进 UI bundle
+  '@pkg/log/types.ts': fileURLToPath(new URL('./packages/log/types.ts', import.meta.url)),
+  '@pkg/log': fileURLToPath(new URL('./packages/log/index.ts', import.meta.url)),
   // 子模块别名放在包别名之前，避免前缀匹配抢先（types.ts 仅供纯类型导入，运行时被擦除）
   '@pkg/session/types.ts': fileURLToPath(new URL('./packages/session/types.ts', import.meta.url)),
   '@pkg/session/references.ts': fileURLToPath(new URL('./packages/session/references.ts', import.meta.url)),
@@ -27,10 +32,14 @@ const alias: Record<string, string> = {
   '@pkg/models/language/types.ts': fileURLToPath(new URL('./packages/models/language/types.ts', import.meta.url)),
   '@pkg/models/language/mock': fileURLToPath(new URL('./packages/models/language/mock.ts', import.meta.url)),
   '@pkg/models/language': fileURLToPath(new URL('./packages/models/language/plugin.ts', import.meta.url)),
+  '@pkg/models/image/types.ts': fileURLToPath(new URL('./packages/models/image/types.ts', import.meta.url)),
+  '@pkg/models/image': fileURLToPath(new URL('./packages/models/image/plugin.ts', import.meta.url)),
   '@pkg/models/types.ts': fileURLToPath(new URL('./packages/models/types.ts', import.meta.url)),
+  '@pkg/models/resolve.ts': fileURLToPath(new URL('./packages/models/resolve.ts', import.meta.url)),
   '@pkg/models': fileURLToPath(new URL('./packages/models/index.ts', import.meta.url)),
   '@pkg/http': fileURLToPath(new URL('./packages/http/index.ts', import.meta.url)),
   '@pkg/loop': fileURLToPath(new URL('./packages/loop/index.ts', import.meta.url)),
+  '@pkg/tools/types.ts': fileURLToPath(new URL('./packages/tools/types.ts', import.meta.url)),
   '@pkg/tools': fileURLToPath(new URL('./packages/tools/index.ts', import.meta.url)),
   '@pkg/agent-assistant': fileURLToPath(new URL('./packages/agents/assistant/index.ts', import.meta.url)),
 }

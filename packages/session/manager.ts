@@ -20,7 +20,6 @@ import type { SessionEvent, SessionFacts, SessionManager, SessionService } from 
 import { SESSION_MANAGER_SERVICE_NAME } from './types.ts'
 
 interface InternalEntry {
-  store: ReturnType<typeof jsonlStore>
   service: SessionService
   /** 存储加载（含取得写者锁）的就绪 Promise；未就绪前不得追加事件。 */
   ready: Promise<void>
@@ -70,7 +69,7 @@ export const sessionManagerPlugin: PluginObject = {
       const store = jsonlStore({ root: sessionsRoot, id })
       const service = createSessionService(store, { sessionId: id, onEvent: emitSessionEvent })
       const ready = awaitSessionReady(service)
-      const entry: InternalEntry = { store, service, ready, running: false }
+      const entry: InternalEntry = { service, ready, running: false }
       entries.set(id, entry)
       try {
         await ready
@@ -83,18 +82,14 @@ export const sessionManagerPlugin: PluginObject = {
     }
 
     /**
-     * 释放空闲实例：flush + close + 移出缓存。
+     * 释放空闲实例：close（内部先落盘）+ 移出缓存。
      * 运行中的会话与当前活跃会话不释放。
      */
     async function release(id: string): Promise<void> {
       const entry = entries.get(id)
       if (entry === undefined || entry.running || activeId === id) return
       entries.delete(id)
-      try {
-        await entry.service.flush()
-      } finally {
-        await entry.store.close()
-      }
+      await entry.service.close()
     }
 
     const manager: SessionManager = {
@@ -140,7 +135,7 @@ export const sessionManagerPlugin: PluginObject = {
         const store = jsonlStore({ root: sessionsRoot, id })
         const service = createSessionService(store, { sessionId: id, onEvent: emitSessionEvent })
         const ready = awaitSessionReady(service)
-        const entry: InternalEntry = { store, service, ready, running: false }
+        const entry: InternalEntry = { service, ready, running: false }
         entries.set(id, entry)
         // 失败由后续 ensureLoaded 统一抛出；这里只避免未处理的 rejection。
         void ready.catch(() => {})
@@ -161,8 +156,7 @@ export const sessionManagerPlugin: PluginObject = {
       async remove(id): Promise<void> {
         const entry = entries.get(id)
         if (entry !== undefined) {
-          await entry.service.flush()
-          await entry.store.close()
+          await entry.service.close()
           entries.delete(id)
         }
         // Windows 上刚写完的文件可能短暂被占用（AV / 延迟释放），重试几次再放弃。
@@ -208,11 +202,10 @@ export const sessionManagerPlugin: PluginObject = {
 
     ctx.provide<SessionManager>(SESSION_MANAGER_SERVICE_NAME, manager)
 
-    // 卸载时：flush + close 所有会话
+    // 卸载时：逐个关闭会话（close 内部先落盘）
     ctx.effect(async () => {
       for (const [, entry] of entries) {
-        try { await entry.service.flush() } catch { /* 静默 */ }
-        try { await entry.store.close() } catch { /* 静默 */ }
+        try { await entry.service.close() } catch { /* 静默 */ }
       }
     })
   },

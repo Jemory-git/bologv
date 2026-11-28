@@ -3,6 +3,7 @@
  */
 
 export * from './models.ts'
+export * from './model-preferences.ts'
 export * from './plugins.ts'
 export * from './system.ts'
 export * from './tools.ts'

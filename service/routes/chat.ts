@@ -9,14 +9,20 @@
  * 参考文件只传路径：元信息与内容由服务端读取，发送前先校验模型能力，
  * 避免带着发不出去的消息进入运行态。
  *
+ * 主模型不由请求指定：和服务端其余能力一样读取「模型偏好」中的语言默认模型，
+ * UI 的选择之所以立即持久化，正是为了成为这里的唯一事实来源。
+ * 请求级 modelRef 仅保留给内部调用（如 understand_image 指定读图模型）。
+ *
  * 响应只表示本轮完成；本轮事件经 IPC broadcast 推送给渲染进程，
  * 历史事件经 GET /api/sessions/:id/events 拉取。
  */
 
 import Router from '@koa/router'
 import { join } from 'node:path'
+import { ModelNotFoundError } from '@pkg/models'
 import type { Booted } from '../../boot.ts'
 import { ConflictError, ValidationError } from '../errors.ts'
+import { resolveDefaultModelRef } from '../storage/index.ts'
 import { assertReferencesUsable } from '../references/validate.ts'
 import { snapshotImageReferences } from '../references/snapshot.ts'
 import { MAX_REFERENCE_PATHS } from '../references/files.ts'
@@ -38,8 +44,10 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
       throw new ValidationError('消息文本与参考文件至少需要一项')
     }
 
-    const model = String(body.model ?? '').trim()
-    if (!model) throw new ValidationError('model is required')
+    const modelRef = await resolveDefaultModelRef('language')
+    if (modelRef === undefined) {
+      throw new ModelNotFoundError('没有可用的语言模型，请先在「配置模型」中添加并在「模型偏好」中选择')
+    }
     const sessionId = String(body.sessionId ?? '').trim()
     if (!sessionId) throw new ValidationError('sessionId is required')
 
@@ -48,7 +56,7 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     }
 
     // 先校验参考文件存在且类型可处理，再占用运行态。
-    const references = await assertReferencesUsable(referencePaths, model)
+    const references = await assertReferencesUsable(referencePaths, modelRef)
     // 图片快照进会话目录（回填 snapshotPath），多模态直传从快照读，避免原文件变更漂移。
     const referencesWithSnapshots = await snapshotImageReferences(references, join(booted.sessionsRoot, sessionId))
 
@@ -62,7 +70,7 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     }
 
     try {
-      await booted.loop.run({ text, references: referencesWithSnapshots }, model)
+      await booted.loop.run({ text, references: referencesWithSnapshots }, modelRef)
       ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
     } finally {
       await booted.manager.finishRun(sessionId)

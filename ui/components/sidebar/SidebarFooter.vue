@@ -33,6 +33,7 @@
 
   const emit = defineEmits<{
     (e: 'open-model'): void
+    (e: 'open-model-preferences'): void
     (e: 'open-tools'): void
     (e: 'open-workspace'): void
   }>()
@@ -40,6 +41,7 @@
   function handleItem(name: string): void {
     open.value = false
     if (name === 'model') emit('open-model')
+    else if (name === 'model-preferences') emit('open-model-preferences')
     else if (name === 'tools') emit('open-tools')
     else if (name === 'workspace') emit('open-workspace')
     // TODO: system prompt 配置
@@ -57,6 +59,9 @@
     <div v-if="open" id="settings-popover" class="popover" role="menu">
       <button type="button" class="item" role="menuitem" @click="handleItem('model')">
         配置模型
+      </button>
+      <button type="button" class="item" role="menuitem" @click="handleItem('model-preferences')">
+        模型偏好
       </button>
       <button type="button" class="item" role="menuitem" @click="handleItem('tools')">
         配置工具

@@ -20,6 +20,7 @@
   import Modal from './components/modal/Modal.vue'
   import Main from './views/Main.vue'
   import ModelModal from './views/ModelModal.vue'
+  import ModelPreferencesModal from './views/ModelPreferencesModal.vue'
   import ToolsModal from './views/ToolsModal.vue'
   import WorkspaceModal from './views/WorkspaceModal.vue'
 
@@ -28,7 +29,7 @@
   const models = useModelsStore()
   const sessions = useSessionsStore()
 
-  type ModalKind = 'model' | 'tools' | 'workspace' | null
+  type ModalKind = 'model' | 'model-preferences' | 'tools' | 'workspace' | null
   const activeModal = ref<ModalKind>(null)
 
   //hooks
@@ -56,10 +57,11 @@
 <template>
   <AppShell>
     <template #titlebar>
-      <TitleBar :model="models.selectedModelId ?? '未配置模型'" />
+      <TitleBar :model="models.selectedModelLabel ?? '未配置模型'" />
     </template>
     <template #sidebar>
-      <Sidebar @open-model="activeModal = 'model'" @open-tools="activeModal = 'tools'" @open-workspace="activeModal = 'workspace'" />
+      <Sidebar @open-model="activeModal = 'model'" @open-model-preferences="activeModal = 'model-preferences'"
+        @open-tools="activeModal = 'tools'" @open-workspace="activeModal = 'workspace'" />
     </template>
     <Main />
     <template #statusbar>
@@ -70,6 +72,10 @@
 
   <Modal v-if="activeModal === 'model'" title="配置模型" width="92rem" height="68rem" @close="activeModal = null">
     <ModelModal @close="activeModal = null" />
+  </Modal>
+
+  <Modal v-if="activeModal === 'model-preferences'" title="模型偏好" width="84rem" height="62rem" @close="activeModal = null">
+    <ModelPreferencesModal />
   </Modal>
 
   <Modal v-if="activeModal === 'tools'" title="配置工具" width="92rem" height="68rem" @close="activeModal = null">

@@ -8,6 +8,7 @@
 
 import { readFile, stat } from 'node:fs/promises'
 import { basename, extname, isAbsolute, resolve } from 'node:path'
+import { referenceWorkPath } from '@pkg/session'
 import type { ReferenceKind, ReferenceMeta } from '@pkg/session'
 import { ValidationError } from '../errors.ts'
 
@@ -138,14 +139,14 @@ function mimeOf(name: string, kind: ReferenceKind): string {
   return DOC_MIMES[ext] ?? 'text/plain'
 }
 
-/** 按路径读取文本；文件缺失或不是文本时返回 null。 */
+/** 读取参考文件文本；文件缺失或不是文本时返回 null。读的是模型实际工作路径（图片为快照）。 */
 export async function readReferenceText(reference: ReferenceMeta): Promise<string | null> {
-  const buffer = await readFile(reference.path).catch(() => null)
+  const buffer = await readFile(referenceWorkPath(reference)).catch(() => null)
   if (buffer === null || buffer.includes(0)) return null
   return buffer.toString('utf-8')
 }
 
-/** 按路径读取文件字节；文件缺失时返回 null。 */
+/** 读取参考文件字节；文件缺失时返回 null。读的是模型实际工作路径（图片为快照）。 */
 export async function readReferenceBytes(reference: ReferenceMeta): Promise<Buffer | null> {
-  return readFile(reference.path).catch(() => null)
+  return readFile(referenceWorkPath(reference)).catch(() => null)
 }

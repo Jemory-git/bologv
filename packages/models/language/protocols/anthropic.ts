@@ -7,7 +7,7 @@
  * thinking 块原样打包信封；encode 时原样置于 assistant content 块最前。
  */
 
-import { LLMResponseError } from '@pkg/models'
+import { ModelResponseError } from '@pkg/models'
 import type { ChatContentPart, ChatMessage, ChatRequest, LLMResult, ToolCall } from '../types.ts'
 import type { ProtocolAdapter } from './types.ts'
 
@@ -86,7 +86,7 @@ export const anthropic: ProtocolAdapter = {
 
   decode(raw) {
     const content = (raw as AnthropicResponse | undefined)?.content
-    if (!Array.isArray(content)) throw new LLMResponseError('anthropic: 响应缺少 content 数组')
+    if (!Array.isArray(content)) throw new ModelResponseError('anthropic: 响应缺少 content 数组')
 
     const calls: ToolCall[] = []
     const texts: string[] = []
@@ -94,10 +94,10 @@ export const anthropic: ProtocolAdapter = {
     for (const block of content) {
       if (block?.type === 'tool_use') {
         if (typeof block.id !== 'string' || typeof block.name !== 'string') {
-          throw new LLMResponseError('anthropic: tool_use 缺少 id 或 name')
+          throw new ModelResponseError('anthropic: tool_use 缺少 id 或 name')
         }
         if (typeof block.input !== 'object' || block.input === null || Array.isArray(block.input)) {
-          throw new LLMResponseError(`anthropic: 工具 "${block.name}" 的 input 必须是 JSON 对象`)
+          throw new ModelResponseError(`anthropic: 工具 "${block.name}" 的 input 必须是 JSON 对象`)
         }
         calls.push({ id: block.id, name: block.name, args: block.input as Record<string, unknown> })
       } else if (block?.type === 'text' && typeof block.text === 'string') {
@@ -113,7 +113,14 @@ export const anthropic: ProtocolAdapter = {
       : undefined
 
     if (calls.length > 0) {
-      return { kind: 'tool_calls', calls, ...(providerState !== undefined ? { providerState } : {}) }
+      const text = texts.join('')
+      return {
+        kind: 'tool_calls',
+        calls,
+        // 调用前的说明文字与 tool_use 同属一条 assistant 消息，不能丢。
+        ...(text !== '' ? { text } : {}),
+        ...(providerState !== undefined ? { providerState } : {}),
+      }
     }
     return { kind: 'text', text: texts.join(''), ...(providerState !== undefined ? { providerState } : {}) }
   },
@@ -131,6 +138,8 @@ function toUserContent(content: string | ChatContentPart[]): string | Block[] {
   if (typeof content === 'string') return content
   return content.map((part): Block => {
     if (part.type === 'text') return { type: 'text', text: part.text }
+    // 远端图片用 url source，由 Anthropic 自己拉取；本地图片走 base64。
+    if (part.source === 'url') return { type: 'image', source: { type: 'url', url: part.url } }
     return { type: 'image', source: { type: 'base64', media_type: part.mimeType, data: part.data } }
   })
 }

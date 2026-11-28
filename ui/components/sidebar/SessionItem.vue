@@ -106,11 +106,6 @@ watch(
     background: var(--panel-2);
   }
 
-  &:focus-visible {
-    outline: 0.1rem solid var(--accent-line);
-    outline-offset: -0.1rem;
-  }
-
   &.active {
     border-color: var(--accent-line);
     background: var(--accent-soft);

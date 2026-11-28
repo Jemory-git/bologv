@@ -81,6 +81,14 @@ export function buildFsApi(rootDir: string): ToolFsApi {
       await writeFile(absolute, content, 'utf-8')
     },
 
+    async writeBinary(relPath, base64) {
+      const absolute = resolveSafe(resolvedRoot, relPath)
+      const parent = resolve(absolute, '..')
+      await mkdir(parent, { recursive: true })
+      // base64 入参（不带 data URL 前缀）；非合法 base64 交给 Buffer 抛错，不静默吞掉。
+      await writeFile(absolute, Buffer.from(base64, 'base64'))
+    },
+
     async listDir(relPath) {
       const absolute = resolveSafe(resolvedRoot, relPath)
       await verifyRealPath(resolvedRoot, absolute)

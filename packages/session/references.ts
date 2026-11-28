@@ -20,17 +20,29 @@ export const REFERENCE_KIND_LABEL: Record<ReferenceKind, string> = {
 /**
  * 参考文件元信息快照。
  * 文档按原路径引用、不复制，内容由模型调工具读取后落 tool/result（不可变）。
- * 图片发送时快照进会话目录（snapshotPath），多模态直传从快照读，原文件变更不影响历史。
+ * 图片发送时快照进会话目录（snapshotPath），模型可见锚点与多模态直传都从快照读，原文件变更不影响历史。
  */
 export interface ReferenceMeta {
-  /** 原始绝对路径（用户引用的文件）。 */
+  /** 原始绝对路径（用户引用的文件）。这是用户身份，不等于模型实际读取的路径，见 referenceWorkPath。 */
   path: string
   kind: ReferenceKind
   name: string
   mime: string
   size: number
-  /** 图片快照的绝对路径（会话目录内，不可变）；仅图片有。多模态直传从此读，避免原文件变更漂移。 */
+  /** 图片快照的绝对路径（会话目录内，不可变）；仅图片有。 */
   snapshotPath?: string
+}
+
+/**
+ * 模型实际读取的路径：有不可变快照就用快照，否则用原路径。
+ *
+ * 「用户引用的是哪个文件」与「模型读哪份字节」是两件事，必须只在这里定义一次：
+ *   - 投影里的模型可见锚点、多模态内嵌、预览都与模型读取同一份字节，历史不会随原文件漂移；
+ *   - 文档没有快照，落到原路径，内容由 read_file 首次读取后固化在 tool/result 里。
+ * 任何需要「读这个引用的内容」的地方都走它，不要另外拼 snapshotPath ?? path。
+ */
+export function referenceWorkPath(reference: ReferenceMeta): string {
+  return reference.snapshotPath ?? reference.path
 }
 
 /**

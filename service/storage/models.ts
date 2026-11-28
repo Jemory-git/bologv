@@ -4,11 +4,12 @@
 
 import { join } from 'node:path'
 import { ModelNotFoundError } from '@pkg/models'
+import { findModel } from '@pkg/models/resolve.ts'
 import { isModality, isModelCategory, isProtocol } from '@pkg/models/types.ts'
 import { APP_PATHS } from '../paths.ts'
 import { readJsonFile, writeJsonFile } from './json-file.ts'
 
-import type { Modality, ModelDef, Vendor } from '@pkg/models/types.ts'
+import type { Modality, ModelDef, ModelRef, Vendor } from '@pkg/models/types.ts'
 
 const MODELS_FILE = join(APP_PATHS.settingsDir, 'models.json')
 
@@ -49,20 +50,17 @@ export async function saveModels(vendors: Vendor[]): Promise<void> {
   await writeJsonFile(MODELS_FILE, vendors)
 }
 
-/** 按 modelId 跨厂商查找模型定义；找不到抛 ModelNotFoundError。 */
-export async function findModelDef(modelId: string): Promise<ModelDef> {
-  const vendors = await loadModels()
-  for (const vendor of vendors) {
-    const def = vendor.models.find((item) => item.modelId === modelId)
-    if (def !== undefined) return def
-  }
-  throw new ModelNotFoundError(`找不到模型 ${modelId}，请在设置里添加`)
+/** 按配置 id 跨厂商查找模型定义；找不到抛 ModelNotFoundError。 */
+export async function findModelDef(modelRef: ModelRef): Promise<ModelDef> {
+  const target = findModel(await loadModels(), modelRef)
+  if (target !== null) return target.model
+  throw new ModelNotFoundError(`找不到模型配置 ${modelRef}，请重新选择`)
 }
 
 // —— 形状校验 ——
 // PUT 边界与 models.json 读取共用这份规则，与前端 ModelModal.validate 对齐：
-// 至少一个厂商、必填字段非空（去首尾空白）、path 以 / 开头、id / modelId 唯一；
-// 模型协议与类别合法，输入模态非空、无未知值、无重复项。
+// 至少一个厂商、必填字段非空（去首尾空白）、path 以 / 开头、配置 id 唯一；
+// 上游 modelId 可重复（聚合厂商可代理同名模型）；协议与类别合法，输入模态无未知值或重复项。
 // 校验失败抛错，由调用方决定语义。
 
 export function parseVendors(raw: unknown): Vendor[] {
@@ -70,19 +68,15 @@ export function parseVendors(raw: unknown): Vendor[] {
     throw new Error('vendors must be a non-empty array')
   }
   const vendors = raw.map((item, i) => parseVendor(item, `vendors[${i}]`))
-  // 唯一性：vendor.id 与 model.id 是配置标识；modelId 全局唯一——
-  // findModel 按 modelId 跨厂商解析，重复即歧义。
+  // 唯一性只约束配置身份；modelId 是上游名称，允许跨厂商甚至同厂商重复。
   const vendorIds = new Set<string>()
   const defIds = new Set<string>()
-  const modelIds = new Set<string>()
   for (const v of vendors) {
     if (vendorIds.has(v.id)) throw new Error(`duplicate vendor id "${v.id}"`)
     vendorIds.add(v.id)
     for (const m of v.models) {
       if (defIds.has(m.id)) throw new Error(`duplicate model id "${m.id}"`)
       defIds.add(m.id)
-      if (modelIds.has(m.modelId)) throw new Error(`duplicate modelId "${m.modelId}"`)
-      modelIds.add(m.modelId)
     }
   }
   return vendors

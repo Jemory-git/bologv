@@ -5,7 +5,7 @@
  * 纯类型 + 常量，不得引入 node-only 模块（UI 侧也消费这份）。
  */
 
-import type { Protocol } from '../types.ts'
+import type { LangProtocol, ModelRef } from '../types.ts'
 
 // —— 聊天契约 ——
 
@@ -16,13 +16,21 @@ export interface ToolCall {
 }
 
 /**
+ * 图片片段：内联字节或远端链接，二选一（source 区分），避免出现「两个都没有」的无效状态。
+ * 内联用于本地文件与历史快照；远端链接用于厂商可直接拉取的临时地址，省一次本地读取与上传。
+ */
+export type ChatImagePart =
+  | { type: 'image'; source: 'base64'; mimeType: string; data: string }
+  | { type: 'image'; source: 'url'; url: string }
+
+/**
  * 消息内容片段。
  * 文本与图片分开表达，由协议适配器翻译成各家的实际协议；
  * 上层与事件日志都不关心 base64 还是 URL。
  */
 export type ChatContentPart =
   | { type: 'text'; text: string }
-  | { type: 'image'; mimeType: string; data: string }
+  | ChatImagePart
 
 /**
  * 推理信封：厂商返回的、下一轮请求必须原样回传的协议私有状态
@@ -34,7 +42,7 @@ export type ChatContentPart =
 export interface ProviderState {
   /** 产生信封的厂商 id；适配器 decode 时留空串，由分发器盖章。 */
   vendorId: string
-  protocol: Protocol
+  protocol: LangProtocol
   /** 协议私有数据，原样持久化、原样回传。 */
   data: unknown
 }
@@ -60,13 +68,25 @@ export interface ToolSpec {
 export interface ChatRequest {
   messages: ChatMessage[]
   tools: ToolSpec[]
-  /** 模型名，由调用方决定；分发器在最新配置中找不到时报错。 */
-  model: string
+  /**
+   * 配置模型引用（ModelDef.id）。
+   * 主对话链路由服务端解析语言默认模型后填入；工具等内部调用可自行指定。
+   */
+  modelRef: ModelRef
 }
 
 export type LLMResult =
   | { kind: 'text'; text: string; providerState?: ProviderState }
-  | { kind: 'tool_calls'; calls: ToolCall[]; providerState?: ProviderState }
+  | {
+      kind: 'tool_calls'
+      calls: ToolCall[]
+      /**
+       * 模型在发起调用前说的话（多数模型会先交代意图）。
+       * 属于同一轮 assistant 消息的一部分，必须与 calls 一起落盘，否则用户看不到「为什么调这个工具」。
+       */
+      text?: string
+      providerState?: ProviderState
+    }
 
 /** 聊天能力唯一需要实现的接口。 */
 export interface LLMService {

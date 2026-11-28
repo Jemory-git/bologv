@@ -3,24 +3,26 @@
  * 对话模型选择器：胶囊展示当前模型，点击向上弹出候选列表。
  *
  * 只列 language 类别（models store 的 chatModels 已过滤），按厂商分组。
- * 选中直接写回 store，TitleBar / Header 的模型标识随响应式自动同步。
+ * 选中即持久化为语言类默认模型，TitleBar / Header 随响应式自动同步。
  * 打开期间监听点击外部与 Escape 关闭；面板向上弹出，避免遮挡输入区。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useModelsStore } from '@ui/stores/models.ts'
 
-import type { ChatModelOption } from '@ui/stores/models.ts'
+import type { ModelOption } from '@ui/stores/models.ts'
 
 interface ModelGroup {
   id: string
   name: string
-  options: ChatModelOption[]
+  options: ModelOption[]
 }
 
 //states
 const models = useModelsStore()
 const root = ref<HTMLElement | null>(null)
 const open = ref(false)
+const saving = ref(false)
+const error = ref<string | null>(null)
 
 //computed
 const groups = computed<ModelGroup[]>(() => {
@@ -36,16 +38,19 @@ const groups = computed<ModelGroup[]>(() => {
   return result
 })
 
-const currentLabel = computed(() => models.selectedModelId ?? '未配置模型')
+const currentLabel = computed(() => models.selectedModelLabel ?? '未配置模型')
 
 //methods
 function toggle(): void {
   open.value = !open.value
 }
 
-function select(modelId: string): void {
-  models.selectedModelId = modelId
-  open.value = false
+async function select(modelRef: string): Promise<void> {
+  if (saving.value) return
+  saving.value = true
+  error.value = await models.selectChatModel(modelRef)
+  saving.value = false
+  if (error.value === null) open.value = false
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -85,14 +90,16 @@ onBeforeUnmount(() => {
     <div v-if="open" class="panel" role="listbox" aria-label="对话模型">
       <div v-for="group in groups" :key="group.id" class="group">
         <p class="group-title">{{ group.name || '(未命名厂商)' }}</p>
-        <button v-for="option in group.options" :key="option.model.modelId" type="button" role="option" class="option"
-          :class="{ active: option.model.modelId === models.selectedModelId }"
-          :aria-selected="option.model.modelId === models.selectedModelId" @click="select(option.model.modelId)">
+        <button v-for="option in group.options" :key="option.model.id" type="button" role="option" class="option"
+          :class="{ active: option.model.id === models.selectedModelRef }" :disabled="saving"
+          :aria-selected="option.model.id === models.selectedModelRef" @click="select(option.model.id)">
           <span class="option-name">{{ option.model.modelId }}</span>
-          <span v-if="option.model.modelId === models.selectedModelId" class="tick" aria-hidden="true">✓</span>
+          <span v-if="option.model.id === models.selectedModelRef" class="tick" aria-hidden="true">✓</span>
         </button>
       </div>
       <p v-if="groups.length === 0" class="empty">还没有语言模型，请先到「配置模型」中添加</p>
+      <p v-if="error" class="save-error">{{ error }}</p>
+      <p v-else-if="saving" class="empty">保存中…</p>
     </div>
   </div>
 </template>
@@ -219,6 +226,13 @@ onBeforeUnmount(() => {
     color: var(--muted);
     font-size: 1.15rem;
     text-align: center;
+  }
+
+  .save-error {
+    margin: 0.8rem 0.7rem;
+    color: var(--danger, #e74c3c);
+    font-size: 1.1rem;
+    line-height: 1.5;
   }
 }
 </style>

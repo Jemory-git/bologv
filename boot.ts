@@ -10,7 +10,7 @@ import { createRoot, type Context } from '@pkg/cordis'
 import { SESSION_MANAGER_SERVICE_NAME, type SessionEvent, type SessionManager } from '@pkg/session'
 import { AGENT_LOOP_SERVICE_NAME, type AgentLoopService } from '@pkg/loop'
 import { pluginManifest } from '@pkg/agent-assistant'
-import { loadModels, loadToolSettings, resolveWorkingDir } from './service/storage/index.ts'
+import { loadModelPreferences, loadModels, loadToolSettings, resolveWorkingDir } from './service/storage/index.ts'
 import { APP_PATHS } from './service/paths.ts'
 import { resolveImageEmbeds } from './service/references/image-embed.ts'
 import { inspectReferencePath, readReferenceBytes, readReferenceText } from './service/references/files.ts'
@@ -96,8 +96,10 @@ async function doBoot(): Promise<Booted> {
   await Promise.all(
     pluginManifest({
       sessionsRoot,
+      logsDir: APP_PATHS.logsDir,
       workingDir,
       getVendors: loadModels,
+      getModelPreferences: loadModelPreferences,
       resolveImageEmbeds,
       toolSettings,
       referenceReader,

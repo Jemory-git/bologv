@@ -19,7 +19,7 @@ export interface FetchModelOptions extends Omit<FetchOptions, 'body' | 'headers'
 
 /**
  * 组装 URL，POST 到模型端点，返回解析后的 JSON。
- * 默认超时 120s，可经 options.timeoutMs 覆盖。
+ * 默认超时 120s，可经 options.timeoutMs 覆盖；options.log 透传给传输层记录调用。
  */
 export async function fetchModel<T = unknown>(
   config: ModelConfig,
@@ -32,5 +32,6 @@ export async function fetchModel<T = unknown>(
     body: JSON.stringify(options.body),
     headers: options.headers,
     timeoutMs: options.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS,
+    log: options.log,
   })
 }

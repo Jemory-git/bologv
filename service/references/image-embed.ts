@@ -13,26 +13,30 @@ import { findModelDef } from '../storage/index.ts'
 import { readReferenceBytes } from './files.ts'
 
 /**
- * 图片内嵌解析（不抛错）：仅当主模型支持 image 输入时，把图片引用从快照（snapshotPath）
+ * 图片内嵌解析（不抛错）：仅当主模型支持 image 输入时，把图片引用从快照（referenceWorkPath）
  * 读成多模态片段；文档与非 capable 模型一律不内嵌（走路径 + 工具路线）。
- * 快照不可变，保证每轮重投影内容恒定。
+ * 与投影锚点读同一份字节，保证每轮重投影内容恒定。
  */
 export async function resolveImageEmbeds(
   references: readonly ReferenceMeta[],
-  model: string,
+  modelRef: string,
 ): Promise<ImageEmbedParts> {
   const imageEmbeds = new Map<string, ChatContentPart>()
   if (references.length === 0) return imageEmbeds
 
-  const def = await findModelDef(model).catch(() => null)
+  const def = await findModelDef(modelRef).catch(() => null)
   if (def === null || !def.inputModalities.includes('image')) return imageEmbeds
 
   for (const reference of references) {
     if (reference.kind !== 'image') continue
-    const source = { ...reference, path: reference.snapshotPath ?? reference.path }
-    const data = await readReferenceBytes(source)
+    const data = await readReferenceBytes(reference)
     if (data !== null) {
-      imageEmbeds.set(reference.path, { type: 'image', mimeType: reference.mime, data: data.toString('base64') })
+      imageEmbeds.set(reference.path, {
+        type: 'image',
+        source: 'base64',
+        mimeType: reference.mime,
+        data: data.toString('base64'),
+      })
     }
   }
   return imageEmbeds

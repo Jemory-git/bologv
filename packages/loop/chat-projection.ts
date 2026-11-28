@@ -7,7 +7,7 @@
  */
 
 import type { ChatContentPart, ChatMessage } from '@pkg/models/language/types.ts'
-import { referenceLabels } from '@pkg/session'
+import { referenceLabels, referenceWorkPath } from '@pkg/session'
 import type { ReferenceMeta, SessionEvent } from '@pkg/session'
 
 /** 引用路径 → 图片多模态片段（capable 模型直传）；读取失败的图片不内嵌。 */
@@ -30,14 +30,15 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
       case 'tool/call': {
         // 同一轮的连续调用合并为一条 assistant 消息，
         // 对应 provider 协议里 assistant.tool_calls 数组。
-        // 携带信封的空文本 assistant 事件也参与合并（信封与调用同属一轮）；
-        // 无信封的普通文本消息不吸收 call，保证旧日志投影行为不变。
+        // 能吸收 call 的前一条 assistant 消息有三种：携带信封的空文本事件、
+        // 模型在调用前说了话（text 非空）的事件、以及已合并过调用的消息。
         const call = { id: event.callId, name: event.name, args: event.args }
         const last = messages.at(-1)
-        if (last?.role === 'assistant' && (last.toolCalls !== undefined || last.providerState !== undefined)) {
+        if (last?.role === 'assistant' && belongsToToolRound(last)) {
           if (last.toolCalls === undefined) last.toolCalls = []
           last.toolCalls.push(call)
         } else {
+          // 没有可吸收的前言（本轮模型没说话，或被 tool 消息隔开）：content 只能为空。
           messages.push({ role: 'assistant', content: '', toolCalls: [call] })
         }
         break
@@ -67,6 +68,7 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
  *   - 图片 1：同类别内的顺序，对应「第一张图片」这类描述。
  * 标号从完整引用列表派生，与是否内嵌无关。仅当 imageEmbeds 提供图片片段（capable 模型直传）时
  * 才追加多模态内容，且图片紧跟自身锚点；文档不内嵌，由模型调 read_file 读取。
+ * 锚点里的路径是模型实际读取的路径（图片为会话内快照），与内嵌字节同源，避免历史随原文件漂移。
  */
 function toUserContent(
   text: string,
@@ -96,7 +98,16 @@ function toUserContent(
 }
 
 function referenceAnchor(index: number, label: string, reference: ReferenceMeta): string {
-  return `【参考文件 #${index}：${label}「${reference.name}」】路径：${reference.path}`
+  return `【参考文件 #${index}：${label}「${reference.name}」】路径：${referenceWorkPath(reference)}`
+}
+
+/**
+ * 该 assistant 消息是否属于「即将有工具调用」的那一轮。
+ * 带信封、已合并过调用、或带文字（模型调用前常先说明意图）都算同一轮。
+ */
+function belongsToToolRound(message: ChatMessage): boolean {
+  if (message.toolCalls !== undefined || message.providerState !== undefined) return true
+  return typeof message.content === 'string' && message.content !== ''
 }
 
 function assertNever(value: never): never {

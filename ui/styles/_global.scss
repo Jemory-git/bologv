@@ -11,11 +11,6 @@ body {
   line-height: 1.6;
 }
 
-:focus-visible {
-  outline: 0.2rem solid var(--accent);
-  outline-offset: 0.2rem;
-}
-
 .thin-bar { // 窄滚动条
     scrollbar-color: rgba(0, 0, 0, 0.3) rgba(0, 0, 0, 0);
     scrollbar-width: thin;

@@ -6,8 +6,8 @@
  * 本协议不产生推理信封（providerState）。
  */
 
-import { LLMResponseError } from '@pkg/models'
-import type { ChatContentPart, ChatRequest, LLMResult } from '../types.ts'
+import { ModelResponseError } from '@pkg/models'
+import type { ChatContentPart, ChatImagePart, ChatRequest, LLMResult } from '../types.ts'
 import type { ProtocolAdapter } from './types.ts'
 
 // —— 协议内部类型（不暴露给上层）——
@@ -57,7 +57,7 @@ export const openaiChat: ProtocolAdapter = {
 
   decode(raw) {
     const msg = (raw as OpenAIChatResponse | undefined)?.choices?.[0]?.message
-    if (msg === undefined) throw new LLMResponseError('openai-chat: 响应缺少 choices[0].message')
+    if (msg === undefined) throw new ModelResponseError('openai-chat: 响应缺少 choices[0].message')
 
     if (msg.tool_calls !== undefined && msg.tool_calls.length > 0) {
       return {
@@ -65,10 +65,12 @@ export const openaiChat: ProtocolAdapter = {
         calls: msg.tool_calls.map((tc) => {
           const name = tc.function?.name
           if (typeof tc.id !== 'string' || typeof name !== 'string') {
-            throw new LLMResponseError('openai-chat: tool_call 缺少 id 或 function.name')
+            throw new ModelResponseError('openai-chat: tool_call 缺少 id 或 function.name')
           }
           return { id: tc.id, name, args: parseArgs(tc.function.arguments, name) }
         }),
+        // 调用前的说明文字与 calls 同属一条 assistant 消息，不能丢。
+        ...(msg.content !== null && msg.content !== '' ? { text: msg.content } : {}),
       }
     }
 
@@ -118,11 +120,16 @@ function toPlainText(content: string | ChatContentPart[]): string {
     .join('\n')
 }
 
+/** 图片片段的实际地址：远端用原链接，内联转成 data URL。 */
+function imageUrl(part: ChatImagePart): string {
+  return part.source === 'url' ? part.url : `data:${part.mimeType};base64,${part.data}`
+}
+
 function toContent(content: string | ChatContentPart[]): string | OpenAIChatContentPart[] {
   if (typeof content === 'string') return content
   return content.map((part): OpenAIChatContentPart => {
     if (part.type === 'text') return { type: 'text', text: part.text }
-    return { type: 'image_url', image_url: { url: `data:${part.mimeType};base64,${part.data}` } }
+    return { type: 'image_url', image_url: { url: imageUrl(part) } }
   })
 }
 
@@ -134,10 +141,10 @@ function parseArgs(raw: string, toolName: string): Record<string, unknown> {
   try {
     parsed = JSON.parse(raw)
   } catch {
-    throw new LLMResponseError(`openai-chat: 工具 "${toolName}" 的 arguments 不是合法 JSON`)
+    throw new ModelResponseError(`openai-chat: 工具 "${toolName}" 的 arguments 不是合法 JSON`)
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new LLMResponseError(`openai-chat: 工具 "${toolName}" 的 arguments 必须是 JSON 对象`)
+    throw new ModelResponseError(`openai-chat: 工具 "${toolName}" 的 arguments 必须是 JSON 对象`)
   }
   return parsed as Record<string, unknown>
 }

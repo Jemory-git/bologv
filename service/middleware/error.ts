@@ -1,15 +1,13 @@
 /**
  * 顶层错误处理中间件：错误 → 响应 envelope 的唯一翻译点。
- *   - AppError 子类    → ctx.apiError → HTTP 200 + code:-1 + errCode
- *   - LLMConfigError   → ctx.apiError（LLM 配置域错误）
- *   - LLMResponseError → ctx.apiError（上游模型响应非法）
- *   - StorageError     → ctx.apiError（会话持久化失败，UI 常驻告警）
- *   - 其余未知异常     → HTTP 500 + { error } 直出（UI 公共错误通道）
+ *   - Http200Error 及其子类 → ctx.apiError → HTTP 200 + code:-1 + errCode
+ *     （涵盖 HTTP 层业务错误、模型域、会话存储、编排循环等各域业务失败）
+ *   - 其余未知异常          → HTTP 500 + { error } 直出（UI 公共错误通道）
+ *
+ * 只认一个基类：新增业务错误只需继承 Http200Error，不必回来加分支。
  */
 
-import { LLMConfigError, LLMResponseError } from '@pkg/models'
-import { StorageError } from '@pkg/session'
-import { AppError } from '../errors.ts'
+import { Http200Error } from '@pkg/errors'
 import type { Next } from 'koa'
 
 export function errorMiddleware() {
@@ -17,18 +15,15 @@ export function errorMiddleware() {
     try {
       await next()
     } catch (err) {
-      if (err instanceof AppError) {
-        ctx.apiError({ msg: err.message, errCode: err.status })
-      } else if (err instanceof LLMConfigError) {
+      // 业务错误：请求处理完了，只是结果否定 —— 用 200 带回可读消息与 errCode。
+      if (err instanceof Http200Error) {
         ctx.apiError({ msg: err.message, errCode: err.errCode })
-      } else if (err instanceof LLMResponseError) {
-        ctx.apiError({ msg: err.message, errCode: err.errCode })
-      } else if (err instanceof StorageError) {
-        ctx.apiError({ msg: err.message, errCode: err.errCode })
-      } else {
-        ctx.status = 500
-        ctx.body = { error: err instanceof Error ? err.message : String(err) }
+        return
       }
+
+      // 其余都是没被预期的异常：HTTP 500 + 极简 body，交给 UI 的公共错误通道。
+      ctx.status = 500
+      ctx.body = { error: err instanceof Error ? err.message : String(err) }
     }
   }
 }

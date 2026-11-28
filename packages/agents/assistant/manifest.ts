@@ -5,10 +5,13 @@
  */
 
 import type { Plugin } from '@pkg/cordis'
+import { logPlugin } from '@pkg/log'
+import type { ModelPreferences } from '@pkg/models'
 import type { Vendor } from '@pkg/models/types.ts'
 import type { ReferenceReaderApi, SystemInfo, ToolSettings } from '@pkg/tools'
 import { agentLoopPlugin, type ImageEmbedResolver, type SystemPromptBuilder } from '@pkg/loop'
 import { plugin as languagePlugin } from '@pkg/models/language'
+import { plugin as imagePlugin } from '@pkg/models/image'
 import { checkpointPlugin, sessionManagerPlugin } from '@pkg/session'
 import { toolManagerPlugin } from '@pkg/tools'
 import { buildSystemPrompt } from './prompts/index.ts'
@@ -22,10 +25,14 @@ export interface PluginEntry {
 export interface ManifestOptions {
   /** 会话根目录（每个会话一个子目录）。 */
   sessionsRoot: string
+  /** 普通日志目录；日志插件把调用记录写到这里。 */
+  logsDir: string
   /** 文件类工具的沙箱根目录，同时作为模型可见的「工作目录」。 */
   workingDir: string
   /** 厂商配置读取器；provider 按请求时点读取最新配置。 */
   getVendors: () => Promise<Vendor[]>
+  /** 生效模型偏好读取器；图片分发器用它解析默认模型与默认参数。 */
+  getModelPreferences: () => Promise<ModelPreferences>
   /** 图片内嵌解析器；循环不直接触碰文件系统。 */
   resolveImageEmbeds: ImageEmbedResolver
   /** tools.json 内容；boot 时读一次。 */
@@ -43,19 +50,22 @@ export interface ManifestOptions {
  * 因此任意排列都不会改变加载结果。
  */
 export function pluginManifest(options: ManifestOptions): PluginEntry[] {
-  const { sessionsRoot, workingDir, getVendors, resolveImageEmbeds, toolSettings, referenceReader, hasReadFile, systemInfo } = options
+  const { sessionsRoot, logsDir, workingDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, hasReadFile, systemInfo } = options
 
   // 工作目录是 prompt 的动态上下文：在组合根闭合它，loop 与 prompt 模块都不必知道路径从哪来。
   const buildPrompt: SystemPromptBuilder = (input) => buildSystemPrompt({ ...input, workingDir })
 
   return [
+    // 日志是横切能力：其他插件按需 ctx.get 取用，缺失时只是不记录，不阻断加载。
+    { plugin: logPlugin, config: { dir: logsDir } },
     { plugin: sessionManagerPlugin, config: { sessionsRoot } },
     { plugin: checkpointPlugin },
     { plugin: languagePlugin, config: { getVendors } },
+    { plugin: imagePlugin, config: { getVendors, getModelPreferences } },
     {
       plugin: toolManagerPlugin,
       config: { rootDir: workingDir, enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, hasReadFile, systemInfo },
     },
-    { plugin: agentLoopPlugin, config: { maxSteps: 6, resolveImageEmbeds, buildSystemPrompt: buildPrompt } },
+    { plugin: agentLoopPlugin, config: { maxSteps: 10, resolveImageEmbeds, buildSystemPrompt: buildPrompt } },
   ]
 }

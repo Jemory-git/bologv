@@ -8,6 +8,7 @@
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { SessionEvent } from '@pkg/session/types.ts'
 import type { ToolCatalogItem, ToolSettingsEntry } from '@pkg/tools'
+import type { ModelPreferences } from '@pkg/models'
 import type { Vendor } from '@pkg/models/types.ts'
 
 // —— Chat ——
@@ -23,8 +24,6 @@ export interface ChatRequest {
    * 或（capable 模型）从快照内嵌；因此用户说「图片一 / 第三张图片 / cat.png」都能对上。
    */
   referencePaths: string[]
-  /** UI 选定的模型（modelId）；后端按请求时点最新配置解析，找不到报错。 */
-  model: string
   /** 本轮写入的会话 id；后端会切换 active session 并写事件到该会话。 */
   sessionId: string
 }
@@ -60,6 +59,14 @@ export interface ModelsPutRequest {
 }
 
 export interface ModelsPutResponse {
+  ok: true
+}
+
+export type ModelPreferencesResponse = ModelPreferences
+
+export type ModelPreferencesPutRequest = ModelPreferences
+
+export interface ModelPreferencesPutResponse {
   ok: true
 }
 
