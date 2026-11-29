@@ -45,6 +45,7 @@ h1 {
   overflow: hidden;
   font-size: 1.5rem;
   font-weight: 600;
+  color: var(--text-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

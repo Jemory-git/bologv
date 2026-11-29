@@ -165,7 +165,7 @@ function onOpen(file: ToolArtifact): void {
   border: 0.1rem solid var(--line);
   border-radius: 0.8rem;
   background: var(--panel);
-  color: var(--text);
+  color: var(--text-strong);
   text-align: left;
   cursor: pointer;
   transition:

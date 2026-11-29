@@ -284,7 +284,7 @@
         margin: 0;
         font-size: 1.2rem;
         font-weight: 600;
-        color: var(--text);
+        color: var(--text-strong);
         flex-shrink: 0;
       }
 
@@ -336,7 +336,7 @@
       margin: 0;
       font-size: 1.3rem;
       font-weight: 600;
-      color: var(--text);
+      color: var(--text-strong);
     }
   }
 

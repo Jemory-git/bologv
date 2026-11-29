@@ -48,12 +48,12 @@ watch(
 <template>
   <details class="tool-card" :class="status" :open="expanded" @toggle="onToggle">
     <summary>
+      <span class="chevron" aria-hidden="true">›</span>
       <span class="name" :title="pair.call.name">{{ uiName }}</span>
       <span class="kind">{{ label }}</span>
-      <span class="chevron" aria-hidden="true">›</span>
     </summary>
-    <pre>{{ args }}</pre>
-    <pre>{{ pair.result?.content ?? '运行中..' }}</pre>
+    <pre class="thin-bar">{{ args }}</pre>
+    <pre class="thin-bar">{{ pair.result?.content ?? '运行中..' }}</pre>
   </details>
 </template>
 
@@ -82,7 +82,7 @@ watch(
   }
 
   .name {
-    color: var(--text);
+    color: var(--text-strong);
     font: 1.2rem var(--mono);
   }
 
@@ -107,7 +107,7 @@ watch(
   }
 
   .chevron {
-    margin-left: auto;
+    flex: none;
     color: var(--muted);
     transition: transform 120ms ease;
   }

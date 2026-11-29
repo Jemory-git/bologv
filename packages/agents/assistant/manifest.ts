@@ -70,6 +70,6 @@ export function pluginManifest(options: ManifestOptions): PluginEntry[] {
       plugin: toolManagerPlugin,
       config: { rootDir: workingDir, enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, hasReadFile, systemInfo, skills },
     },
-    { plugin: agentLoopPlugin, config: { maxSteps: 10, resolveImageEmbeds, buildSystemPrompt: buildPrompt } },
+    { plugin: agentLoopPlugin, config: { maxSteps: 20, resolveImageEmbeds, buildSystemPrompt: buildPrompt } },
   ]
 }

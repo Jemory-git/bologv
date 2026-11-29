@@ -12,8 +12,11 @@ import { readFile, realpath, stat, writeFile, mkdir, readdir } from 'node:fs/pro
 import { promisify } from 'node:util'
 import type { ToolFsApi, ToolShellApi } from './types.ts'
 
-const MAX_FILE_BYTES = 2 * 1024 * 1024   // 2MB
-const MAX_SHELL_OUTPUT = 20 * 1024        // shell 输出截断
+const MAX_FILE_BYTES = 2 * 1024 * 1024     // 2MB
+const MAX_SHELL_CAPTURE = 4 * 1024 * 1024  // maxBuffer：兜住意外的大输出，超过即终止子进程
+const MAX_SHELL_HEAD = 12 * 1024           // 回灌时保留的头部长度（命令回显、开头结论）
+const MAX_SHELL_TAIL = 8 * 1024            // 回灌时保留的尾部长度（错误摘要、统计行）
+const MAX_SHELL_OUTPUT = MAX_SHELL_HEAD + MAX_SHELL_TAIL
 const DEFAULT_SHELL_TIMEOUT = 30_000
 
 const execFileAsync = promisify(execFile)
@@ -141,14 +144,28 @@ export function buildShellApi(cwd: string): ToolShellApi {
           timeout,
           cwd,
           encoding: 'buffer',
-          maxBuffer: MAX_SHELL_OUTPUT,
+          maxBuffer: MAX_SHELL_CAPTURE,
           shell: true,
           windowsHide: true,
         })
         return { stdout: truncate(decodeOutput(stdout)), stderr: truncate(decodeOutput(stderr)), exitCode: 0 }
       } catch (error: unknown) {
         const e = error as ExecFailure
-        // 字符串 code 表示进程根本没起来（命令不存在、无执行权限）：
+
+        // 输出超过 maxBuffer：命令跑起来了、只是输出过大被终止，已捕获的部分仍有效。
+        // 截断回灌并给出收窄建议——若按「命令无法启动」报错，模型会误以为命令本身不可用。
+        if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+          const notice =
+            `输出超过上限（${MAX_SHELL_CAPTURE / 1024 / 1024}MB）被终止，` +
+            `仅保留首尾共 ${MAX_SHELL_OUTPUT / 1024}KB，请缩小输出范围（如限定路径、加 | head）后重试`
+          return {
+            stdout: truncate(decodeOutput(e.stdout ?? Buffer.alloc(0))),
+            stderr: truncate([notice, decodeOutput(e.stderr ?? Buffer.alloc(0))].filter(Boolean).join('\n')),
+            exitCode: -1,
+          }
+        }
+
+        // 其余字符串 code 表示进程根本没起来（命令不存在、无执行权限）：
         // 这不是「命令执行失败」，而是工具能力失败，必须抛错让模型换做法，而非伪装成 exit code。
         if (typeof e.code === 'string') {
           throw new Error(`命令无法启动（${e.code}）：${e.message}`)
@@ -186,7 +203,20 @@ function decodeOutput(buffer: Buffer): string {
   }
 }
 
+/**
+ * 截断单流输出：保留头部（命令回显、开头结论）与尾部（错误摘要、统计行），中间标注省略量。
+ * 只留头部会丢掉命令输出里最关键的结尾——例如查找结果的计数、失败原因往往在最后几行。
+ */
 function truncate(text: string): string {
   if (text.length <= MAX_SHELL_OUTPUT) return text
-  return `${text.slice(0, MAX_SHELL_OUTPUT)}…（已截断）`
+
+  // 按行边界切分，避免把一行劈成两半；单行超长输出（无换行）时退回按字符切。
+  const headNewline = text.lastIndexOf('\n', MAX_SHELL_HEAD)
+  const tailNewline = text.indexOf('\n', text.length - MAX_SHELL_TAIL)
+  const headEnd = headNewline === -1 ? MAX_SHELL_HEAD : headNewline + 1
+  const tailStart = tailNewline === -1 ? text.length - MAX_SHELL_TAIL : tailNewline + 1
+
+  const omitted = text.slice(headEnd, tailStart)
+  const omittedLines = omitted.split('\n').length - 1
+  return `${text.slice(0, headEnd)}…（省略 ${omittedLines} 行 / ${omitted.length} 字符）…\n${text.slice(tailStart)}`
 }

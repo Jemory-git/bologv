@@ -10,8 +10,11 @@
   --panel: #161a21;
   --panel-2: #1b2029;
   --line: #242c38;
-  --text: #e6e9ef;
-  --muted: #8b95a7;
+  /* 文字三档：强（标题/结论）→ 正文 → 次要信息。
+     长段落用正文档的柔和对比，重点靠强档拉开，而不是整体降亮压平层级。 */
+  --text-strong: #c4c4c4;
+  --text: #a3a3a3;
+  --muted: #7c8798;
   --accent: #6ea8fe;
   --accent-soft: rgba(110, 168, 254, 0.12);
   --accent-line: rgba(110, 168, 254, 0.35);

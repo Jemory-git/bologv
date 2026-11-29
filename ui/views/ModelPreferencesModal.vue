@@ -329,7 +329,7 @@ onMounted(async () => {
 
       h4 {
         margin: 0;
-        color: var(--text);
+        color: var(--text-strong);
         font-size: 1.4rem;
       }
 

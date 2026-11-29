@@ -251,7 +251,7 @@ onMounted(() => {
     .skill-title {
       font-size: 1.4rem;
       font-weight: 600;
-      color: var(--text);
+      color: var(--text-strong);
     }
 
     .badge {

@@ -91,7 +91,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
   margin: 0;
   font-size: 1.5rem;
   font-weight: 600;
-  color: var(--text);
+  color: var(--text-strong);
 }
 
 .modal-close {

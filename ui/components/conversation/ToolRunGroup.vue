@@ -38,10 +38,10 @@ watch(() => props.active, (active) => {
 <template>
   <details class="tool-run" :class="status" :open="expanded" @toggle="onToggle">
     <summary>
+      <span class="chevron" aria-hidden="true">›</span>
       <span class="title">调用工具</span>
       <span class="count">{{ calls.length }} 次</span>
       <span class="kind">{{ statusLabel }}</span>
-      <span class="chevron" aria-hidden="true">›</span>
     </summary>
     <div class="cards">
       <ToolCallCard v-for="item in calls" :key="item.call.callId" :pair="item" :active="active" />
@@ -76,7 +76,7 @@ watch(() => props.active, (active) => {
   }
 
   .title {
-    color: var(--text);
+    color: var(--text-strong);
     font: 1.2rem var(--mono);
   }
 
@@ -106,7 +106,7 @@ watch(() => props.active, (active) => {
   }
 
   .chevron {
-    margin-left: auto;
+    flex: none;
     color: var(--muted);
     transition: transform 120ms ease;
   }

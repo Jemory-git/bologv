@@ -105,7 +105,7 @@ const tabs = computed<{ id: TabId; label: string; count?: number }[]>(() => [
     }
 
     .stat-value {
-      color: var(--text);
+      color: var(--text-strong);
       font: 500 1.9rem/1 var(--mono);
       letter-spacing: 0.02em;
 

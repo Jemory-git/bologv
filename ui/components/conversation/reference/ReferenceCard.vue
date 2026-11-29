@@ -109,7 +109,7 @@ const emit = defineEmits<{ remove: [] }>()
 .ref-name {
   display: -webkit-box;
   overflow: hidden;
-  color: var(--text);
+  color: var(--text-strong);
   font-size: 1rem;
   line-height: 1.25;
   word-break: break-all;
