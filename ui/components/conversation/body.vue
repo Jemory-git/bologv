@@ -4,8 +4,10 @@
  * 分组由 @ui/types/view-model.ts 的 projectTranscript 负责，组件只负责渲染与滚动。
  *
  * 滚动策略：新内容到达后跟到底部，但只在用户仍停在底部时跟随；
- * 图片、工具组展开等「渲染后才撑高」的变化由 ResizeObserver 兜底，
+ * 图片加载等「渲染后才撑高」的变化由 ResizeObserver 兜底，
  * 避免滚到底时图片还没加载完、加载完后停在半空。
+ * 例外：用户点击卡片展开/收起时暂停跟随——高度变化由浏览器锚定保持位置，
+ * 否则贴底逻辑会把刚展开的卡片顶出视野，操作目标在点击瞬间就跑了。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { projectTranscript } from '@ui/types/view-model.ts'
@@ -40,6 +42,12 @@ function onScroll(): void {
   const element = scrollRef.value
   if (element === null) return
   following = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM
+}
+
+/** 用户主动开合卡片：交出滚动控制权，让浏览器把点击目标固定在原位。 */
+function onRowsClick(event: MouseEvent): void {
+  const target = event.target
+  if (target instanceof Element && target.closest('summary') !== null) following = false
 }
 
 //events
@@ -80,7 +88,7 @@ onUnmounted(() => {
 
 <template>
   <div ref="scrollRef" class="transcript" aria-live="polite" @scroll.passive="onScroll">
-    <div ref="contentRef" class="rows">
+    <div ref="contentRef" class="rows" @click="onRowsClick">
       <Empty v-if="rows.length === 0" @suggest="emit('suggest', $event)" />
       <template v-for="(row, index) in rows" :key="index">
         <SystemNotice v-if="row.kind === 'notice'" :text="row.text" :tone="row.tone" />
