@@ -30,11 +30,9 @@ const alias: Record<string, string> = {
   '@pkg/session': fileURLToPath(new URL('./packages/session/index.ts', import.meta.url)),
   // models 子模块别名按最具体在前排列，避免前缀匹配抢先
   '@pkg/models/language/types.ts': fileURLToPath(new URL('./packages/models/language/types.ts', import.meta.url)),
-  '@pkg/models/language/mock': fileURLToPath(new URL('./packages/models/language/mock.ts', import.meta.url)),
   '@pkg/models/language': fileURLToPath(new URL('./packages/models/language/plugin.ts', import.meta.url)),
   '@pkg/models/image/types.ts': fileURLToPath(new URL('./packages/models/image/types.ts', import.meta.url)),
   '@pkg/models/image': fileURLToPath(new URL('./packages/models/image/plugin.ts', import.meta.url)),
-  '@pkg/models/types.ts': fileURLToPath(new URL('./packages/models/types.ts', import.meta.url)),
   '@pkg/models/resolve.ts': fileURLToPath(new URL('./packages/models/resolve.ts', import.meta.url)),
   '@pkg/models': fileURLToPath(new URL('./packages/models/index.ts', import.meta.url)),
   '@pkg/http': fileURLToPath(new URL('./packages/http/index.ts', import.meta.url)),

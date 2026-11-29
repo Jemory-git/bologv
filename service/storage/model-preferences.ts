@@ -9,9 +9,8 @@
  */
 
 import { join } from 'node:path'
-import type { ImageParams, ModelParams, ModelPreferences } from '@pkg/models'
-import { MODEL_CATEGORIES, isModelCategory } from '@pkg/models/types.ts'
-import type { ModelCategory, ModelRef, Vendor } from '@pkg/models/types.ts'
+import type { ImageParams, ModelCategory, ModelParams, ModelPreferences, ModelRef, Vendor } from '@pkg/models'
+import { MODEL_CATEGORIES, isModelCategory } from '@pkg/models'
 import { APP_PATHS } from '../paths.ts'
 import { readJsonFile, writeJsonFile } from './json-file.ts'
 import { loadModels } from './models.ts'

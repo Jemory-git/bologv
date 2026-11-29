@@ -13,6 +13,7 @@
 import './styles/index.scss'
 import { createPinia } from 'pinia'
 import { createRoot } from '@pkg/cordis'
+import { errorMessage } from '@pkg/errors'
 import { pluginRegistry } from './plugins/core/plugin-registry.ts'
 import { RENDERER_SERVICE } from './renderer/vue-renderer.ts'
 import { useChatStore } from './stores/chat.ts'
@@ -20,14 +21,15 @@ import type { RendererService } from './renderer/vue-renderer.ts'
 
 async function main(): Promise<void> {
   const rootCtx = createRoot()
-  window.addEventListener('beforeunload', () => rootCtx.close())
+  // beforeunload 无法 await；UI 侧清理（卸载 Vue、注销插槽）是同步的，fire-and-forget 即可。
+  window.addEventListener('beforeunload', () => void rootCtx.close())
 
   const pinia = createPinia()
   const chat = useChatStore(pinia)
 
   rootCtx.on('plugin/error', (payload) => {
     const { id, error } = payload as { id: string; error: unknown }
-    chat.appendError(`插件 ${id}：${error instanceof Error ? error.message : String(error)}`)
+    chat.appendError(`插件 ${id}：${errorMessage(error)}`)
   })
 
   // 插件树全部装配完成后 registry 才 resolve，renderer 服务此时必然就绪。

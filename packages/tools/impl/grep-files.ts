@@ -5,6 +5,7 @@
  * 跳过二进制文件与读不动的超限文件，避免把乱码或错误塞给模型。
  */
 
+import { errorMessage } from '@pkg/errors'
 import { globMatcher } from '../glob.ts'
 import type { ToolFactory } from '../types.ts'
 import { walkFiles } from '../walk.ts'
@@ -38,7 +39,7 @@ export const grepFiles: ToolFactory = (ctx) => ({
     try {
       regex = new RegExp(source)
     } catch (error) {
-      return `正则表达式无效：${error instanceof Error ? error.message : String(error)}`
+      return `正则表达式无效：${errorMessage(error)}`
     }
 
     const include = typeof args.include === 'string' && args.include.trim() !== ''

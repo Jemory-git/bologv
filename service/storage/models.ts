@@ -3,13 +3,12 @@
  */
 
 import { join } from 'node:path'
-import { ModelNotFoundError } from '@pkg/models'
+import { isModality, isModelCategory, isProtocol, ModelNotFoundError } from '@pkg/models'
 import { findModel } from '@pkg/models/resolve.ts'
-import { isModality, isModelCategory, isProtocol } from '@pkg/models/types.ts'
 import { APP_PATHS } from '../paths.ts'
 import { readJsonFile, writeJsonFile } from './json-file.ts'
 
-import type { Modality, ModelDef, ModelRef, Vendor } from '@pkg/models/types.ts'
+import type { Modality, ModelDef, ModelRef, Vendor } from '@pkg/models'
 
 const MODELS_FILE = join(APP_PATHS.settingsDir, 'models.json')
 

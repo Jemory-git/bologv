@@ -132,9 +132,9 @@ export function ensureBooted(): Promise<Booted> {
   return booting
 }
 
-/** teardown 时消费：manager 内部已在 effect 里 flush + close 所有会话，只需 close root。 */
+/** teardown 时消费：await root.close() 确保所有会话 flush 落盘后再退出进程。 */
 export async function teardown(): Promise<void> {
   const booted = await booting?.catch(() => undefined)
   if (booted === undefined) return
-  booted.root.close()
+  await booted.root.close()
 }

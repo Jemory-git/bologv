@@ -64,9 +64,13 @@ export async function appFetch<T>(options: AppFetchOptions): AppFetchReturn<T> {
       return [null, { code: 0, msg: '' }, res]
     }
 
-    // HTTP 层错误
+    // 非 2xx：系统性错误以真实 5xx + 可读 msg 返回，优先采用服务端消息；
+    // 其余（含未预期 500 的 { error }）兜底展示 HTTP 状态。
     if (!res.ok) {
-      return [new Error(`HTTP ${res.status}`), { code: -1, msg: `HTTP ${res.status}` }, res]
+      const status = `HTTP ${res.status}`
+      const detail = await readErrorBody(res)
+      const msg = detail.msg ?? detail.error ?? status
+      return [new Error(status), { code: -1, msg, errCode: detail.errCode }, res]
     }
 
     return [null, (await res.json()) as Body<T>, res]
@@ -74,6 +78,20 @@ export async function appFetch<T>(options: AppFetchOptions): AppFetchReturn<T> {
     // 网络中断、响应体截断 / 非法 JSON 等：归一为 tuple，不让异常穿透到调用方
     const err = error instanceof Error ? error : new Error(String(error))
     return [err, { code: -1, msg: err.message }, null]
+  }
+}
+
+/** 读取非 2xx 响应体的可读消息；非 JSON / 读取失败时返回空对象。 */
+async function readErrorBody(res: Response): Promise<{ msg?: string; error?: string; errCode?: number }> {
+  try {
+    const parsed = (await res.json()) as Partial<ResponseBody> & { error?: unknown }
+    const detail: { msg?: string; error?: string; errCode?: number } = {}
+    if (typeof parsed.msg === 'string' && parsed.msg !== '') detail.msg = parsed.msg
+    if (typeof parsed.error === 'string' && parsed.error !== '') detail.error = parsed.error
+    if (typeof parsed.errCode === 'number') detail.errCode = parsed.errCode
+    return detail
+  } catch {
+    return {}
   }
 }
 

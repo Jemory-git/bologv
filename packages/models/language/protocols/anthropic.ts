@@ -113,7 +113,7 @@ export const anthropic: ProtocolAdapter = {
       : undefined
 
     if (calls.length > 0) {
-      const text = texts.join('')
+      const text = texts.join('\n\n')
       return {
         kind: 'tool_calls',
         calls,
@@ -122,7 +122,7 @@ export const anthropic: ProtocolAdapter = {
         ...(providerState !== undefined ? { providerState } : {}),
       }
     }
-    return { kind: 'text', text: texts.join(''), ...(providerState !== undefined ? { providerState } : {}) }
+    return { kind: 'text', text: texts.join('\n\n'), ...(providerState !== undefined ? { providerState } : {}) }
   },
 }
 

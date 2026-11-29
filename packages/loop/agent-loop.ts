@@ -13,7 +13,7 @@
  * 不认识任何具体工具；发现等结构化副产物由投影消费。
  */
 
-import { Http200Error } from '@pkg/errors'
+import { Http200Error, errorMessage } from '@pkg/errors'
 import type { PluginObject } from '@pkg/cordis'
 import {
   CHECKPOINT_SERVICE_NAME,
@@ -189,7 +189,7 @@ async function invokeCall(
   tool: Tool | undefined,
   sentNames: ReadonlySet<string>,
 ): Promise<CallOutcome> {
-  if (tool === undefined) return { ok: false, content: `unknown tool: ${call.name}` }
+  if (tool === undefined) return { ok: false, content: `未知工具：${call.name}` }
   if (!sentNames.has(call.name)) {
     return {
       ok: false,
@@ -205,7 +205,8 @@ async function invokeCall(
       ? { ok: true, content: raw.content }
       : { ok: true, content: raw.content, data: raw.data }
   } catch (error) {
-    return { ok: false, content: String(error) }
+    // 剥掉 "Error:" / "ModelConfigError:" 之类的类名前缀，只给模型可读消息。
+    return { ok: false, content: errorMessage(error) }
   }
 }
 

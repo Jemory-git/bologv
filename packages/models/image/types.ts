@@ -41,9 +41,9 @@ export interface ImageGenResult {
   images: GeneratedImage[]
 }
 
-/** 生图能力唯一需要实现的接口。 */
-export interface IMGMService {
+/** 图片模型服务唯一需要实现的接口。 */
+export interface LIMService {
   generate(request: ImageGenRequest): Promise<ImageGenResult>
 }
 
-export const IMGM_SERVICE_NAME = 'imageGen'
+export const LIM_SERVICE_NAME = 'lim'

@@ -124,7 +124,7 @@ export const openaiResponses: ProtocolAdapter = {
       }
     }
     if (texts.length === 0) throw new ModelResponseError('openai-responses: 响应没有 message 或 function_call 输出')
-    return { kind: 'text', text: texts.join(''), ...(providerState !== undefined ? { providerState } : {}) }
+    return { kind: 'text', text: texts.join('\n\n'), ...(providerState !== undefined ? { providerState } : {}) }
   },
 }
 

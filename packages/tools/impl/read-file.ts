@@ -9,6 +9,7 @@
  */
 
 import { isAbsolute } from 'node:path'
+import { errorMessage } from '@pkg/errors'
 import type { ToolFactory, ToolRunContext } from '../types.ts'
 
 const DEFAULT_LIMIT = 400
@@ -88,7 +89,7 @@ async function readByPath(ctx: ToolRunContext, path: string): Promise<ReadOutcom
       const text = await ctx.referenceReader.readText(path)
       return text === null ? { error: `文件不可读取（不存在、非文本或为空）：${path}` } : { text }
     } catch (error) {
-      return { error: message(error) }
+      return { error: errorMessage(error) }
     }
   }
 
@@ -97,10 +98,6 @@ async function readByPath(ctx: ToolRunContext, path: string): Promise<ReadOutcom
   try {
     return { text: await fs.readText(path) }
   } catch (error) {
-    return { error: message(error) }
+    return { error: errorMessage(error) }
   }
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

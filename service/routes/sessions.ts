@@ -11,6 +11,8 @@
  */
 
 import Router from '@koa/router'
+import { isValidSessionId } from '@pkg/session'
+import { ValidationError } from '../errors.ts'
 import type { Booted } from '../../boot.ts'
 import type { SessionRenameRequest, SessionSummary } from '../../shared/dto.ts'
 import type { SessionFacts } from '@pkg/session'
@@ -42,8 +44,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
   // GET /:id/events — 读取指定会话的完整事件历史（驻留实例优先，其次只读文件）。
   router.get('/:id/events', async (ctx: KoaContext) => {
     const booted = await bootedPromise
-    const { id: rawId } = ctx.params
-    const id = String(rawId ?? '')
+    const id = requireId(ctx.params.id)
     const events = await booted.manager.readEvents(id)
     ctx.apiSuccess({ msg: 'ok', data: { events: [...events] } })
   })
@@ -51,7 +52,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
   // PATCH /:id — 重命名：只写 meta.json，不动事件日志。
   router.patch('/:id', async (ctx: KoaContext) => {
     const booted = await bootedPromise
-    const id = String(ctx.params.id ?? '')
+    const id = requireId(ctx.params.id)
     const body = ctx.request.body as Partial<SessionRenameRequest> | undefined
     const title = typeof body?.title === 'string' ? body.title.trim() : ''
 
@@ -71,7 +72,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
   // DELETE /:id — 删除会话：运行中拒绝，随后 flush / close / 移除目录。
   router.delete('/:id', async (ctx: KoaContext) => {
     const booted = await bootedPromise
-    const id = String(ctx.params.id ?? '')
+    const id = requireId(ctx.params.id)
 
     if (booted.manager.isRunning(id)) {
       ctx.apiError({ msg: '会话正在运行，暂时无法删除', errCode: 409 })
@@ -86,6 +87,13 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
 }
 
 // —— helpers ——
+
+/** 信任边界：路由参数 / 请求体里的 sessionId 必须格式合法，杜绝路径穿越。 */
+function requireId(raw: unknown): string {
+  const id = String(raw ?? '').trim()
+  if (!isValidSessionId(id)) throw new ValidationError('无效的会话标识')
+  return id
+}
 
 function toSummary(facts: SessionFacts): SessionSummary {
   const firstText = facts.firstUserText?.trim() ?? ''

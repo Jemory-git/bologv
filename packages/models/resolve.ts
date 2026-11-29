@@ -2,7 +2,7 @@
  * 任务域共用的模型解析：厂商/模型查找 + apiKey 解析。
  *
  * 语言与图片分发器以同样方式解析目标，抽到此处避免重复。
- * node-only（process.env）；UI 侧只消费 types.ts / errors.ts，不导入本文件。
+ * node-only（process.env）；UI 侧只消费 types.ts / errors，不导入本文件。
  */
 
 import type { ModelDef, ModelRef, Vendor } from './types.ts'

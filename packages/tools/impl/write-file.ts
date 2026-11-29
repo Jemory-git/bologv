@@ -6,6 +6,7 @@
  */
 
 import { resolve } from 'node:path'
+import { errorMessage } from '@pkg/errors'
 import type { ToolFactory } from '../types.ts'
 
 export const writeFile: ToolFactory = (ctx) => ({
@@ -36,7 +37,7 @@ export const writeFile: ToolFactory = (ctx) => ({
     try {
       await fs.writeText(path, args.content)
     } catch (error) {
-      return error instanceof Error ? error.message : String(error)
+      return errorMessage(error)
     }
     return `${exists ? '已覆盖' : '已创建'} ${path}（${args.content.length} 字符）`
   },

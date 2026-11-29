@@ -44,6 +44,10 @@ export function isProtocol(value: unknown): value is Protocol {
  *
  * 「理解图片」需要的是 language + image 输入，不是 image 类别——按 category 取模型时
  * 必须同时约束输入模态，否则会把生成模型当理解模型用。
+ *
+ * 模型服务命名约定（L+X+M = Large X Model）：运行时注入的模型服务统一用三字母缩写——
+ * llm=语言模型、lim=图片模型、lvm=视频模型、lam=语音模型；末尾 M 标识「模型服务」，
+ * 与图片工具、输入模态等同名概念区分。
  */
 export const MODEL_CATEGORIES = ['language', 'image', 'audio', 'video'] as const
 export type ModelCategory = (typeof MODEL_CATEGORIES)[number]

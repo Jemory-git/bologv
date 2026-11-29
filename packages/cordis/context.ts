@@ -107,9 +107,9 @@ export class Context {
   }
 
   /** 逆序回收本作用域的全部贡献，并从父作用域摘除自身登记。幂等。 */
-  dispose(): void {
+  async dispose(): Promise<void> {
     try {
-      this.scope.dispose()
+      await this.scope.dispose()
     } finally {
       // 回收抛错也要摘除，避免父栈残留指向已卸载 scope 的死闭包。
       if (this.#parentScope !== undefined && this.#parentEntry !== undefined) {
@@ -140,7 +140,7 @@ export class Context {
     } catch (error) {
       // apply 中途失败：立即回收子 scope 已注册的贡献，避免服务/监听残留全局表。
       try {
-        scope.dispose()
+        await scope.dispose()
       } catch (disposeError) {
         console.error(`[cordis] disposing failed plugin "${name}" threw:`, disposeError)
       }
@@ -157,11 +157,11 @@ export class Context {
   }
 
   /** 关闭整个应用：标记 disposed → reject 挂起的 waiter → 回收根 scope 的全部贡献。 */
-  close(): void {
+  async close(): Promise<void> {
     this.#disposed.current = true
     // 解除所有挂起的 wait()，让卡住的 use() 抛错而非永久挂起。
     this.services.rejectAllWaiters('context is disposed')
-    this.dispose()
+    await this.dispose()
   }
 }
 

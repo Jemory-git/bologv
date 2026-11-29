@@ -16,6 +16,7 @@ import { jsonlStore } from './stores/jsonl.ts'
 import { readSessionMeta, writeSessionMeta } from './meta.ts'
 import { factsFromEvents, readLogEvents, readSessionFacts } from './facts.ts'
 import { createSessionService, awaitSessionReady } from './session.ts'
+import { assertSessionId, isValidSessionId } from './id.ts'
 import type { SessionEvent, SessionFacts, SessionManager, SessionService } from './types.ts'
 import { SESSION_MANAGER_SERVICE_NAME } from './types.ts'
 
@@ -33,9 +34,6 @@ function genSessionId(): string {
   return `conv-${ts}-${rand}`
 }
 
-/** 目录名合法：conv- 开头 + 小写字母数字连字符。 */
-const VALID_DIR = /^conv-[a-z0-9]+-[a-z0-9]{6}$/
-
 export interface SessionManagerConfig {
   /** 会话根目录（每个会话一个子目录）。 */
   sessionsRoot: string
@@ -48,7 +46,7 @@ export const sessionManagerPlugin: PluginObject = {
   async apply(ctx, config) {
     const { sessionsRoot, initialActiveId } = (config ?? {}) as unknown as SessionManagerConfig
     if (typeof sessionsRoot !== 'string' || sessionsRoot === '') {
-      throw new Error('session-manager: config.sessionsRoot is required')
+      throw new Error('session-manager: 缺少必需的配置项 sessionsRoot')
     }
     await mkdir(sessionsRoot, { recursive: true })
 
@@ -94,14 +92,14 @@ export const sessionManagerPlugin: PluginObject = {
 
     const manager: SessionManager = {
       get activeId(): string {
-        if (activeId === null) throw new Error('sessionManager: no active session')
+        if (activeId === null) throw new Error('会话管理器：当前没有活跃会话')
         return activeId
       },
 
       get active(): SessionService {
         const id = this.activeId
         const entry = entries.get(id)
-        if (entry === undefined) throw new Error(`sessionManager: session "${id}" is not loaded`)
+        if (entry === undefined) throw new Error(`会话管理器：会话「${id}」尚未加载`)
         return entry.service
       },
 
@@ -110,13 +108,17 @@ export const sessionManagerPlugin: PluginObject = {
         try {
           const names = await readdir(sessionsRoot)
           for (const name of names) {
-            if (VALID_DIR.test(name)) seen.add(name)
+            if (isValidSessionId(name)) seen.add(name)
           }
-        } catch { /* 目录读取失败只返回缓存 */ }
+        } catch (error) {
+          // 目录读取失败时降级为「仅缓存」，但要留痕，便于排查。
+          console.warn('[session] 读取会话目录失败，回退到缓存：', error)
+        }
         return [...seen].sort((a, b) => b.localeCompare(a))
       },
 
       async summarize(id): Promise<SessionFacts> {
+        assertSessionId(id)
         const title = await this.getTitle(id)
         const entry = entries.get(id)
         // 驻留实例的内存事件比文件更新（可能尚未 flush），优先使用。
@@ -125,6 +127,7 @@ export const sessionManagerPlugin: PluginObject = {
       },
 
       async readEvents(id): Promise<readonly SessionEvent[]> {
+        assertSessionId(id)
         const entry = entries.get(id)
         if (entry !== undefined) return entry.service.events()
         return readLogEvents(sessionsRoot, id)
@@ -143,17 +146,20 @@ export const sessionManagerPlugin: PluginObject = {
       },
 
       async getTitle(id): Promise<string | null> {
+        assertSessionId(id)
         const meta = await readSessionMeta(sessionsRoot, id)
         const title = meta?.title
         return typeof title === 'string' && title.trim() !== '' ? title : null
       },
 
       async rename(id, title): Promise<void> {
+        assertSessionId(id)
         const meta = (await readSessionMeta(sessionsRoot, id)) ?? {}
         await writeSessionMeta(sessionsRoot, id, { ...meta, title })
       },
 
       async remove(id): Promise<void> {
+        assertSessionId(id)
         const entry = entries.get(id)
         if (entry !== undefined) {
           await entry.service.close()
@@ -166,6 +172,7 @@ export const sessionManagerPlugin: PluginObject = {
       },
 
       async switchActive(id): Promise<void> {
+        assertSessionId(id)
         if (activeId === id) return
         await ensureLoaded(id)
         const previous = activeId
@@ -174,6 +181,7 @@ export const sessionManagerPlugin: PluginObject = {
       },
 
       async beginRun(id): Promise<boolean> {
+        assertSessionId(id)
         const entry = await ensureLoaded(id)
         if (entry.running) return false
         entry.running = true
@@ -205,7 +213,12 @@ export const sessionManagerPlugin: PluginObject = {
     // 卸载时：逐个关闭会话（close 内部先落盘）
     ctx.effect(async () => {
       for (const [, entry] of entries) {
-        try { await entry.service.close() } catch { /* 静默 */ }
+        try {
+          await entry.service.close()
+        } catch (error) {
+          // 关闭失败意味着可能丢最后一批事件，必须留痕，不能静默。
+          console.error('[session] 关闭会话失败：', error)
+        }
       }
     })
   },

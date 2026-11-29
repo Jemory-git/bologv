@@ -1,7 +1,7 @@
 /**
  * generate_image —— 图片生成工具：根据文字描述与可选参考图生成图片并持久化到工作目录。
  *
- * 调 ctx.imageGen（图片分发器）出图：默认模型与默认尺寸/水印由「模型偏好」的图片类别决定，
+ * 调 ctx.lim（图片模型服务）出图：默认模型与默认尺寸/水印由「模型偏好」的图片类别决定，
  * 工具显式传入的 size / watermark 覆盖类别默认值（不传则沿用默认）。
  * 参考图优先直传历史 HTTP URL；没有 URL 时才读取本地文件并转为 base64，避免浪费有效临时链接。
  * 生成结果（上游可能给临时 URL，也可能给 base64）统一落盘到工作目录的 generated/ 子目录，
@@ -10,7 +10,7 @@
  */
 
 import { resolve } from 'node:path'
-import { ModelConfigError, ModelResponseError } from '@pkg/models'
+import { errorMessage } from '@pkg/errors'
 import { ARTIFACTS_DATA_KEY } from '../types.ts'
 import type { GeneratedImage, ImageInput } from '@pkg/models/image/types.ts'
 import type { ReferenceReaderApi, ToolArtifact, ToolFactory, ToolFsApi, ToolResult } from '../types.ts'
@@ -54,7 +54,7 @@ export const generateImage: ToolFactory = (ctx) => ({
     required: ['prompt'],
   },
   async run(args): Promise<ToolResult | string> {
-    if (!ctx.imageGen) {
+    if (!ctx.lim) {
       return '图片生成服务未启用：请在「配置模型」中添加图片模型后重试。'
     }
 
@@ -67,14 +67,14 @@ export const generateImage: ToolFactory = (ctx) => ({
     let result
     try {
       const images = await resolveImageInputs(args.images, ctx.referenceReader)
-      result = await ctx.imageGen.generate({
+      result = await ctx.lim.generate({
         prompt,
         size,
         watermark,
         ...(images.length > 0 ? { images } : {}),
       })
     } catch (error) {
-      return toReadableError(error)
+      return errorMessage(error)
     }
 
     const images = result.images ?? []
@@ -144,7 +144,7 @@ async function resolveImageInputs(
     try {
       image = await reader.readImage2B64(path)
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = errorMessage(error)
       throw new Error(`读取第 ${i + 1} 张本地参考图失败：${reason}`)
     }
     if (image === null) throw new Error(`第 ${i + 1} 张本地参考图不可读取：${path}`)
@@ -170,14 +170,6 @@ function formatArtifactLocation(artifact: ToolArtifact, index: number): string {
   const lines = [`${index + 1}. path: ${artifact.path}`]
   if (artifact.url !== undefined) lines.push(`   url: ${artifact.url}`)
   return lines.join('\n')
-}
-
-/** 模型域错误已带面向用户的可读消息，直接透出；其余异常兜底为消息文本。 */
-function toReadableError(error: unknown): string {
-  if (error instanceof ModelConfigError || error instanceof ModelResponseError) {
-    return error.message
-  }
-  return error instanceof Error ? error.message : String(error)
 }
 
 // —— 落盘 ——

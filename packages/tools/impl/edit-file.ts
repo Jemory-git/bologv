@@ -5,6 +5,7 @@
  * 读-改-写三步都在本工具内完成，模型只需给出「替换前 / 替换后」两段文本。
  */
 
+import { errorMessage } from '@pkg/errors'
 import type { ToolFactory } from '../types.ts'
 
 export const editFile: ToolFactory = (ctx) => ({
@@ -36,7 +37,7 @@ export const editFile: ToolFactory = (ctx) => ({
     try {
       text = await fs.readText(path)
     } catch (error) {
-      return error instanceof Error ? error.message : String(error)
+      return errorMessage(error)
     }
 
     const first = text.indexOf(args.oldString)
@@ -51,7 +52,7 @@ export const editFile: ToolFactory = (ctx) => ({
     try {
       await fs.writeText(path, updated)
     } catch (error) {
-      return error instanceof Error ? error.message : String(error)
+      return errorMessage(error)
     }
 
     const line = text.slice(0, first).split(/\r?\n/).length

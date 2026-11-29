@@ -15,8 +15,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useModelsStore } from '@ui/stores/models.ts'
 
-import type { ImageParams, ModelPreferences } from '@pkg/models'
-import type { ModelCategory, ModelRef } from '@pkg/models/types.ts'
+import type { ImageParams, ModelCategory, ModelPreferences, ModelRef } from '@pkg/models'
 import type { ModelOption } from '@ui/stores/models.ts'
 
 // ============================================================================

@@ -10,8 +10,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { getModelPreferences, getVendors, setModelPreferences } from '@ui/http'
 
-import type { ModelPreferences } from '@pkg/models'
-import type { ModelCategory, ModelDef, ModelRef, Vendor } from '@pkg/models/types.ts'
+import type { ModelCategory, ModelDef, ModelPreferences, ModelRef, Vendor } from '@pkg/models'
 
 /** 模型候选：模型本身 + 所属厂商（展示与分组都需要厂商上下文）。 */
 export interface ModelOption {

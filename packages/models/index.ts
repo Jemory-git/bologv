@@ -2,4 +2,4 @@
 export * from './types.ts'
 export * from './params.ts'
 export * from './preferences.ts'
-export * from './errors.ts'
+export * from './errors/index.ts'

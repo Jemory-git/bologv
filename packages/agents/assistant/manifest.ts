@@ -6,8 +6,7 @@
 
 import type { Plugin } from '@pkg/cordis'
 import { logPlugin } from '@pkg/log'
-import type { ModelPreferences } from '@pkg/models'
-import type { Vendor } from '@pkg/models/types.ts'
+import type { ModelPreferences, Vendor } from '@pkg/models'
 import type { ReferenceReaderApi, SystemInfo, ToolSettings } from '@pkg/tools'
 import { agentLoopPlugin, type ImageEmbedResolver, type SystemPromptBuilder } from '@pkg/loop'
 import { plugin as languagePlugin } from '@pkg/models/language'

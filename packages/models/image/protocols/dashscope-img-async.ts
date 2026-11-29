@@ -6,7 +6,7 @@
  * 本协议仅支持文生图（content 只允许单个 text 段），传参考图会报错。
  */
 
-import { ModelResponseError } from '@pkg/models'
+import { ModelRequestError, ModelResponseError } from '@pkg/models'
 import type { ImageGenRequest } from '../types.ts'
 import type { ImageAdapter, ImageTaskPoll } from './types.ts'
 
@@ -39,7 +39,7 @@ export const dashscopeImgAsync: ImageAdapter = {
 
   encode(request, modelId) {
     if (request.images !== undefined && request.images.length > 0) {
-      throw new Error('dashscope-img-async: 该协议仅支持文生图，不能传入参考图')
+      throw new ModelRequestError('当前图片模型仅支持文生图，不能传入参考图')
     }
     return {
       model: modelId,

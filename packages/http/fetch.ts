@@ -4,6 +4,7 @@
  */
 
 import type { LogData, ScopedLog } from '@pkg/log/types.ts'
+import { HttpError, TimeoutError } from './errors.ts'
 
 /** 单条调用记录的预览上限：够看清 prompt / 错误体，又不至于把整段 base64 写进日志。 */
 const MAX_LOG_CHARS = 800
@@ -25,24 +26,6 @@ export interface FetchOptions {
    * 只记 method、URL、耗时、状态与请求/响应预览；headers 一并不记，避免密钥进日志。
    */
   log?: ScopedLog
-}
-
-export class HttpError extends Error {
-  readonly status: number
-  readonly body: string
-  constructor(status: number, body: string, message?: string) {
-    super(message ?? `HTTP ${status}`)
-    this.status = status
-    this.body = body
-    this.name = 'HttpError'
-  }
-}
-
-export class TimeoutError extends Error {
-  constructor(ms: number) {
-    super(`request timed out after ${ms}ms`)
-    this.name = 'TimeoutError'
-  }
 }
 
 export async function fetchWithError(url: string, options: FetchOptions = {}): Promise<Response> {

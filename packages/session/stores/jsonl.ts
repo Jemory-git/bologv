@@ -9,7 +9,8 @@
 
 import { appendFile, link, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { StorageError } from '../errors.ts'
+import { errorMessage } from '@pkg/errors'
+import { SessionLockedError, StorageError } from '../errors.ts'
 import type { SessionEvent, SessionStore } from '../types.ts'
 
 const LOG_VERSION = 1
@@ -57,7 +58,7 @@ export function jsonlStore(options: JsonlStoreOptions): SessionStore {
         text = await readFile(logPath, 'utf8')
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-        throw error
+        throw storageErrorOf(error)
       }
       return parseLog(text)
     },
@@ -68,16 +69,18 @@ export function jsonlStore(options: JsonlStoreOptions): SessionStore {
       try {
         await appendFile(logPath, `${lines}\n`, 'utf8')
       } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN'
-        const detail = error instanceof Error ? error.message : String(error)
-        throw new StorageError(`会话保存失败（${code}）：${detail}`, code)
+        throw storageErrorOf(error, '会话保存失败')
       }
     },
 
     async close() {
       if (!locked) return
       locked = false
-      await rm(lockPath, { force: true })
+      try {
+        await rm(lockPath, { force: true })
+      } catch (error) {
+        throw storageErrorOf(error, '释放会话锁失败')
+      }
     },
   }
 
@@ -88,16 +91,21 @@ export function jsonlStore(options: JsonlStoreOptions): SessionStore {
     try {
       await writeLockFile()
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw storageErrorOf(error, '获取会话锁失败')
       if (!(await isLockStale())) {
-        throw new Error(
-          `session "${options.id}" is already open by another process (lock: ${lockPath}). ` +
-          'If that process is gone, delete the lock file and retry.',
-        )
+        throw new SessionLockedError(options.id, lockPath)
       }
       // 持有者已被强杀时会留下锁文件；检测到 stale 后接管。
       await rm(lockPath, { force: true })
-      await writeLockFile()
+      try {
+        await writeLockFile()
+      } catch (retakeError) {
+        // 接管竞态：别的进程抢先拿到锁 → 仍按「被占用」上报。
+        if ((retakeError as NodeJS.ErrnoException).code === 'EEXIST') {
+          throw new SessionLockedError(options.id, lockPath)
+        }
+        throw storageErrorOf(retakeError, '获取会话锁失败')
+      }
     }
     locked = true
   }
@@ -124,4 +132,11 @@ export function jsonlStore(options: JsonlStoreOptions): SessionStore {
       return (error as NodeJS.ErrnoException).code === 'ESRCH'
     }
   }
+}
+
+/** 把底层 fs 异常包装成带原始 OS 错误码的 StorageError。 */
+function storageErrorOf(error: unknown, action = '会话存储失败'): StorageError {
+  const code = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN'
+  const detail = errorMessage(error)
+  return new StorageError(`${action}（${code}）：${detail}`, code)
 }

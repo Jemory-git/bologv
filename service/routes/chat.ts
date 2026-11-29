@@ -20,6 +20,7 @@
 import Router from '@koa/router'
 import { join } from 'node:path'
 import { ModelNotFoundError } from '@pkg/models'
+import { isValidSessionId } from '@pkg/session'
 import type { Booted } from '../../boot.ts'
 import { ConflictError, ValidationError } from '../errors.ts'
 import { resolveDefaultModelRef } from '../storage/index.ts'
@@ -49,7 +50,7 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
       throw new ModelNotFoundError('没有可用的语言模型，请先在「配置模型」中添加并在「模型偏好」中选择')
     }
     const sessionId = String(body.sessionId ?? '').trim()
-    if (!sessionId) throw new ValidationError('sessionId is required')
+    if (!isValidSessionId(sessionId)) throw new ValidationError('无效的会话标识')
 
     if (booted.manager.isRunning(sessionId)) {
       throw new ConflictError('当前会话已有任务在运行中')

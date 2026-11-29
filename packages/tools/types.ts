@@ -5,9 +5,9 @@
  * 新增一个 tool = 在 impl/ 下加文件导出 Tool 对象 + discover.ts 清单加一行。
  */
 
-import type { IMGMService } from '@pkg/models/image/types.ts'
+import type { ModelCategory, Modality } from '@pkg/models'
+import type { LIMService } from '@pkg/models/image/types.ts'
 import type { LLMService } from '@pkg/models/language/types.ts'
-import type { ModelCategory, Modality } from '@pkg/models/types.ts'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 
 // —— 运行时能力接口 ——
@@ -97,8 +97,8 @@ export interface ModelRequirement {
 export interface ToolRunContext {
   /** LLM 服务引用 —— tool 内部需要调模型时直接用。 */
   llm: LLMService
-  /** 图片生成服务；未注册图片插件时为 undefined。 */
-  imageGen?: IMGMService
+  /** 图片模型服务；未注册图片插件时为 undefined。 */
+  lim?: LIMService
   /** 文件系统能力；未配置 rootDir 时为 undefined。 */
   fs?: ToolFsApi
   /** Shell 能力；未启用时为 undefined。 */

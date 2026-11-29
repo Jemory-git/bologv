@@ -1,28 +1,27 @@
 <script setup lang="ts">
-  /**
-   * 插件行：内置与外置共用。
-   * 只负责展示，把操作抛给父级；启用状态与错误均来自 registry。
-   */
-  import type { UiPluginMeta } from '@ui/plugins/core/types.ts'
-  import { computed } from 'vue'
+/**
+ * 插件行：内置与外置共用。
+ * 只负责展示，把操作抛给父级；启用状态与错误均来自 registry。
+ */
+import type { UiPluginMeta } from '@ui/plugins/core/types.ts'
+import { computed } from 'vue'
 
-  //states
-  const props = defineProps<{
-    meta: UiPluginMeta
-    enabled: boolean
-    busy: boolean
-    error?: string
-  }>()
-  console.log(props.meta);
+//states
+const props = defineProps<{
+  meta: UiPluginMeta
+  enabled: boolean
+  busy: boolean
+  error?: string
+}>()
 
-  const isFixed = computed(() => props.meta.origin === 'builtin' && props.meta.fixed)
-  const version = computed(() => (props.meta.origin === 'external' ? props.meta.version : undefined))
+const isFixed = computed(() => props.meta.origin === 'builtin' && props.meta.fixed)
+const version = computed(() => (props.meta.origin === 'external' ? props.meta.version : undefined))
 
-  //events
-  const emit = defineEmits<{
-    toggle: []
-    reload: []
-  }>()
+//events
+const emit = defineEmits<{
+  toggle: []
+  reload: []
+}>()
 </script>
 
 <template>
@@ -41,8 +40,10 @@
     </div>
 
     <div class="plugin-actions">
-      <button v-if="meta.origin === 'external'" type="button" class="ghost" :disabled="busy || !enabled" @click="emit('reload')">重载</button>
-      <button v-if="!isFixed" type="button" class="switch" role="switch" :aria-checked="enabled" :disabled="busy" :title="enabled ? '停用插件' : '启用插件'" @click="emit('toggle')">
+      <button v-if="meta.origin === 'external'" type="button" class="ghost" :disabled="busy || !enabled"
+        @click="emit('reload')">重载</button>
+      <button v-if="!isFixed" type="button" class="switch" role="switch" :aria-checked="enabled" :disabled="busy"
+        :title="enabled ? '停用插件' : '启用插件'" @click="emit('toggle')">
         <span class="knob" />
       </button>
     </div>

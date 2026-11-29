@@ -17,8 +17,8 @@ import { fetchModel } from '@pkg/http'
 import type { ModelConfig } from '@pkg/http'
 import { LOG_SERVICE_NAME } from '@pkg/log/types.ts'
 import type { LogService } from '@pkg/log/types.ts'
-import { ApiKeyMissingError, isLangProtocol, ModelNotFoundError } from '@pkg/models'
-import type { Vendor } from '@pkg/models/types.ts'
+import { ApiKeyMissingError, isLangProtocol, ModelNotFoundError, throwTranslated } from '@pkg/models'
+import type { Vendor } from '@pkg/models'
 import { findModel, resolveApiKey } from '../resolve.ts'
 import { LLM_SERVICE_NAME } from './types.ts'
 import type { ChatRequest, LLMService } from './types.ts'
@@ -81,6 +81,7 @@ export const plugin: PluginObject = {
         // 日志按需取：日志插件缺失时行为不变；取用点放在调用期，避免并发启动的竞态。
         const log = ctx.get<LogService>(LOG_SERVICE_NAME)?.scope('language')
         const raw = await fetchModel(modelConfig, { body, headers: adapter.headers(apiKey), log })
+          .catch(throwTranslated)
         const result = adapter.decode(raw)
 
         // vendorId 盖章单点：适配器 decode 只填 protocol+data（vendorId 空串占位）。

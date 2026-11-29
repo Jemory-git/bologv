@@ -28,10 +28,10 @@ function isInside(root: string, target: string): boolean {
 
 function resolveSafe(rootDir: string, relPath: string): string {
   if (typeof relPath !== 'string' || relPath.trim() === '') {
-    throw new Error('path must be a non-empty string')
+    throw new Error('路径必须是非空字符串')
   }
   const absolute = resolve(rootDir, relPath)
-  if (!isInside(rootDir, absolute)) throw new Error(`path escapes sandbox: ${relPath}`)
+  if (!isInside(rootDir, absolute)) throw new Error(`路径超出沙箱范围：${relPath}`)
   return absolute
 }
 
@@ -39,7 +39,7 @@ async function verifyRealPath(rootDir: string, absolute: string): Promise<void> 
   // 解析符号链接后再校验一次，防止链接把读取带出沙箱。
   const realRoot = await realpath(rootDir)
   const realTarget = await realpath(absolute)
-  if (!isInside(realRoot, realTarget)) throw new Error(`path escapes sandbox after symlink resolution`)
+  if (!isInside(realRoot, realTarget)) throw new Error('路径经符号链接解析后超出沙箱范围')
 }
 
 // —— FS API ——
@@ -55,7 +55,7 @@ export function buildFsApi(rootDir: string): ToolFsApi {
       await verifyRealPath(resolvedRoot, absolute)
       const info = await stat(absolute)
       if (info.size > MAX_FILE_BYTES) {
-        throw new Error(`file too large: ${info.size} bytes (max ${MAX_FILE_BYTES})`)
+        throw new Error(`文件过大：${info.size} 字节（上限 ${MAX_FILE_BYTES} 字节）`)
       }
       // 不做字符截断：截断属于「给模型看什么」，由各工具按自己的行数/字数预算处理；
       // 能力层截断会悄悄破坏 grep 与 edit 的完整性。
@@ -67,7 +67,7 @@ export function buildFsApi(rootDir: string): ToolFsApi {
       await verifyRealPath(resolvedRoot, absolute)
       const info = await stat(absolute)
       if (info.size > MAX_FILE_BYTES) {
-        throw new Error(`file too large: ${info.size} bytes (max ${MAX_FILE_BYTES})`)
+        throw new Error(`文件过大：${info.size} 字节（上限 ${MAX_FILE_BYTES} 字节）`)
       }
       const buf = await readFile(absolute)
       const mime = guessMime(absolute)

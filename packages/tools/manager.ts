@@ -2,7 +2,7 @@
  * ToolManager Plugin：统一管理全部工具的生命周期。
  *
  * 职责：
- *   1. 构造 ToolRunContext（llm/imageGen/fs/shell/tools/pickModel 均 boot 时确定，不随对话变化）。
+ *   1. 构造 ToolRunContext（llm/lim/fs/shell/tools/pickModel 均 boot 时确定，不随对话变化）。
  *   2. 发现 + 实例化：discoverTools() 返回 ToolFactory 清单，逐个传入 ctx 实例化一次。
  *   3. 动态计算生效状态：enabled/favorite 由「框架约束 + 用户配置」合并，每次读取时计算，
  *      因此 reload(settings) 即可热更新，无需重建工具实例。
@@ -17,11 +17,11 @@
  */
 
 import type { PluginObject } from '@pkg/cordis'
-import { IMGM_SERVICE_NAME } from '@pkg/models/image/types.ts'
-import type { IMGMService } from '@pkg/models/image/types.ts'
+import type { Vendor } from '@pkg/models'
+import { LIM_SERVICE_NAME } from '@pkg/models/image/types.ts'
+import type { LIMService } from '@pkg/models/image/types.ts'
 import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { LLMService } from '@pkg/models/language/types.ts'
-import type { Vendor } from '@pkg/models/types.ts'
 import { discoverTools } from './discover.ts'
 import { buildFsApi, buildShellApi } from './factory.ts'
 import type {
@@ -55,12 +55,12 @@ interface ManagerConfig {
 
 export const toolManagerPlugin: PluginObject = {
   name: 'tool-manager',
-  inject: [LLM_SERVICE_NAME, IMGM_SERVICE_NAME],
+  inject: [LLM_SERVICE_NAME, LIM_SERVICE_NAME],
   async apply(ctx, rawConfig) {
     const config = (rawConfig ?? {}) as ManagerConfig
     const llm = ctx.require<LLMService>(LLM_SERVICE_NAME)
-    // 图片生成服务：manifest 中 imagePlugin 与本插件并发加载，inject 等待其 provide 后再取。
-    const imageGen = ctx.require<IMGMService>(IMGM_SERVICE_NAME)
+    // 图片模型服务：manifest 中 imagePlugin 与本插件并发加载，inject 等待其 provide 后再取。
+    const lim = ctx.require<LIMService>(LIM_SERVICE_NAME)
 
     // 用户配置（可热更新）；框架约束来自 Tool 定义本身，不在此处。
     let currentSettings: ToolSettings = config.settings ?? {}
@@ -90,7 +90,7 @@ export const toolManagerPlugin: PluginObject = {
     // 构造 ctx（boot 时一次）。tools 视图即 registry；pickModel 按请求时点读最新模型配置。
     const runCtx: ToolRunContext = {
       llm,
-      imageGen,
+      lim,
       fs: config.rootDir ? buildFsApi(config.rootDir) : undefined,
       shell: config.enableShell === true && config.rootDir !== undefined ? buildShellApi(config.rootDir) : undefined,
       tools: registry,

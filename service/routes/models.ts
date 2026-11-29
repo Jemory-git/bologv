@@ -15,10 +15,10 @@ import {
   saveModelPreferences,
   saveModels,
 } from '../storage/index.ts'
+import { errorMessage } from '@pkg/errors'
 import { ValidationError } from '../errors.ts'
 import type { ModelPreferencesPutRequest, ModelsPutRequest } from '../../shared/dto.ts'
-import type { ModelPreferences } from '@pkg/models'
-import type { Vendor } from '@pkg/models/types.ts'
+import type { ModelPreferences, Vendor } from '@pkg/models'
 
 export const modelsRouter = new Router()
 
@@ -33,7 +33,7 @@ modelsRouter.put('/', async (ctx: KoaContext) => {
   try {
     vendors = parseVendors(body.vendors)
   } catch (error) {
-    throw new ValidationError(error instanceof Error ? error.message : String(error))
+    throw new ValidationError(errorMessage(error))
   }
   await saveModels(vendors)
   ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
@@ -49,7 +49,7 @@ modelsRouter.put('/preferences', async (ctx: KoaContext) => {
   try {
     preferences = parseModelPreferences(body, await loadModels())
   } catch (error) {
-    throw new ValidationError(error instanceof Error ? error.message : String(error))
+    throw new ValidationError(errorMessage(error))
   }
   await saveModelPreferences(preferences)
   ctx.apiSuccess({ msg: 'ok', data: { ok: true } })

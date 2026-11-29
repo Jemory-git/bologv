@@ -8,8 +8,7 @@
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { SessionEvent } from '@pkg/session/types.ts'
 import type { ToolCatalogItem, ToolSettingsEntry } from '@pkg/tools'
-import type { ModelPreferences } from '@pkg/models'
-import type { Vendor } from '@pkg/models/types.ts'
+import type { ModelPreferences, Vendor } from '@pkg/models'
 
 // —— Chat ——
 

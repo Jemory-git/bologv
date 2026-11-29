@@ -23,7 +23,7 @@ export class EventBus {
       this.#listeners.set(event, set)
     }
     set.add(listener)
-    return () => set!.delete(listener)
+    return () => { set!.delete(listener) }
   }
 
   /** 广播事件；复制一份监听器再遍历，允许回调里卸载自己。 */

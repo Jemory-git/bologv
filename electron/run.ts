@@ -11,6 +11,7 @@
  */
 
 import { app, BrowserWindow, dialog } from 'electron'
+import { errorMessage } from '@pkg/errors'
 import { createWindow, broadcast } from './main/window.ts'
 import { registerIpc } from './main/ipc.ts'
 import { watchPluginSources } from '../service/external-plugins/watch.ts'
@@ -48,8 +49,6 @@ export function run(options: RunOptions): void {
     })
 
     app.on('window-all-closed', () => {
-      console.log('window-all-closed');
-      
       stopWatching?.()
       void teardown().finally(() => {
         app.quit()
@@ -63,7 +62,7 @@ export function run(options: RunOptions): void {
 
 /** 启动失败兜底：关掉已起的 service，弹框告知用户，退出应用。Electron API 统一收在生命周期层。 */
 export function abortStartup(error: unknown, server?: Server): void {
-  const message = error instanceof Error ? error.message : String(error)
+  const message = errorMessage(error)
   console.error('[startup] failed:', error)
   server?.closeAllConnections()
   server?.close()

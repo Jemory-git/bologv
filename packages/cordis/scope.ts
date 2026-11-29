@@ -34,8 +34,12 @@ export class Scope {
   /**
    * 逆序回收全部副作用。幂等——官方 cordis Fiber.dispose() 保证：
    * 第一次真卸载，再调是 no-op 不抛错。UI 启停按钮可能被重复点。
+   *
+   * disposer 允许异步：会话 flush、写流结束等清理动作需要 await 才能保证
+   * 数据落盘，因此 dispose 逆序串行 await 每个 disposer——任一失败不中断
+   * 其余清理，全部跑完后聚合抛错，让调用方知道回收有异常。
    */
-  dispose(): void {
+  async dispose(): Promise<void> {
     if (this.#isDisposed) return
     this.#isDisposed = true
     const disposers = this.#disposers.reverse()
@@ -43,7 +47,7 @@ export class Scope {
     const errors: unknown[] = []
     for (const disposer of disposers) {
       try {
-        disposer()
+        await disposer()
       } catch (error) {
         errors.push(error)
       }

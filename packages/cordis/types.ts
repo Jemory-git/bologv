@@ -1,6 +1,6 @@
 import type { Context } from './context.ts'
 
-export type Disposer = () => void
+export type Disposer = () => void | Promise<void>
 export type Listener = (payload: unknown) => void
 
 /** 对象插件：显式声明 name / inject，apply 承担实际逻辑。 */

@@ -16,12 +16,12 @@
 
 // ———————————— imports ————————————
 import { computed, onMounted, reactive, ref, toRaw } from 'vue'
-import { IMG_PROTOCOLS, isProtocol, LANG_PROTOCOLS, MODALITIES, MODEL_CATEGORIES } from '@pkg/models/types.ts'
+import { IMG_PROTOCOLS, isProtocol, LANG_PROTOCOLS, MODALITIES, MODEL_CATEGORIES } from '@pkg/models'
 import { setVendors } from '@ui/http'
 import { useModelsStore } from '@ui/stores/models.ts'
 
 import type { Ref } from 'vue'
-import type { Modality, ModelCategory, ModelDef, Protocol, Vendor } from '@pkg/models/types.ts'
+import type { Modality, ModelCategory, ModelDef, Protocol, Vendor } from '@pkg/models'
 
 // ============================================================================
 // states

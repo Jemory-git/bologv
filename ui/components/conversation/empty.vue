@@ -4,21 +4,15 @@
  */
 const emit = defineEmits<{ suggest: [text: string] }>()
 
-const suggestions = ['读取 package.json', '现在几点了', '你好'] as const
+const suggestions = ['现在几点了', '你好', '你能做什么？'] as const
 </script>
 
 <template>
   <div class="chat-empty">
     <span class="mark" aria-hidden="true">d</span>
     <h2>开始一段对话</h2>
-    <p>当前使用 mock 模型，不会联网。可以试试：</p>
     <div class="suggestions">
-      <button
-        v-for="suggestion in suggestions"
-        :key="suggestion"
-        type="button"
-        @click="emit('suggest', suggestion)"
-      >
+      <button v-for="suggestion in suggestions" :key="suggestion" type="button" @click="emit('suggest', suggestion)">
         {{ suggestion }}
       </button>
     </div>

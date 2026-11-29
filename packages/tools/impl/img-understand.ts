@@ -13,6 +13,7 @@
  * 历史压缩后可传快照路径（snapshotPath）取回原图再理解。
  */
 
+import { errorMessage } from '@pkg/errors'
 import type { ChatImagePart, LLMResult } from '@pkg/models/language/types.ts'
 import type { ToolFactory } from '../types.ts'
 
@@ -52,7 +53,7 @@ export const understandImage: ToolFactory = (ctx) => ({
     try {
       await ctx.referenceReader.inspect(path)
     } catch (error) {
-      return error instanceof Error ? error.message : String(error)
+      return errorMessage(error)
     }
 
     const modelRef = await ctx.pickModel({ category: 'language', inputModality: 'image' })
@@ -80,7 +81,7 @@ export const understandImage: ToolFactory = (ctx) => ({
     try {
       image = await ctx.referenceReader.readImage2B64(path)
     } catch (error) {
-      return error instanceof Error ? error.message : String(error)
+      return errorMessage(error)
     }
     if (image === null) return `图片不可读取：${path}`
 

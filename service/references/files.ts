@@ -8,6 +8,7 @@
 
 import { readFile, stat } from 'node:fs/promises'
 import { basename, extname, isAbsolute, resolve } from 'node:path'
+import { errorMessage } from '@pkg/errors'
 import { referenceWorkPath } from '@pkg/session'
 import type { ReferenceKind, ReferenceMeta } from '@pkg/session'
 import { ValidationError } from '../errors.ts'
@@ -83,7 +84,7 @@ export async function inspectReferencePaths(paths: readonly string[]): Promise<R
       seen.add(reference.path)
       references.push(reference)
     } catch (error) {
-      errors.push({ path, message: error instanceof Error ? error.message : String(error) })
+      errors.push({ path, message: errorMessage(error) })
     }
   }
   return { references, errors }

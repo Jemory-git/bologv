@@ -16,6 +16,7 @@
 
 import { ref, shallowReactive } from 'vue'
 import { getExternalPlugins, getPluginSettings, setPluginSettings } from '@ui/http'
+import { errorMessage } from '@pkg/errors'
 import { BUILTIN_PLUGINS } from './builtin.ts'
 import { BRIDGE_SERVICE } from './electron-bridge.ts'
 import { loadExternalPlugin } from './external.ts'
@@ -144,7 +145,7 @@ export const pluginRegistry: Plugin = {
         const scope = scopes.get(id)
         if (scope !== undefined) {
           try {
-            scope.dispose()
+            await scope.dispose()
           } catch (error) {
             ctx.emit('plugin/error', { id, error })
           }
@@ -288,8 +289,4 @@ async function loadSavedEnabled(): Promise<Set<string> | null> {
   const list = body.data?.enabled
   if (!Array.isArray(list)) return null
   return new Set(list.filter((id) => typeof id === 'string'))
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

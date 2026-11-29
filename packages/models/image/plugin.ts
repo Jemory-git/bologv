@@ -1,5 +1,5 @@
 /**
- * 图片生成分发器：唯一 provide(IMGM_SERVICE_NAME)。
+ * 图片模型分发器：唯一 provide(LIM_SERVICE_NAME)。
  *
  * 职责链：默认模型/参数解析 → findModel → resolveApiKey → 按 protocol 选适配器
  * → encode → fetchModel → 同步：decode 即返回 / 异步：decodeSubmit + pollTask。
@@ -19,11 +19,11 @@ import { fetchJson, fetchModel } from '@pkg/http'
 import type { ModelConfig } from '@pkg/http'
 import { LOG_SERVICE_NAME } from '@pkg/log/types.ts'
 import type { LogService, ScopedLog } from '@pkg/log/types.ts'
-import { ApiKeyMissingError, isImgProtocol, ModelNotFoundError, ModelResponseError } from '@pkg/models'
+import { ApiKeyMissingError, isImgProtocol, ModelNotFoundError, ModelResponseError, throwTranslated, UpstreamError } from '@pkg/models'
 import type { ImageParams, ModelPreferences, Vendor } from '@pkg/models'
 import { findModel, resolveApiKey } from '../resolve.ts'
-import { IMGM_SERVICE_NAME } from './types.ts'
-import type { ImageGenRequest, ImageGenResult, IMGMService } from './types.ts'
+import { LIM_SERVICE_NAME } from './types.ts'
+import type { ImageGenRequest, ImageGenResult, LIMService } from './types.ts'
 import { adapters } from './protocols/index.ts'
 import type { AsyncImageAdapter } from './protocols/types.ts'
 
@@ -54,7 +54,7 @@ export const plugin: PluginObject = {
       throw new Error('image: config.getModelPreferences is required')
     }
 
-    const service: IMGMService = {
+    const service: LIMService = {
       async generate(request: ImageGenRequest) {
         const [vendors, preferences] = await Promise.all([getVendors(), getModelPreferences()])
         const modelRef = request.modelRef ?? preferences.defaults.image
@@ -99,6 +99,7 @@ export const plugin: PluginObject = {
 
         const body = adapter.encode(withCategoryDefaults(request, preferences.params.image), target.model.modelId)
         const raw = await fetchModel(modelConfig, { body, headers: adapter.headers(apiKey), log })
+          .catch(throwTranslated)
 
         if (adapter.mode === 'sync') {
           return adapter.decode(raw)
@@ -108,7 +109,7 @@ export const plugin: PluginObject = {
       },
     }
 
-    ctx.provide<IMGMService>(IMGM_SERVICE_NAME, service)
+    ctx.provide<LIMService>(LIM_SERVICE_NAME, service)
   },
 }
 
@@ -135,14 +136,14 @@ async function pollTask(
 
   for (;;) {
     if (Date.now() >= deadline) {
-      throw new Error(`图片生成任务超时（task ${taskId}），请稍后重试`)
+      throw new UpstreamError(`图片生成任务超时（task ${taskId}），请稍后重试`, 504)
     }
     const raw = await fetchJson<unknown>(url, {
       method: 'GET',
       headers,
       timeoutMs: POLL_TIMEOUT_MS,
       log,
-    })
+    }).catch(throwTranslated)
     const state = adapter.poll.decode(raw)
     if (state.status === 'succeeded') return state.result
     if (state.status === 'failed') {
