@@ -8,6 +8,7 @@ import type { ToolFactory } from '../types.ts'
 
 export const shellExec: ToolFactory = (ctx) => ({
   name: 'shell_exec',
+  uiName: '使用shell执行命令',
   description:
     '执行 shell 命令并返回 exit code、stdout、stderr。整条命令交给系统 shell 解释，支持管道、重定向、&& 与带引号的参数。适合构建、运行脚本、安装依赖、运行测试等。非零 exit code 表示命令执行失败，请读 stderr 判断原因。',
   parameters: {

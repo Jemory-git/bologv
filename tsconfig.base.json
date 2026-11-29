@@ -8,7 +8,6 @@
     "paths": {
       "@/*": ["./*"],
       "@ui/*": ["./ui/*"],
-      "@shared": ["./shared"],
       "@pkg/cordis": ["./packages/cordis/index.ts"],
       "@pkg/errors": ["./packages/errors/index.ts"],
       "@pkg/log/types.ts": ["./packages/log/types.ts"],

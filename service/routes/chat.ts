@@ -27,7 +27,7 @@ import { resolveDefaultModelRef } from '../storage/index.ts'
 import { assertReferencesUsable } from '../references/validate.ts'
 import { snapshotImageReferences } from '../references/snapshot.ts'
 import { MAX_REFERENCE_PATHS } from '../references/files.ts'
-import type { ChatRequest } from '../../shared/dto.ts'
+import type { ChatRequest } from '../../shared/contracts/dto.ts'
 
 export function createChatRouter(bootedPromise: Promise<Booted>) {
   const router = new Router()
@@ -52,7 +52,7 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     const sessionId = String(body.sessionId ?? '').trim()
     if (!isValidSessionId(sessionId)) throw new ValidationError('无效的会话标识')
 
-    if (booted.manager.isRunning(sessionId)) {
+    if (booted.sessionManager.isRunning(sessionId)) {
       throw new ConflictError('当前会话已有任务在运行中')
     }
 
@@ -62,10 +62,10 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     const referencesWithSnapshots = await snapshotImageReferences(references, join(booted.sessionsRoot, sessionId))
 
     // 切换到目标会话：加载实例并释放上一个空闲实例
-    await booted.manager.switchActive(sessionId)
+    await booted.sessionManager.switchActive(sessionId)
 
     // beginRun 内部会再次校验运行态（避免检查与占用之间的竞态）
-    const started = await booted.manager.beginRun(sessionId)
+    const started = await booted.sessionManager.beginRun(sessionId)
     if (!started) {
       throw new ConflictError('当前会话已有任务在运行中')
     }
@@ -74,7 +74,7 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
       await booted.loop.run({ text, references: referencesWithSnapshots }, modelRef)
       ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
     } finally {
-      await booted.manager.finishRun(sessionId)
+      await booted.sessionManager.finishRun(sessionId)
     }
   })
 

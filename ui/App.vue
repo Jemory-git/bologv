@@ -10,6 +10,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useChatStore } from '@ui/stores/chat.ts'
 import { useModelsStore } from '@ui/stores/models.ts'
 import { useSessionsStore } from '@ui/stores/sessions.ts'
+import { useToolsStore } from '@ui/stores/tools.ts'
 import { useSessionRestore } from '@ui/use/session-restore.ts'
 
 import AppShell from './components/layout/AppShell.vue'
@@ -21,6 +22,7 @@ import Modal from './components/modal/Modal.vue'
 import Main from './views/Main.vue'
 import ModelModal from './views/ModelModal.vue'
 import ModelPreferencesModal from './views/ModelPreferencesModal.vue'
+import SkillsModal from './views/SkillsModal.vue'
 import ToolsModal from './views/ToolsModal.vue'
 import WorkspaceModal from './views/WorkspaceModal.vue'
 
@@ -28,8 +30,9 @@ import WorkspaceModal from './views/WorkspaceModal.vue'
 const chat = useChatStore()
 const models = useModelsStore()
 const sessions = useSessionsStore()
+const tools = useToolsStore()
 
-type ModalKind = 'model' | 'model-preferences' | 'tools' | 'workspace' | null
+type ModalKind = 'model' | 'model-preferences' | 'tools' | 'skills' | 'workspace' | null
 const activeModal = ref<ModalKind>(null)
 
 //hooks
@@ -37,6 +40,8 @@ useSessionRestore()
 
 onMounted(() => {
   void models.load()
+  // 对话区展示工具名依赖 catalog 里的 uiName；配置页会再拉一次 settings。
+  void tools.loadCatalog()
 })
 // 新会话创建（草稿态 → 真实 id）后补进列表；
 // 已存在的会话切换不重复拉取，列表的活跃时间由 pending 结束时的刷新维护。
@@ -61,7 +66,8 @@ watch(
     </template>
     <template #sidebar>
       <Sidebar @open-model="activeModal = 'model'" @open-model-preferences="activeModal = 'model-preferences'"
-        @open-tools="activeModal = 'tools'" @open-workspace="activeModal = 'workspace'" />
+        @open-tools="activeModal = 'tools'" @open-skills="activeModal = 'skills'"
+        @open-workspace="activeModal = 'workspace'" />
     </template>
     <Main />
     <template #statusbar>
@@ -81,6 +87,10 @@ watch(
 
   <Modal v-if="activeModal === 'tools'" title="配置工具" width="92rem" height="68rem" @close="activeModal = null">
     <ToolsModal />
+  </Modal>
+
+  <Modal v-if="activeModal === 'skills'" title="技能" width="76rem" height="60rem" @close="activeModal = null">
+    <SkillsModal />
   </Modal>
 
   <Modal v-if="activeModal === 'workspace'" title="配置工作目录" @close="activeModal = null">

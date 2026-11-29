@@ -13,8 +13,9 @@
     "**/*.ts",
     "**/*.vue",
     "**/*.d.ts",
-    "../shared/**/*.ts",
-    "../shared/**/*.d.ts"
+    "../shared/contracts/**/*.ts",
+    "../shared/contracts/**/*.d.ts",
+    "../shared/types/**/*.d.ts"
   ],
   "exclude": ["node_modules", "../packages", "../electron", "../dist"]
 }

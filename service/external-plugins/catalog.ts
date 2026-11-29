@@ -12,7 +12,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { APP_PATHS } from '../paths.ts'
 import type { Dirent } from 'node:fs'
-import type { ExternalPluginInfo, ExternalPluginIssue, ExternalPluginsResponse } from '../../shared/dto.ts'
+import type { ExternalPluginInfo, ExternalPluginIssue, ExternalPluginsResponse } from '../../shared/contracts/dto.ts'
 
 /**
  * 外置插件根目录。

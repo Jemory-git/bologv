@@ -11,7 +11,7 @@
 import Router from '@koa/router'
 import { ValidationError } from '../errors.ts'
 import { inspectReferencePath, inspectReferencePaths, MAX_REFERENCE_PATHS, readReferenceBytes } from '../references/files.ts'
-import type { InspectReferencesRequest } from '../../shared/dto.ts'
+import type { InspectReferencesRequest } from '../../shared/contracts/dto.ts'
 
 export const referencesRouter = new Router()
 

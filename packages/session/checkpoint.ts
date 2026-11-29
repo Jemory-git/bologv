@@ -17,10 +17,10 @@ export const checkpointPlugin: PluginObject = {
   name: 'checkpoint',
   inject: [SESSION_MANAGER_SERVICE_NAME],
   apply(ctx) {    
-    const manager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
+    const sessionManager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
     ctx.provide<CheckpointService>(CHECKPOINT_SERVICE_NAME, {
       async at(reason) {
-        await manager.active.flush()
+        await sessionManager.active.flush()
         ctx.emit('checkpoint/flushed', reason)
       },
     })

@@ -19,7 +19,7 @@ interface ModelGroup {
 
 //states
 const models = useModelsStore()
-const root = ref<HTMLElement | null>(null)
+const rootRef = ref<HTMLElement | null>(null)
 const open = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -54,7 +54,7 @@ async function select(modelRef: string): Promise<void> {
 }
 
 function onPointerDown(event: PointerEvent): void {
-  if (root.value !== null && root.value.contains(event.target as Node)) return
+  if (rootRef.value !== null && rootRef.value.contains(event.target as Node)) return
   open.value = false
 }
 
@@ -80,7 +80,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="model-picker">
+  <div ref="rootRef" class="model-picker">
     <button type="button" class="trigger" :class="{ open }" title="选择对话模型" aria-haspopup="listbox" :aria-expanded="open"
       @click="toggle">
       <span class="name">{{ currentLabel }}</span>

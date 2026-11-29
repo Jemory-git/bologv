@@ -4,7 +4,7 @@ import type {
   ToolSettingsPutRequest,
   ToolSettingsPutResponse,
   ToolSettingsResponse,
-} from '../../shared/dto.ts'
+} from '../../shared/contracts/dto.ts'
 
 export function getToolCatalog() {
   return http.get<ToolCatalogResponse>('/api/tools')

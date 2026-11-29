@@ -13,8 +13,9 @@ import toolPolicy from './tool-policy.md'
 import behavior from './behavior.md'
 import environment from './environment.md'
 import toolCatalog from './tool-catalog.md'
+import skillCatalog from './skill-catalog.md'
 
-import type { Tool } from '@pkg/tools'
+import type { SkillMeta, Tool } from '@pkg/tools'
 import { QUERY_CAPABILITIES_TOOL_NAME } from '@pkg/tools'
 
 // —— 类型 ——
@@ -33,6 +34,8 @@ export interface SystemPromptInput {
   catalog: readonly Tool[]
   /** 工作目录：文件类工具的相对路径基准，模型必须知道它在哪。 */
   workingDir: string
+  /** 当前 agent 的技能目录；为空时技能段整段省略。 */
+  skills?: readonly SkillMeta[]
 }
 
 /** 构建产物：静态段与动态段分开返回，由消费方决定如何摆放。 */
@@ -44,18 +47,23 @@ export interface SystemPromptParts {
 // —— 构建 ——
 
 export function buildSystemPrompt(input: SystemPromptInput): SystemPromptParts {
+  const skillCatalogText = renderSkillCatalog(input.skills ?? [])
   const values: Record<string, string> = {
     platform: process.platform,
     today: new Date().toISOString().slice(0, 10),
     workingDir: input.workingDir,
     toolCatalog: renderToolCatalog(input),
+    skillCatalog: skillCatalogText,
   }
   const render = (sections: readonly string[]): string =>
     sections.map((section) => interpolate(section, values)).join('\n\n')
 
+  // 无技能时整段省略，避免留下空标题。
+  const dynamic = skillCatalogText === '' ? [environment, toolCatalog] : [environment, toolCatalog, skillCatalog]
+
   return {
     static: render([identity, toolPolicy, behavior]),
-    dynamic: render([environment, toolCatalog]),
+    dynamic: render(dynamic),
   }
 }
 
@@ -90,4 +98,13 @@ function renderToolCatalog(input: SystemPromptInput): string {
 
 function renderToolLines(tools: readonly Tool[]): string {
   return tools.map((tool) => `- ${tool.name}：${tool.description}`).join('\n')
+}
+
+/**
+ * 技能目录：只列名字 + 一句话描述，正文由 load_skill 按需展开。
+ * 列在这里的名字必须同时可加载，否则模型会「看得到却用不了」。
+ */
+function renderSkillCatalog(skills: readonly SkillMeta[]): string {
+  if (skills.length === 0) return ''
+  return skills.map((skill) => `- ${skill.name}：${skill.description}`).join('\n')
 }

@@ -5,11 +5,11 @@
  * IPC 只保留 Electron/Node API 调用 + 事件推送通道。
  * Boot 通道只返回外壳信息，不携带业务数据。
  *
- * 载荷类型（BootInfo / WindowControlAction）定义在 shared/ipc.ts，
+ * 载荷类型（BootInfo / WindowControlAction）定义在 shared/contracts/ipc.ts，
  * 由主进程、preload、渲染进程共用。
  */
 
-export type { BootInfo, WindowControlAction } from '../../shared/ipc.ts'
+export type { BootInfo, WindowControlAction } from '../../shared/contracts/ipc.ts'
 
 /** IPC 通道名。 */
 export const IPC = {
@@ -25,7 +25,7 @@ export const IPC = {
   previewReference: 'blg:preview-reference',
 } as const
 
-// Boot 通道载荷：BootInfo（见 shared/ipc.ts）
+// Boot 通道载荷：BootInfo（见 shared/contracts/ipc.ts）
 
 // Ready 通道 — payload 是插件名字符串
 // Event 通道 — payload 是 SessionEvent

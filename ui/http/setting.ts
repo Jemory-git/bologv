@@ -9,7 +9,7 @@ import type {
   WorkspaceSettingsPutRequest,
   WorkspaceSettingsPutResponse,
   WorkspaceSettingsResponse,
-} from '../../shared/dto.ts'
+} from '../../shared/contracts/dto.ts'
 
 export function getVendors() {
   return http.get<ModelsResponse>('/api/models')

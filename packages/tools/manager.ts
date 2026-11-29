@@ -26,6 +26,7 @@ import { discoverTools } from './discover.ts'
 import { buildFsApi, buildShellApi } from './factory.ts'
 import type {
   ReferenceReaderApi,
+  SkillCatalog,
   SystemInfo,
   Tool,
   ToolCatalog,
@@ -51,6 +52,8 @@ interface ManagerConfig {
   hasReadFile?: (absolutePath: string) => Promise<boolean>
   /** 应用自身信息快照，供 get_system_info 使用。 */
   systemInfo?: SystemInfo
+  /** 当前 agent 的技能目录，供 load_skill 展开正文。 */
+  skills?: SkillCatalog
 }
 
 export const toolManagerPlugin: PluginObject = {
@@ -108,6 +111,7 @@ export const toolManagerPlugin: PluginObject = {
       referenceReader: config.referenceReader,
       hasReadFile: config.hasReadFile,
       systemInfo: config.systemInfo,
+      skills: config.skills,
     }
 
     // 发现 + 实例化。每个工厂拿到同一份 ctx，能力构造时绑定。
@@ -117,6 +121,7 @@ export const toolManagerPlugin: PluginObject = {
 
     const toCatalogItem = (t: Tool): ToolCatalogItem => ({
       name: t.name,
+      uiName: t.uiName,
       description: t.description,
       parameters: t.parameters,
       enabled: effectiveEnabled(t),

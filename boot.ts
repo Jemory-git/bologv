@@ -18,7 +18,7 @@ import type { ReferenceReaderApi, SystemInfo } from '@pkg/tools'
 
 export interface Booted {
   root: Context
-  manager: SessionManager
+  sessionManager: SessionManager
   loop: AgentLoopService
   plugins: string[]
   /** 会话根目录；每个会话一个子目录。 */
@@ -57,12 +57,12 @@ async function doBoot(): Promise<Booted> {
   // 覆盖写保护：从活跃会话的事件日志判断「本会话是否已成功读过该文件」。
   // 工具是单例、不持有会话状态，因此这份查询由组合根注入。
   const hasReadFile = async (absolutePath: string): Promise<boolean> => {
-    const manager = root.get<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
-    if (manager === undefined) return false
+    const sessionManager = root.get<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
+    if (sessionManager === undefined) return false
 
     let events: readonly SessionEvent[]
     try {
-      events = manager.active.events()
+      events = sessionManager.active.events()
     } catch {
       // 没有活跃会话（理论上不会发生在工具执行期），按未读过处理。
       return false
@@ -108,11 +108,11 @@ async function doBoot(): Promise<Booted> {
     }).map((entry) => root.use(entry.plugin, entry.config)),
   )
 
-  const manager = root.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
+  const sessionManager = root.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
   const loop = root.require<AgentLoopService>(AGENT_LOOP_SERVICE_NAME)
   return {
     root,
-    manager,
+    sessionManager,
     loop,
     plugins,
     workingDir,

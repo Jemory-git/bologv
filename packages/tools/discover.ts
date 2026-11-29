@@ -15,6 +15,7 @@ import { generateImage } from './impl/img-gen.ts'
 import { understandImage } from './impl/img-understand.ts'
 import { grepFiles } from './impl/grep-files.ts'
 import { queryCapabilities } from './impl/query-capabilities.ts'
+import { loadSkill } from './impl/load-skill.ts'
 import { readFile } from './impl/read-file.ts'
 import { shellExec } from './impl/shell-exec.ts'
 import { getSystemInfo } from './impl/system-info.ts'
@@ -24,6 +25,7 @@ import type { ToolFactory } from './types.ts'
 export function discoverTools(): ToolFactory[] {
   return [
     queryCapabilities,
+    loadSkill,
     findFiles,
     grepFiles,
     readFile,

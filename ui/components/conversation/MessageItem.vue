@@ -21,9 +21,8 @@ const labels = computed(() => referenceLabels(props.references ?? []))
 
 <template>
   <div :class="['message', role]">
-    <span v-if="role === 'assistant'" class="avatar" aria-hidden="true">d</span>
     <div class="bubble">
-      <span class="who">{{ role === 'user' ? '你' : 'BLG' }}</span>
+      <span v-if="role === 'assistant'" class="who">BLG</span>
       <p v-if="text !== ''">{{ text }}</p>
       <div v-if="references !== undefined && references.length > 0" class="refs">
         <ReferenceCard v-for="(reference, index) in references" :key="reference.path" :reference="reference"
@@ -35,31 +34,15 @@ const labels = computed(() => referenceLabels(props.references ?? []))
 
 <style scoped lang="scss">
 .message {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.8rem;
   max-width: min(86%, 100rem);
 }
 
 .message.user {
   align-self: flex-end;
-  flex-direction: row-reverse;
 }
 
 .message.assistant {
   align-self: flex-start;
-}
-
-.avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
-  border-radius: 99.9rem;
-  background: var(--accent);
-  color: #08111d;
-  font: 600 1.1rem var(--mono);
 }
 
 .bubble {
@@ -80,11 +63,6 @@ const labels = computed(() => referenceLabels(props.references ?? []))
   margin-bottom: 0.2rem;
   color: var(--muted);
   font: 1.1rem var(--mono);
-}
-
-.user .who {
-  color: var(--accent);
-  text-align: right;
 }
 
 p {

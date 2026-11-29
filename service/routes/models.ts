@@ -17,7 +17,7 @@ import {
 } from '../storage/index.ts'
 import { errorMessage } from '@pkg/errors'
 import { ValidationError } from '../errors.ts'
-import type { ModelPreferencesPutRequest, ModelsPutRequest } from '../../shared/dto.ts'
+import type { ModelPreferencesPutRequest, ModelsPutRequest } from '../../shared/contracts/dto.ts'
 import type { ModelPreferences, Vendor } from '@pkg/models'
 
 export const modelsRouter = new Router()

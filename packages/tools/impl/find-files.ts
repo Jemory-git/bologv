@@ -14,6 +14,7 @@ const HARD_MAX_RESULTS = 1000
 
 export const findFiles: ToolFactory = (ctx) => ({
   name: 'find_files',
+  uiName: '查找文件',
   description:
     '按文件名或路径模式（glob）在工作目录中定位文件，返回相对路径与文件大小；不读取、不匹配文件内容。模式不含 "/" 时按文件名匹配任意层级（如 "*.ts"），含 "/" 时按相对路径整体匹配（如 "src/**/*.vue"）。跳过 node_modules、.git 与点开头的隐藏文件。只搜内容请用 grep_files。',
   parameters: {

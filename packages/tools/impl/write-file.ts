@@ -11,6 +11,7 @@ import type { ToolFactory } from '../types.ts'
 
 export const writeFile: ToolFactory = (ctx) => ({
   name: 'write_file',
+  uiName: '写入文件',
   description:
     '在工作目录内新建文件或整体覆盖写入文本内容（UTF-8，父目录自动创建）。覆盖已存在的文件前必须先 read_file 读取过它，否则会被拒绝；只修改局部内容请用 edit_file。',
   parameters: {

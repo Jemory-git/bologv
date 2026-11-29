@@ -90,7 +90,7 @@ export const sessionManagerPlugin: PluginObject = {
       await entry.service.close()
     }
 
-    const manager: SessionManager = {
+    const sessionManager: SessionManager = {
       get activeId(): string {
         if (activeId === null) throw new Error('会话管理器：当前没有活跃会话')
         return activeId
@@ -208,7 +208,7 @@ export const sessionManagerPlugin: PluginObject = {
       activeId = initialActiveId
     }
 
-    ctx.provide<SessionManager>(SESSION_MANAGER_SERVICE_NAME, manager)
+    ctx.provide<SessionManager>(SESSION_MANAGER_SERVICE_NAME, sessionManager)
 
     // 卸载时：逐个关闭会话（close 内部先落盘）
     ctx.effect(async () => {

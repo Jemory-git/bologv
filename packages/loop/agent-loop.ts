@@ -11,6 +11,9 @@
  *
  * 工具执行完全通用：run 返回 string 或 {content, data}，原样记入 tool/result，
  * 不认识任何具体工具；发现等结构化副产物由投影消费。
+ *
+ * 轮次与步：一次 run 分配一个 turn（接在日志最后一条之后），轮内每次模型请求推进一个 step，
+ * 本轮所有事件都带上这两个编号。
  */
 
 import { Http200Error, errorMessage } from '@pkg/errors'
@@ -22,6 +25,7 @@ import {
   type ReferenceMeta,
   type SessionEvent,
   type SessionManager,
+  type SessionPayload,
 } from '@pkg/session'
 import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { ChatMessage, LLMResult, LLMService } from '@pkg/models/language/types.ts'
@@ -69,9 +73,9 @@ export const agentLoopPlugin: PluginObject = {
   name: 'agent-loop',
   inject: [LLM_SERVICE_NAME, TOOLS_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME],
   apply(ctx, config) {
-    const llm = ctx.require<LLMService>(LLM_SERVICE_NAME)
-    const tools = ctx.require<ToolRegistry>(TOOLS_SERVICE_NAME)
-    const manager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
+    const llmService = ctx.require<LLMService>(LLM_SERVICE_NAME)
+    const toolRegistry = ctx.require<ToolRegistry>(TOOLS_SERVICE_NAME)
+    const sessionManager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
     const maxSteps = Number(config?.maxSteps ?? 10)
     const resolveImageEmbeds = config?.resolveImageEmbeds as ImageEmbedResolver | undefined
     const buildSystemPrompt = config?.buildSystemPrompt as SystemPromptBuilder | undefined
@@ -80,21 +84,31 @@ export const agentLoopPlugin: PluginObject = {
       async run(input, modelRef) {
         // 可选依赖在使用时解析：并发启动下 apply 时它可能尚未就绪。
         const checkpoint = ctx.get<CheckpointService>(CHECKPOINT_SERVICE_NAME)
-        const session = manager.active
+        const session = sessionManager.active
         const references = input.references ?? []
-        session.append({
+        // 一次 run 就是一轮：轮次接在日志最后一条之后，由这里分配并随每个事件下发给会话。
+        const turn = (session.events().at(-1)?.turn ?? 0) + 1
+        /**
+         * 本轮事件的唯一写入口：轮次随 run 固定，其余事实由事件自己携带。
+         * step 只出现在模型请求产生的事件上（1..N）；用户输入开启一轮，不属于任何请求。
+         */
+        const record = (payload: SessionPayload): void => {
+          session.append({ turn, ...payload })
+        }
+
+        record({
           type: 'user/message',
           text: input.text,
           ...(references.length > 0 ? { references: [...references] } : {}),
         })
 
-        const allTools = tools.list()
-        const favoriteToolNames = new Set(allTools.filter((t) => tools.isFavorite(t.name)).map((t) => t.name))
+        const allTools = toolRegistry.list()
+        const favoriteToolNames = new Set(allTools.filter((t) => toolRegistry.isFavorite(t.name)).map((t) => t.name))
 
         // 引用集合在 run 内恒定（循环只追加 assistant/tool 事件），解析一次即可，避免每步重读磁盘。
         const imageEmbeds = await resolveImageEmbeds?.(collectReferences(session.events()), modelRef) ?? new Map()
 
-        for (let step = 0; step < maxSteps; step += 1) {
+        for (let step = 1; step <= maxSteps; step += 1) {
           // 安全点：请求模型之前保证历史已落盘。
           await checkpoint?.at('before-model-request')
 
@@ -114,7 +128,7 @@ export const agentLoopPlugin: PluginObject = {
             ? history
             : [{ role: 'system', content: `${prompt.static}\n\n${prompt.dynamic}` }, ...history]
 
-          const result: LLMResult = await llm.chat({
+          const result: LLMResult = await llmService.chat({
             messages,
             tools: sendList.map((t) => ({
               name: t.name,
@@ -125,7 +139,8 @@ export const agentLoopPlugin: PluginObject = {
           })
 
           if (result.kind === 'text') {
-            session.append({
+            record({
+              step,
               type: 'assistant/message',
               text: result.text,
               ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
@@ -138,7 +153,8 @@ export const agentLoopPlugin: PluginObject = {
           // 投影据此把信封、文字与 tool_calls 合并回同一条消息，用户也因此看得到调用原因。
           const preamble = result.text ?? ''
           if (preamble !== '' || result.providerState !== undefined) {
-            session.append({
+            record({
+              step,
               type: 'assistant/message',
               text: preamble,
               ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
@@ -147,13 +163,14 @@ export const agentLoopPlugin: PluginObject = {
 
           // 先记录本轮所有调用（投影合并为一条 assistant.tool_calls），再逐个执行回灌结果。
           for (const call of result.calls) {
-            session.append({ type: 'tool/call', callId: call.id, name: call.name, args: call.args })
+            record({ step, type: 'tool/call', callId: call.id, name: call.name, args: call.args })
           }
 
           for (const call of result.calls) {
             const tool = allTools.find((t) => t.name === call.name)
             const outcome = await invokeCall(call, tool, sentNames)
-            session.append({
+            record({
+              step,
               type: 'tool/result',
               callId: call.id,
               name: call.name,

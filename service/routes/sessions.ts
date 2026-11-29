@@ -14,7 +14,7 @@ import Router from '@koa/router'
 import { isValidSessionId } from '@pkg/session'
 import { ValidationError } from '../errors.ts'
 import type { Booted } from '../../boot.ts'
-import type { SessionRenameRequest, SessionSummary } from '../../shared/dto.ts'
+import type { SessionRenameRequest, SessionSummary } from '../../shared/contracts/dto.ts'
 import type { SessionFacts } from '@pkg/session'
 
 /** 标题长度上限（字符）。 */
@@ -26,8 +26,8 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
   // GET / — 只读摘要：不创建会话实例、不持写者锁。
   router.get('/', async (ctx: KoaContext) => {
     const booted = await bootedPromise
-    const ids = await booted.manager.list()
-    const facts = await Promise.all(ids.map((id) => booted.manager.summarize(id)))
+    const ids = await booted.sessionManager.list()
+    const facts = await Promise.all(ids.map((id) => booted.sessionManager.summarize(id)))
     const summaries = facts.map(toSummary)
     // 最近活跃优先；无事件的会话（lastActive=0）按 id（≈ 创建时间）倒序垫底。
     summaries.sort((a, b) => b.lastActive - a.lastActive || b.id.localeCompare(a.id))
@@ -37,7 +37,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
   // POST / — 创建新空会话。
   router.post('/', async (ctx: KoaContext) => {
     const booted = await bootedPromise
-    const created = booted.manager.create()
+    const created = booted.sessionManager.create()
     ctx.apiSuccess({ msg: 'ok', data: { id: created.id } })
   })
 
@@ -45,7 +45,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
   router.get('/:id/events', async (ctx: KoaContext) => {
     const booted = await bootedPromise
     const id = requireId(ctx.params.id)
-    const events = await booted.manager.readEvents(id)
+    const events = await booted.sessionManager.readEvents(id)
     ctx.apiSuccess({ msg: 'ok', data: { events: [...events] } })
   })
 
@@ -65,7 +65,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
       return
     }
 
-    await booted.manager.rename(id, title)
+    await booted.sessionManager.rename(id, title)
     ctx.apiSuccess({ msg: 'ok', data: { id, title } })
   })
 
@@ -74,12 +74,12 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     const booted = await bootedPromise
     const id = requireId(ctx.params.id)
 
-    if (booted.manager.isRunning(id)) {
+    if (booted.sessionManager.isRunning(id)) {
       ctx.apiError({ msg: '会话正在运行，暂时无法删除', errCode: 409 })
       return
     }
 
-    await booted.manager.remove(id)
+    await booted.sessionManager.remove(id)
     ctx.apiSuccess({ msg: 'ok', data: { id } })
   })
 

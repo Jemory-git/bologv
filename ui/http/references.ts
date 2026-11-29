@@ -4,7 +4,7 @@
  */
 
 import { appFetch } from './fetch.ts'
-import type { InspectReferencesResponse } from '../../shared/dto.ts'
+import type { InspectReferencesResponse } from '../../shared/contracts/dto.ts'
 
 export function inspectReferences(paths: string[]) {
   return appFetch<InspectReferencesResponse>({

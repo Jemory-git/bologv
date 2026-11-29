@@ -19,6 +19,7 @@ import type { ToolFactory } from '../types.ts'
 
 export const understandImage: ToolFactory = (ctx) => ({
   name: 'understand_image',
+  uiName: '理解图片',
   description:
     '理解指定图片并返回文字描述。path 为必填的本地绝对路径；url 可选，通常取自工具产出物：有 url 时优先交给视觉模型直接拉取，url 失效时自动改用 path。仅能「看懂」图片，不能修改、编辑或生成图片。可选 question 指定想了解的问题。',
   parameters: {

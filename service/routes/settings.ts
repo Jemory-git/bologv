@@ -13,7 +13,7 @@
 import Router from '@koa/router'
 import { loadPluginSettings, resolveWorkingDir, savePluginSettings, saveWorkingDir } from '../storage/index.ts'
 import { ValidationError } from '../errors.ts'
-import type { PluginSettingsPutRequest, WorkspaceSettingsPutRequest } from '../../shared/dto.ts'
+import type { PluginSettingsPutRequest, WorkspaceSettingsPutRequest } from '../../shared/contracts/dto.ts'
 
 export const settingsRouter = new Router()
 

@@ -1,144 +1,115 @@
 <script setup lang="ts">
 /**
  * 对话记录：唯一滚动容器，把事件行映射成消息、工具运行组或系统提示。
- * 连续工具事件按轮聚合成一个可折叠运行组；call/result 按 callId 配对。
- * 工具产出的文件（图片、文档等）单独收集，补在该轮回复之后。
+ * 分组由 @ui/types/view-model.ts 的 projectTranscript 负责，组件只负责渲染与滚动。
+ *
+ * 滚动策略：新内容到达后跟到底部，但只在用户仍停在底部时跟随；
+ * 图片、工具组展开等「渲染后才撑高」的变化由 ResizeObserver 兜底，
+ * 避免滚到底时图片还没加载完、加载完后停在半空。
  */
-import { computed, nextTick, ref, watch } from 'vue'
-import { extractArtifacts } from '@ui/types/view-model.ts'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { projectTranscript } from '@ui/types/view-model.ts'
 import Artifacts from './Artifacts.vue'
 import Empty from './empty.vue'
 import MessageItem from './MessageItem.vue'
 import SystemNotice from './SystemNotice.vue'
 import ToolRunGroup from './ToolRunGroup.vue'
 import TurnStatus from './TurnStatus.vue'
-import type { ReferenceMeta } from '@pkg/session'
-import type { ToolArtifact } from '@pkg/tools/types.ts'
-import type { ChatEntry, ToolCallPair } from '@ui/types/view-model.ts'
+import type { ChatEntry } from '@ui/types/view-model.ts'
 
-type Row =
-  | { kind: 'notice'; text: string; tone?: 'notice' | 'error' }
-  | { kind: 'message'; role: 'user' | 'assistant'; text: string; references?: ReferenceMeta[] }
-  | { kind: 'tool-run'; calls: ToolCallPair[] }
-  | { kind: 'artifacts'; files: ToolArtifact[] }
+/** 距底部小于此值（px）视为仍停在底部，继续跟随。 */
+const NEAR_BOTTOM = 32
 
 //states
 const props = defineProps<{ entries: readonly ChatEntry[]; pending: boolean }>()
-const list = ref<HTMLElement | null>(null)
-const rows = computed<Row[]>(() => groupRows(props.entries))
+const scrollRef = ref<HTMLElement | null>(null)
+const contentRef = ref<HTMLElement | null>(null)
+const rows = computed(() => projectTranscript(props.entries, props.pending))
+
+/** 是否跟随到底部：用户主动上翻后停止，发新消息时恢复。 */
+let following = true
+let resizeObserver: ResizeObserver | null = null
 
 //methods
-/** 消息 / 提示打断分组；两条消息之间的工具事件同属一轮运行。 */
-function groupRows(entries: readonly ChatEntry[]): Row[] {
-  const rows: Row[] = []
-  let run: ToolCallPair[] | null = null
-  // 本轮产出：先攒着，等这条回复（assistant/message）出现后再一次性补在它后面。
-  // 位置由「回复」锚定而不是由「运行过程」锚定 —— 成果属于这一轮的结论，不属于过程记录。
-  let taArr: ToolArtifact[] = []
-
-  const groupedToolMsgStart = (): ToolCallPair[] => {
-    if (run !== null) return run
-    const fresh: ToolCallPair[] = []
-    run = fresh
-    rows.push({ kind: 'tool-run', calls: fresh })
-    return fresh
-  }
-
-  const groupedToolMsgEnd = (): void => {
-    run = null
-  }
-
-  /** 把攒下的产出补成一行；没有产出时不占位。 */
-  const flushArtifacts = (): void => {
-    if (taArr.length === 0) return
-    rows.push({ kind: 'artifacts', files: taArr })
-    taArr = []
-  }
-
-  for (const entry of entries) {
-    if (entry.kind !== 'event') {
-      groupedToolMsgEnd()
-      flushArtifacts()
-      rows.push({ kind: 'notice', text: entry.text, tone: entry.kind === 'error' ? 'error' : 'notice' })
-      continue
-    }
-
-    const event = entry.event
-    switch (event.type) {
-      case 'user/message':
-        groupedToolMsgEnd()
-        // 上一轮没有回复就结束时（被打断等），产出仍要落在它自己那一轮里。
-        flushArtifacts()
-        rows.push({ kind: 'message', role: 'user', text: event.text, references: event.references })
-        break
-      case 'assistant/message':
-        groupedToolMsgEnd()
-        // 空文本 assistant 事件仅携带推理信封，不渲染空气泡；产出继续攒到真正可见的回复之后。
-        if (event.text !== '') {
-          rows.push({ kind: 'message', role: 'assistant', text: event.text })
-          flushArtifacts()
-        }
-        break
-      case 'tool/call':
-        groupedToolMsgStart().push({ call: event })
-        break
-      case 'tool/result': {
-        const pair = groupedToolMsgStart().find((item) => item.call.callId === event.callId)
-        if (pair !== undefined) pair.result = event
-        taArr.push(...extractArtifacts(event))
-        break
-      }
-    }
-  }
-  // 末尾仍停留在工具轮（没有后续回复）时，把产出补出来，避免成果随轮次丢失。
-  groupedToolMsgEnd()
-  if (!props.pending) flushArtifacts()
-  return rows
+function scrollToEnd(): void {
+  const element = scrollRef.value
+  if (element !== null) element.scrollTop = element.scrollHeight
 }
 
-function scrollToEnd(): void {
-  const element = list.value
-  if (element !== null) element.scrollTop = element.scrollHeight
+function onScroll(): void {
+  const element = scrollRef.value
+  if (element === null) return
+  following = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM
 }
 
 //events
 const emit = defineEmits<{ suggest: [text: string] }>()
 
 //hooks
+// 发新消息：无论此前滚到哪里，都重新跟随到底部。
+watch(
+  () => props.pending,
+  (pending) => {
+    if (pending) following = true
+  },
+)
+
 watch(
   () => [props.entries, props.pending] as const,
   () => {
-    void nextTick(scrollToEnd)
+    if (following) void nextTick(scrollToEnd)
   },
   { immediate: true },
 )
+
+onMounted(() => {
+  const element = contentRef.value
+  if (element === null) return
+  // 内容高度变化（图片加载、折叠展开、字体回排）后补滚，保证「跟随时」始终贴底。
+  resizeObserver = new ResizeObserver(() => {
+    if (following) scrollToEnd()
+  })
+  resizeObserver.observe(element)
+})
+
+onUnmounted(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+})
 </script>
 
 <template>
-  <div ref="list" class="transcript" aria-live="polite">
-    <Empty v-if="rows.length === 0" @suggest="emit('suggest', $event)" />
-    <template v-for="(row, index) in rows" :key="index">
-      <SystemNotice v-if="row.kind === 'notice'" :text="row.text" :tone="row.tone" />
-      <MessageItem v-else-if="row.kind === 'message'" :role="row.role" :text="row.text" :references="row.references" />
-      <Artifacts v-else-if="row.kind === 'artifacts'" :files="row.files" />
-      <ToolRunGroup v-else-if="row.kind === 'tool-run'" :calls="row.calls"
-        :active="pending && index === rows.length - 1" />
-    </template>
-    <TurnStatus v-if="pending" />
+  <div ref="scrollRef" class="transcript" aria-live="polite" @scroll.passive="onScroll">
+    <div ref="contentRef" class="rows">
+      <Empty v-if="rows.length === 0" @suggest="emit('suggest', $event)" />
+      <template v-for="(row, index) in rows" :key="index">
+        <SystemNotice v-if="row.kind === 'notice'" :text="row.text" :tone="row.tone" />
+        <MessageItem v-else-if="row.kind === 'message'" :role="row.role" :text="row.text"
+          :references="row.references" />
+        <Artifacts v-else-if="row.kind === 'artifacts'" :files="row.files" />
+        <ToolRunGroup v-else-if="row.kind === 'tool-run'" :calls="row.calls" :active="row.active" />
+      </template>
+      <TurnStatus v-if="pending" />
+    </div>
   </div>
 </template>
 
 <style scoped lang="scss">
 .transcript {
   width: 80%;
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  gap: 1.6rem;
   min-height: 0;
   padding: 2.4rem 2.4rem 1.2rem;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--bar) transparent;
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: 1.6rem;
+    // 内容不足一屏时撑满，空状态才能靠 margin:auto 垂直居中。
+    min-height: 100%;
+  }
 }
 </style>

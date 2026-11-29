@@ -28,6 +28,7 @@ const MIME_BY_EXT: Record<string, string> = {
 
 export const generateImage: ToolFactory = (ctx) => ({
   name: 'generate_image',
+  uiName: '生成图片',
   description:
     '根据文字描述生成或修改图片。生成的图片会保存到工作目录的 generated/ 子目录，并同时返回临时 URL 与本地绝对路径。可选 images 传入参考图（优先使用历史结果的 URL）、width/height 指定尺寸（须同时给出）、watermark 指定是否加水印。',
   parameters: {

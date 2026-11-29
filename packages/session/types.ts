@@ -12,34 +12,50 @@ import type { ProviderState } from '@pkg/models/language/types.ts'
 import type { ReferenceMeta } from './references.ts'
 
 /**
- * 事件事实源。每条事件自带 sessionId，脱离外层包装也能归属到具体会话。
- * 同一 (sessionId, seq) 全局唯一。
+ * 事件身份：会话与位置，由会话服务分配。同一 (sessionId, seq) 全局唯一。
  */
-export type SessionEvent =
+export interface SessionEventEnvelope {
+  sessionId: string
+  seq: number
+  ts: number
+}
+
+/**
+ * 事件载荷：发生了什么。
+ * 判别字段 type 决定其余字段，新增事件类型只需在这里加一支。
+ */
+export type SessionPayload =
   | {
-      sessionId: string
-      seq: number
-      ts: number
       type: 'user/message'
       text: string
       /** 本轮随消息提交的参考文件；没有引用时省略。 */
       references?: ReferenceMeta[]
     }
+  | ModelPayload
+
+/** 一次模型请求产生的事件：回复、工具调用与回灌结果，都带该请求的步号（从 1 开始）。 */
+type ModelPayload = { step: number } & (
   | {
-      sessionId: string
-      seq: number
-      ts: number
       type: 'assistant/message'
       text: string
       /** 推理信封：原样持久化，投影原样回传；工具轮可为空文本仅携带信封。 */
       providerState?: ProviderState
     }
-  | { sessionId: string; seq: number; ts: number; type: 'tool/call'; callId: string; name: string; args: Record<string, unknown> }
-  | { sessionId: string; seq: number; ts: number; type: 'tool/result'; callId: string; name: string; ok: boolean; content: string; data?: Record<string, unknown> }
+  | { type: 'tool/call'; callId: string; name: string; args: Record<string, unknown> }
+  | { type: 'tool/result'; callId: string; name: string; ok: boolean; content: string; data?: Record<string, unknown> }
+)
 
-/** append 的输入形状：sessionId / seq / ts 由会话服务分配。 */
-type EventInput<T> = T extends unknown ? Omit<T, 'sessionId' | 'seq' | 'ts'> : never
-export type SessionInput = EventInput<SessionEvent>
+/**
+ * append 的输入 = 轮次 + 载荷。
+ *
+ * turn 由知道「这是一次运行」的一方（@pkg/loop）分配后传入：一轮 = 一次 loop.run。
+ * step 只属于模型请求产生的事件，标明它是轮内第几次请求；用户输入开启一轮，但不在任何请求之内。
+ * 会话层不推断轮次与步骤，只保证 (sessionId, seq) 唯一。
+ */
+export type SessionInput = { turn: number } & SessionPayload
+
+/** 事件事实源 = 身份 + 输入。 */
+export type SessionEvent = SessionEventEnvelope & SessionInput
 
 /**
  * 单会话服务：事件内存视图 + 串行 flush 链。
@@ -48,7 +64,7 @@ export type SessionInput = EventInput<SessionEvent>
 export interface SessionService {
   /** 所属会话 id；构造时写入，对外只读。 */
   readonly id: string
-  /** 追加一条事件并返回完整记录；此时尚未落盘。 */
+  /** 追加一条事件并返回完整记录（含会话身份）；turn 由调用方随输入给出。此时尚未落盘。 */
   append(input: SessionInput): SessionEvent
   /** 只读视图；调用方不得修改。 */
   events(): readonly SessionEvent[]

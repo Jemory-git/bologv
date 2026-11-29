@@ -65,6 +65,34 @@ export interface SystemInfo {
   nodeVersion: string
 }
 
+// —— 技能目录 ——
+
+/** 技能元信息：system prompt 的「技能目录」只渲染这两项，正文按需展开。 */
+export interface SkillMeta {
+  /** 全局唯一标识；模型通过它 load_skill，正文标题也用它。 */
+  name: string
+  /** 面向用户的短名称（如「周报生成」）；UI 展示用，模型看到的仍是 name + description。 */
+  uiName: string
+  /** 一句话说明适用场景，写给模型看，同时作为 UI 卡片的副文案。 */
+  description: string
+}
+
+/** 完整技能：body 是 SKILL.md 的方法说明，由 load_skill 原样返回给模型。 */
+export interface Skill extends SkillMeta {
+  body: string
+}
+
+/**
+ * 技能目录：由 agent 包实现，经组合根注入。
+ *
+ * 接口放在 tools 的契约里，是因为消费方是工具（load_skill）；
+ * 实现留在 agent 包，保证依赖方向始终是 agents → tools，不出现反向导入。
+ */
+export interface SkillCatalog {
+  list(): SkillMeta[]
+  get(name: string): Skill | undefined
+}
+
 // —— Tool 运行时上下文 ——
 
 /**
@@ -116,6 +144,8 @@ export interface ToolRunContext {
   hasReadFile?: (absolutePath: string) => Promise<boolean>
   /** 应用自身信息；未注入时为 undefined。 */
   systemInfo?: SystemInfo
+  /** 技能目录（由当前 agent 提供）；未注入时 load_skill 提示没有可用技能。 */
+  skills?: SkillCatalog
 }
 
 // —— Tool 定义 ——
@@ -124,6 +154,8 @@ export interface ToolRunContext {
 export interface Tool {
   /** 全局唯一标识；LLM 通过此名发起调用。 */
   name: string
+  /** 面向用户的短名称（如「生成图片」）；UI 展示工具调用时用它，模型仍只看到 name。 */
+  uiName: string
   /** 自然语言描述，写给 LLM 看 —— LLM 基于此判断是否需要调这个工具。 */
   description: string
   /** JSON Schema，描述 args 的形状；LLM 按此生成参数。 */
@@ -184,6 +216,8 @@ export interface ToolRegistry {
 /** ToolManager 提供给 HTTP API 的只读 catalog 视图（含全部已发现工具，不论启用与否）。 */
 export interface ToolCatalogItem {
   name: string
+  /** 面向用户的短名称；UI 展示用，与 name 一一对应。 */
+  uiName: string
   description: string
   parameters: Record<string, unknown>
   /** 生效的启用状态（框架约束 + 用户配置合并后）。 */
@@ -213,8 +247,14 @@ export const TOOLS_SERVICE_NAME = 'tools'
 export const TOOLS_CATALOG_SERVICE_NAME = 'toolsCatalog'
 export const TOOLS_MANAGER_SERVICE_NAME = 'toolsManager'
 
+/** 技能目录服务：由 agent 包 provide，HTTP 层按名取用（只读）。 */
+export const SKILLS_CATALOG_SERVICE_NAME = 'skillsCatalog'
+
 /** 目录浏览元工具名。 */
 export const QUERY_CAPABILITIES_TOOL_NAME = 'query_capabilities'
+
+/** 技能展开元工具名。 */
+export const LOAD_SKILL_TOOL_NAME = 'load_skill'
 
 /** tool/result.data 中「本会话激活的工具名数组」的约定键；发现投影据此识别。 */
 export const DISCOVERED_TOOLS_DATA_KEY = 'discoveredTools'

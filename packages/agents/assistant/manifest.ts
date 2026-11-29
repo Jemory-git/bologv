@@ -14,6 +14,7 @@ import { plugin as imagePlugin } from '@pkg/models/image'
 import { checkpointPlugin, sessionManagerPlugin } from '@pkg/session'
 import { toolManagerPlugin } from '@pkg/tools'
 import { buildSystemPrompt } from './prompts/index.ts'
+import { assistantSkills, skillsPlugin } from './skills/index.ts'
 
 export interface PluginEntry {
   plugin: Plugin
@@ -51,19 +52,22 @@ export interface ManifestOptions {
 export function pluginManifest(options: ManifestOptions): PluginEntry[] {
   const { sessionsRoot, logsDir, workingDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, hasReadFile, systemInfo } = options
 
-  // 工作目录是 prompt 的动态上下文：在组合根闭合它，loop 与 prompt 模块都不必知道路径从哪来。
-  const buildPrompt: SystemPromptBuilder = (input) => buildSystemPrompt({ ...input, workingDir })
+  // 工作目录与技能目录都是 prompt 的动态上下文：在组合根闭合它，loop 与 prompt 模块都不必知道来源。
+  const buildPrompt: SystemPromptBuilder = (input) =>
+    buildSystemPrompt({ ...input, workingDir, skills: assistantSkills.list() })
 
   return [
     // 日志是横切能力：其他插件按需 ctx.get 取用，缺失时只是不记录，不阻断加载。
     { plugin: logPlugin, config: { dir: logsDir } },
     { plugin: sessionManagerPlugin, config: { sessionsRoot } },
     { plugin: checkpointPlugin },
+    // 技能目录服务：HTTP 层的技能列表从这里读，避免直接依赖 agent 的静态资产。
+    { plugin: skillsPlugin },
     { plugin: languagePlugin, config: { getVendors } },
     { plugin: imagePlugin, config: { getVendors, getModelPreferences } },
     {
       plugin: toolManagerPlugin,
-      config: { rootDir: workingDir, enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, hasReadFile, systemInfo },
+      config: { rootDir: workingDir, enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, hasReadFile, systemInfo, skills: assistantSkills },
     },
     { plugin: agentLoopPlugin, config: { maxSteps: 10, resolveImageEmbeds, buildSystemPrompt: buildPrompt } },
   ]

@@ -27,7 +27,7 @@ const emit = defineEmits<{
 
 //states
 const draft = ref('')
-const input = ref<HTMLInputElement | null>(null)
+const inputRef = ref<HTMLInputElement | null>(null)
 /** 防止 Enter / Esc 与 blur 重复提交。 */
 let finished = false
 
@@ -64,8 +64,8 @@ watch(
     finished = false
     draft.value = props.session.title
     await nextTick()
-    input.value?.focus()
-    input.value?.select()
+    inputRef.value?.focus()
+    inputRef.value?.select()
   },
   { immediate: true },
 )
@@ -76,7 +76,7 @@ watch(
     @keydown.enter.prevent="onSelect" @keydown.space.prevent="onSelect">
     <span class="mark" aria-hidden="true" />
     <span class="body">
-      <input v-if="editing" ref="input" v-model="draft" class="title-input" type="text" maxlength="100"
+      <input v-if="editing" ref="inputRef" v-model="draft" class="title-input" type="text" maxlength="100"
         @keydown.enter.prevent="commit" @keydown.esc.prevent="cancel" @blur="commit" @click.stop />
       <span v-else class="title">{{ props.session.title }}</span>
       <span v-if="props.session.subtitle" class="subtitle">{{ props.session.subtitle }}</span>

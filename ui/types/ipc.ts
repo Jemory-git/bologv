@@ -1,14 +1,14 @@
 /**
  * 渲染进程侧的 IPC 契约：preload 通过 contextBridge 把 window.bologv 暴露给页面。
  *
- * 载荷类型（BootInfo / WindowControlAction）来自 shared/ipc.ts，
+ * 载荷类型（BootInfo / WindowControlAction）来自 shared/contracts/ipc.ts，
  * 与主进程、preload 共用同一份定义；这里只描述窗口对象本身的形状。
  * 业务数据（含会话历史）走 HTTP，不走 IPC。
  */
 import type { ReferenceMeta, SessionEvent } from '@pkg/session'
-import type { BootInfo, WindowControlAction } from '../../shared/ipc.ts'
+import type { BootInfo, WindowControlAction } from '../../shared/contracts/ipc.ts'
 
-export type { BootInfo, WindowControlAction } from '../../shared/ipc.ts'
+export type { BootInfo, WindowControlAction } from '../../shared/contracts/ipc.ts'
 
 /** preload 暴露的 API；没有 Electron 外壳时 window.bologv 不存在。 */
 export interface BologvApi {

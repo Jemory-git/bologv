@@ -14,6 +14,7 @@ import { DISCOVERED_TOOLS_DATA_KEY, QUERY_CAPABILITIES_TOOL_NAME, type Tool, typ
 
 export const queryCapabilities: ToolFactory = (ctx) => ({
   name: QUERY_CAPABILITIES_TOOL_NAME,
+  uiName: '查询和启用工具',
   description:
     '查询并激活当前环境的工具。本轮 tools 参数已声明的工具直接调用，无需查询；需要工具目录中列出但本轮未声明的工具，或不确定环境是否具备某种能力时，先调用本工具查询激活，命中的工具下一轮起可直接调用。',
   parameters: {

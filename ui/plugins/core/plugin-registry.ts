@@ -21,7 +21,7 @@ import { BUILTIN_PLUGINS } from './builtin.ts'
 import { BRIDGE_SERVICE } from './electron-bridge.ts'
 import { loadExternalPlugin } from './external.ts'
 import type { Context, Plugin } from '@pkg/cordis'
-import type { ExternalPluginIssue, ExternalPluginsResponse } from '../../../shared/dto.ts'
+import type { ExternalPluginIssue, ExternalPluginsResponse } from '../../../shared/contracts/dto.ts'
 import type { BridgeService } from './electron-bridge.ts'
 import type { ExternalPluginMeta, UiPluginMeta } from './types.ts'
 

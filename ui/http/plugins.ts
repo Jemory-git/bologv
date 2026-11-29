@@ -4,7 +4,7 @@ import type {
   PluginSettingsPutRequest,
   PluginSettingsPutResponse,
   PluginSettingsResponse,
-} from '../../shared/dto.ts'
+} from '../../shared/contracts/dto.ts'
 
 export function getPluginSettings() {
   return http.get<PluginSettingsResponse>('/api/settings/plugins')

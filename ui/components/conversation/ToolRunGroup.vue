@@ -38,13 +38,13 @@ watch(() => props.active, (active) => {
 <template>
   <details class="tool-run" :class="status" :open="expanded" @toggle="onToggle">
     <summary>
-      <span class="title">运行过程</span>
-      <span class="count">{{ calls.length }} 次调用</span>
+      <span class="title">调用工具</span>
+      <span class="count">{{ calls.length }} 次</span>
       <span class="kind">{{ statusLabel }}</span>
       <span class="chevron" aria-hidden="true">›</span>
     </summary>
     <div class="cards">
-      <ToolCallCard v-for="item in calls" :key="item.call.callId" :pair="item" />
+      <ToolCallCard v-for="item in calls" :key="item.call.callId" :pair="item" :active="active" />
     </div>
   </details>
 </template>
@@ -54,23 +54,6 @@ watch(() => props.active, (active) => {
   align-self: flex-start;
   width: min(86%, 72rem);
   margin-left: 3.2rem;
-  // overflow: hidden;
-  border: 0.1rem solid var(--line);
-  border-left-width: 0.2rem;
-  border-radius: 0.8rem;
-  background: var(--panel);
-
-  &.running {
-    border-left-color: var(--accent);
-  }
-
-  &.ok {
-    border-left-color: var(--ok);
-  }
-
-  &.fail {
-    border-left-color: var(--fail);
-  }
 
   summary {
     display: flex;
@@ -79,6 +62,13 @@ watch(() => props.active, (active) => {
     padding: 0.7rem 1rem;
     cursor: pointer;
     list-style: none;
+    opacity: 0.3;
+    transition: opacity 120ms ease;
+
+    &:hover,
+    &:focus-visible {
+      opacity: 1;
+    }
 
     &::-webkit-details-marker {
       display: none;

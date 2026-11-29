@@ -9,6 +9,7 @@ import type { ToolFactory } from '../types.ts'
 
 export const getSystemInfo: ToolFactory = (ctx) => ({
   name: 'get_system_info',
+  uiName: '查询系统信息',
   description:
     '读取本应用的自身信息：版本、安装目录、配置目录、会话日志目录、工作目录、操作系统与 Electron/Node 版本。只读，仅用于回答「应用装在哪、配置保存在哪」这类问题，不会因此获得这些目录的读写权限。',
   parameters: {

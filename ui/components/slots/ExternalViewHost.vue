@@ -21,13 +21,13 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 //states
 const props = defineProps<ExternalViewHostProps>()
 
-const container = ref<HTMLElement | null>(null)
+const containerRef = ref<HTMLElement | null>(null)
 let cleanup: (() => void) | undefined
 
 //hooks
 onMounted(() => {
-  if (props.mount === undefined || container.value === null) return
-  cleanup = props.mount(container.value) ?? undefined
+  if (props.mount === undefined || containerRef.value === null) return
+  cleanup = props.mount(containerRef.value) ?? undefined
 })
 
 onBeforeUnmount(() => {
@@ -39,7 +39,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="external-view">
     <component :is="component" v-if="component !== undefined" />
-    <div v-else ref="container" class="external-dom" />
+    <div v-else ref="containerRef" class="external-dom" />
   </div>
 </template>
 

@@ -1,13 +1,14 @@
 /**
- * 工具配置 UI 状态：catalog（生效值）+ 用户 settings（持久化原始值）。
+ * 工具 UI 状态：catalog（生效值 + 展示名）+ 用户 settings（持久化原始值）。
  *
- * 显示一律读 catalog 的生效 enabled/favorite（框架约束 + 用户配置合并后）；
- * toggle 即时写回后端并热更新，再拉 catalog 反映最新生效状态。
+ * catalog 是工具展示的唯一来源：对话区取 uiName，配置页取生效 enabled/favorite；
+ * 启动时只拉 catalog，工具配置页再补 settings。
+ * toggle 即时写回后端并热更新，再拉 catalog 反映最新生效状态；
  * 框架级工具（disableable/favoriteEditable=false）的 toggle 被忽略。
  */
 
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { getToolCatalog, getToolSettings, putToolSettings } from '@ui/http'
 import type { ToolCatalogItem, ToolSettings, ToolSettingsEntry } from '@pkg/tools'
 
@@ -16,18 +17,32 @@ export const useToolsStore = defineStore('tools', () => {
   const catalog = ref<readonly ToolCatalogItem[]>([])
   const settings = ref<ToolSettings>({})
   const saving = ref(false)
+  /** 工具名 → 展示名；catalog 变化时重建。 */
+  const uiNames = computed(() => new Map(catalog.value.map((item) => [item.name, item.uiName])))
 
   //methods
-  async function load(): Promise<string | null> {
-    const [err1, body1] = await getToolCatalog()
-    if (err1 || body1.code !== 0) return `加载 catalog 失败：${body1.msg || err1?.message}`
-    catalog.value = body1.data?.tools ?? []
-
-    const [err2, body2] = await getToolSettings()
-    if (err2 || body2.code !== 0) return `加载 settings 失败：${body2.msg || err2?.message}`
-    settings.value = body2.data ?? {}
-
+  /** 只拉 catalog（展示名 + 生效状态）。对话区展示工具名依赖它，启动时就会调用。 */
+  async function loadCatalog(): Promise<string | null> {
+    const [err, body] = await getToolCatalog()
+    if (err || body.code !== 0) return `加载 catalog 失败：${body.msg || err?.message}`
+    catalog.value = body.data?.tools ?? []
     return null
+  }
+
+  /** 完整加载：catalog + 用户配置。工具配置页使用。 */
+  async function load(): Promise<string | null> {
+    const catalogErr = await loadCatalog()
+    if (catalogErr !== null) return catalogErr
+
+    const [err, body] = await getToolSettings()
+    if (err || body.code !== 0) return `加载 settings 失败：${body.msg || err?.message}`
+    settings.value = body.data ?? {}
+    return null
+  }
+
+  /** 工具名 → 展示名；catalog 未加载或工具已移除时回退到原名。 */
+  function uiNameOf(name: string): string {
+    return uiNames.value.get(name) ?? name
   }
 
   /** 切换启用；不可禁用的工具忽略。 */
@@ -60,5 +75,5 @@ export const useToolsStore = defineStore('tools', () => {
     return null
   }
 
-  return { catalog, saving, load, toggleEnabled, toggleFavorite }
+  return { catalog, saving, load, loadCatalog, uiNameOf, toggleEnabled, toggleFavorite }
 })

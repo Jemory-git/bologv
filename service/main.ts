@@ -9,7 +9,7 @@ import Koa from 'koa'
 import Router from '@koa/router'
 import bodyParser from 'koa-bodyparser'
 
-import { apiResFnMount2Ctx } from '../shared/api-response.ts'
+import { apiResFnMount2Ctx } from './api-response.ts'
 import { errorMiddleware } from './middleware/error.ts'
 import { staticMiddleware } from './middleware/static.ts'
 import { registerApiRoutes } from './routes/index.ts'

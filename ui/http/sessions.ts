@@ -5,7 +5,7 @@ import type {
   SessionEventsResponse,
   SessionRenameResponse,
   SessionsListResponse,
-} from '../../shared/dto.ts'
+} from '../../shared/contracts/dto.ts'
 
 export function getSessions() {
   return http.get<SessionsListResponse>('/api/sessions')

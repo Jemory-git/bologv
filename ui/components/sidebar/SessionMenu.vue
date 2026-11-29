@@ -15,7 +15,7 @@
   }>()
 
   //states
-  const menu = ref<HTMLElement | null>(null)
+  const menuRef = ref<HTMLElement | null>(null)
   /** 删除需要二次确认：第一次点击只切换文案，第二次才真正删除。 */
   const confirming = ref(false)
   const style = computed(() => ({
@@ -34,7 +34,7 @@
   }
   function onPointerDown(event: PointerEvent): void {
     const target = event.target as HTMLElement
-    if (menu.value !== null && menu.value.contains(target)) return
+    if (menuRef.value !== null && menuRef.value.contains(target)) return
     // 触发按钮自己负责开关：pointerdown 若先关闭，紧随的 click 会再次打开
     if (target.closest('[data-session-menu-trigger]') !== null) return
     emit('close')
@@ -58,7 +58,7 @@
 
 <template>
   <Teleport to="body">
-    <div ref="menu" class="session-menu" :style="style" role="menu">
+    <div ref="menuRef" class="session-menu" :style="style" role="menu">
       <button type="button" role="menuitem" @click="emit('rename'); emit('close')">重命名</button>
       <button type="button" class="danger" role="menuitem" @click="onDelete">
         {{ confirming ? '确认删除？' : '删除会话' }}

@@ -1,6 +1,6 @@
 /**
  * Koa ctx 响应助手：apiSuccess / apiError / responseStream。
- * envelope 契约见 shared/types/http.d.ts（ResponseBody / KoaContext）。
+ * envelope 契约见 shared/contracts/http.d.ts（ResponseBody / KoaContext）。
  */
 
 import Koa from 'koa'

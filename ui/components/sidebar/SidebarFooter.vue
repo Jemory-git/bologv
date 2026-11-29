@@ -1,56 +1,59 @@
 <script setup lang="ts">
-  /**
-   * 侧边栏底部：设置按钮 + 弹出面板。
-   *
-   * 面板是各类配置的入口，点击后由 App 打开对应模态窗。
-   * 弹出层用纯 CSS 定位，点击外部自动关闭。
-   */
-  import { onMounted, onUnmounted, ref } from 'vue'
-  import IconSettings from '~icons/icon-park-outline/config'
-  import ExclusiveSlotOutlet from '@ui/components/slots/ExclusiveSlotOutlet.vue'
-  import { adPositionSlot } from '@ui/slots'
+/**
+ * 侧边栏底部：设置按钮 + 弹出面板。
+ *
+ * 面板是各类配置的入口，点击后由 App 打开对应模态窗。
+ * 弹出层用纯 CSS 定位，点击外部自动关闭。
+ */
+import { onMounted, onUnmounted, ref } from 'vue'
+import IconSettings from '~icons/icon-park-outline/config'
+import ExclusiveSlotOutlet from '@ui/components/slots/ExclusiveSlotOutlet.vue'
+import { adPositionSlot } from '@ui/slots'
 
-  const popoverRef = ref<HTMLElement | null>(null)
-  const open = ref(false)
+const popoverRef = ref<HTMLElement | null>(null)
+const open = ref(false)
 
-  function toggle(): void {
-    open.value = !open.value
-  }
+function toggle(): void {
+  open.value = !open.value
+}
 
-  function onDocumentClick(e: MouseEvent): void {
-    if (!open.value) return
-    if (popoverRef.value && !popoverRef.value.contains(e.target as Node)) {
-      open.value = false
-    }
-  }
-
-  onMounted(() => {
-    document.addEventListener('click', onDocumentClick)
-  })
-  onUnmounted(() => {
-    document.removeEventListener('click', onDocumentClick)
-  })
-
-  const emit = defineEmits<{
-    (e: 'open-model'): void
-    (e: 'open-model-preferences'): void
-    (e: 'open-tools'): void
-    (e: 'open-workspace'): void
-  }>()
-
-  function handleItem(name: string): void {
+function onDocumentClick(e: MouseEvent): void {
+  if (!open.value) return
+  if (popoverRef.value && !popoverRef.value.contains(e.target as Node)) {
     open.value = false
-    if (name === 'model') emit('open-model')
-    else if (name === 'model-preferences') emit('open-model-preferences')
-    else if (name === 'tools') emit('open-tools')
-    else if (name === 'workspace') emit('open-workspace')
-    // TODO: system prompt 配置
   }
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocumentClick)
+})
+onUnmounted(() => {
+  document.removeEventListener('click', onDocumentClick)
+})
+
+const emit = defineEmits<{
+  (e: 'open-model'): void
+  (e: 'open-model-preferences'): void
+  (e: 'open-tools'): void
+  (e: 'open-skills'): void
+  (e: 'open-workspace'): void
+}>()
+
+function handleItem(name: string): void {
+  open.value = false
+  if (name === 'model') emit('open-model')
+  else if (name === 'model-preferences') emit('open-model-preferences')
+  else if (name === 'tools') emit('open-tools')
+  else if (name === 'skills') emit('open-skills')
+  else if (name === 'workspace') emit('open-workspace')
+  // TODO: system prompt 配置
+}
 </script>
 
 <template>
   <div ref="popoverRef" class="sidebar-footer">
-    <button type="button" class="settings-btn" :class="{ active: open }" aria-label="设置" :aria-expanded="open" aria-controls="settings-popover" @click="toggle">
+    <button type="button" class="settings-btn" :class="{ active: open }" aria-label="设置" :aria-expanded="open"
+      aria-controls="settings-popover" @click="toggle">
       <IconSettings :size="16" />
     </button>
 
@@ -58,13 +61,16 @@
 
     <div v-if="open" id="settings-popover" class="popover" role="menu">
       <button type="button" class="item" role="menuitem" @click="handleItem('model')">
-        配置模型
+        添加模型
       </button>
       <button type="button" class="item" role="menuitem" @click="handleItem('model-preferences')">
-        模型偏好
+        配置模型
       </button>
       <button type="button" class="item" role="menuitem" @click="handleItem('tools')">
-        配置工具
+        Tools
+      </button>
+      <button type="button" class="item" role="menuitem" @click="handleItem('skills')">
+        Skills
       </button>
       <button type="button" class="item" role="menuitem" @click="handleItem('workspace')">
         配置工作目录

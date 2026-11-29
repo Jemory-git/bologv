@@ -10,6 +10,7 @@ import type { ToolFactory } from '../types.ts'
 
 export const editFile: ToolFactory = (ctx) => ({
   name: 'edit_file',
+  uiName: '编辑文件',
   description:
     '对工作目录内的文本文件做精确字符串替换：oldString 必须与文件内容逐字符一致（含缩进与换行）且在文件中唯一出现；newString 是替换后的内容。改局部内容用它，整体重写用 write_file，新建文件用 write_file。',
   parameters: {

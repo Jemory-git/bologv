@@ -11,6 +11,8 @@
  * append 只改内存并标记待写；flush 才把积压事件交给存储。
  * 事件产生时会调用 onEvent 回调（通常是 SessionManager 传入的 ctx.emit），
  * 供 IPC broadcast 等订阅方实时消费。
+ *
+ * 轮次（turn）不在本层：它属于编排事实，由写入方随输入给出，本层只补会话身份。
  */
 
 import type { SessionEvent, SessionInput, SessionService, SessionStore } from './types.ts'

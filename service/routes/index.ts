@@ -14,6 +14,7 @@ import { referencesRouter } from './references.ts'
 import { settingsRouter } from './settings.ts'
 import { createChatRouter } from './chat.ts'
 import { createSessionsRouter } from './sessions.ts'
+import { createSkillsRouter } from './skills.ts'
 import { createToolsRouter } from './tools.ts'
 
 export function registerApiRoutes(router: Router, bootedPromise: Promise<Booted>): void {
@@ -24,5 +25,6 @@ export function registerApiRoutes(router: Router, bootedPromise: Promise<Booted>
   router.use('/external-plugins', externalPluginsRouter.routes())
   router.use('/settings', settingsRouter.routes())
   router.use('/sessions', createSessionsRouter(bootedPromise).routes())
+  router.use('/skills', createSkillsRouter(bootedPromise).routes())
   router.use('/tools', createToolsRouter(bootedPromise).routes())
 }

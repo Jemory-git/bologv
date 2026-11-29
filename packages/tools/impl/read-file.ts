@@ -21,6 +21,7 @@ type ReadOutcome = { text: string } | { error: string }
 
 export const readFile: ToolFactory = (ctx) => ({
   name: 'read_file',
+  uiName: '读取文件',
   description:
     '读取文本文件，返回带行号的片段。路径为绝对路径时读取本机任意位置的文档（参考文件用此法）；为相对路径时读取工作目录内的文件（find_files/grep_files 返回的就是相对路径）。默认从第 1 行起返回 400 行；文件更长时按返回末尾提示的 offset 续读。',
   parameters: {

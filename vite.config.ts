@@ -18,7 +18,6 @@ const project = fileURLToPath(new URL('.', import.meta.url))
  */
 const alias: Record<string, string> = {
   '@ui': fileURLToPath(new URL('./ui', import.meta.url)),
-  '@shared': fileURLToPath(new URL('./shared', import.meta.url)),
   '@pkg/cordis': fileURLToPath(new URL('./packages/cordis/index.ts', import.meta.url)),
   '@pkg/errors': fileURLToPath(new URL('./packages/errors/index.ts', import.meta.url)),
   // log 的子模块别名：types.ts 仅纯类型，运行时代码（node:fs）不得进 UI bundle

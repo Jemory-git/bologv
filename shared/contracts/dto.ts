@@ -7,7 +7,7 @@
 
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { SessionEvent } from '@pkg/session/types.ts'
-import type { ToolCatalogItem, ToolSettingsEntry } from '@pkg/tools'
+import type { SkillMeta, ToolCatalogItem, ToolSettingsEntry } from '@pkg/tools'
 import type { ModelPreferences, Vendor } from '@pkg/models'
 
 // —— Chat ——
@@ -181,6 +181,13 @@ export type ToolSettingsPutRequest = Record<string, ToolSettingsEntry>
 
 export interface ToolSettingsPutResponse {
   ok: true
+}
+
+// —— Skills ——
+
+/** GET /api/skills：agent 随包发布的技能目录（只读）。 */
+export interface SkillsResponse {
+  skills: SkillMeta[]
 }
 
 // —— Error ——
