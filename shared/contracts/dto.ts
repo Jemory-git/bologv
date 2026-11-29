@@ -7,8 +7,12 @@
 
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { SessionEvent } from '@pkg/session/types.ts'
-import type { SkillMeta, ToolCatalogItem, ToolSettingsEntry } from '@pkg/tools'
+import type { Skill, SkillScope, SkillSummary } from '@pkg/skills'
+import type { ToolCatalogItem, ToolSettingsEntry } from '@pkg/tools'
 import type { ModelPreferences, Vendor } from '@pkg/models'
+
+/** 技能类型原样透出：UI 消费 DTO 即可，不必再认 @pkg 路径。 */
+export type { Skill, SkillScope, SkillSummary } from '@pkg/skills'
 
 // —— Chat ——
 
@@ -185,9 +189,37 @@ export interface ToolSettingsPutResponse {
 
 // —— Skills ——
 
-/** GET /api/skills：agent 随包发布的技能目录（只读）。 */
+/** GET /api/skills：技能目录（内置只读 + 外置可编辑）。 */
 export interface SkillsResponse {
-  skills: SkillMeta[]
+  skills: SkillSummary[]
+}
+
+/** 技能详情：正文 + 来源，内置技能也可查看。 */
+export interface SkillDetail extends Skill {
+  scope: SkillScope
+}
+
+export interface SkillDetailResponse {
+  skill: SkillDetail
+}
+
+/** 可编辑字段；name 只在创建时给出，之后不可改（目录名就是标识）。 */
+export interface SkillPutRequest {
+  uiName: string
+  description: string
+  body: string
+}
+
+export interface SkillCreateRequest extends SkillPutRequest {
+  name: string
+}
+
+export interface SkillMutationResponse {
+  skill: SkillSummary
+}
+
+export interface SkillDeleteResponse {
+  ok: true
 }
 
 // —— Error ——

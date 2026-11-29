@@ -15,8 +15,9 @@ import environment from './environment.md'
 import toolCatalog from './tool-catalog.md'
 import skillCatalog from './skill-catalog.md'
 
-import type { SkillMeta, Tool } from '@pkg/tools'
 import { QUERY_CAPABILITIES_TOOL_NAME } from '@pkg/tools'
+import type { SkillMeta } from '@pkg/skills'
+import type { Tool } from '@pkg/tools'
 
 // —— 类型 ——
 

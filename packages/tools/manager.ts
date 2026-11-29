@@ -26,7 +26,6 @@ import { discoverTools } from './discover.ts'
 import { buildFsApi, buildShellApi } from './factory.ts'
 import type {
   ReferenceReaderApi,
-  SkillCatalog,
   SystemInfo,
   Tool,
   ToolCatalog,
@@ -36,6 +35,7 @@ import type {
   ToolRunContext,
   ToolSettings,
 } from './types.ts'
+import type { SkillCatalog } from '@pkg/skills'
 import {
   TOOLS_CATALOG_SERVICE_NAME,
   TOOLS_MANAGER_SERVICE_NAME,

@@ -9,8 +9,10 @@ import { app } from 'electron'
 import { createRoot, type Context } from '@pkg/cordis'
 import { SESSION_MANAGER_SERVICE_NAME, type SessionEvent, type SessionManager } from '@pkg/session'
 import { AGENT_LOOP_SERVICE_NAME, type AgentLoopService } from '@pkg/loop'
-import { pluginManifest } from '@pkg/agent-assistant'
+import { pluginManifest, builtinSkills } from '@pkg/agent-assistant'
+import { createSkillsManager, SKILLS_CATALOG_SERVICE_NAME, type SkillCatalogService } from '@pkg/skills'
 import { loadModelPreferences, loadModels, loadToolSettings, resolveWorkingDir } from './service/storage/index.ts'
+import { readUserSkills } from './service/storage/skills.ts'
 import { APP_PATHS } from './service/paths.ts'
 import { resolveImageEmbeds } from './service/references/image-embed.ts'
 import { inspectReferencePath, readReferenceBytes, readReferenceText } from './service/references/files.ts'
@@ -39,6 +41,12 @@ async function doBoot(): Promise<Booted> {
 
   const workingDir = await resolveWorkingDir()
   const sessionsRoot = APP_PATHS.sessionsDir
+
+  // 技能目录：内置（bundle）+ 外置（用户目录）合并成一份运行时目录。
+  // prompt、load_skill、HTTP 三处消费方共用它；写入外置技能后由 HTTP 层触发 reload。
+  const skillsManager = createSkillsManager({ builtin: builtinSkills, loadUser: readUserSkills })
+  await skillsManager.reload()
+  root.provide<SkillCatalogService>(SKILLS_CATALOG_SERVICE_NAME, skillsManager)
 
   // 并发读取持久化配置（boot 时读一次；models 例外——provider 按请求时点读取）
   const toolSettings = await loadToolSettings()
@@ -105,6 +113,7 @@ async function doBoot(): Promise<Booted> {
       referenceReader,
       hasReadFile,
       systemInfo,
+      skills: skillsManager,
     }).map((entry) => root.use(entry.plugin, entry.config)),
   )
 

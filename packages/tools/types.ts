@@ -9,6 +9,7 @@ import type { ModelCategory, Modality } from '@pkg/models'
 import type { LIMService } from '@pkg/models/image/types.ts'
 import type { LLMService } from '@pkg/models/language/types.ts'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
+import type { SkillCatalog } from '@pkg/skills'
 
 // —— 运行时能力接口 ——
 
@@ -65,33 +66,10 @@ export interface SystemInfo {
   nodeVersion: string
 }
 
-// —— 技能目录 ——
+// —— 技能 ——
 
-/** 技能元信息：system prompt 的「技能目录」只渲染这两项，正文按需展开。 */
-export interface SkillMeta {
-  /** 全局唯一标识；模型通过它 load_skill，正文标题也用它。 */
-  name: string
-  /** 面向用户的短名称（如「周报生成」）；UI 展示用，模型看到的仍是 name + description。 */
-  uiName: string
-  /** 一句话说明适用场景，写给模型看，同时作为 UI 卡片的副文案。 */
-  description: string
-}
-
-/** 完整技能：body 是 SKILL.md 的方法说明，由 load_skill 原样返回给模型。 */
-export interface Skill extends SkillMeta {
-  body: string
-}
-
-/**
- * 技能目录：由 agent 包实现，经组合根注入。
- *
- * 接口放在 tools 的契约里，是因为消费方是工具（load_skill）；
- * 实现留在 agent 包，保证依赖方向始终是 agents → tools，不出现反向导入。
- */
-export interface SkillCatalog {
-  list(): SkillMeta[]
-  get(name: string): Skill | undefined
-}
+// 技能契约见 @pkg/skills：内置与外置技能共用一份定义，
+// 工具侧只消费合并后的目录（load_skill 展开正文）。
 
 // —— Tool 运行时上下文 ——
 
@@ -246,9 +224,6 @@ export interface ToolManager {
 export const TOOLS_SERVICE_NAME = 'tools'
 export const TOOLS_CATALOG_SERVICE_NAME = 'toolsCatalog'
 export const TOOLS_MANAGER_SERVICE_NAME = 'toolsManager'
-
-/** 技能目录服务：由 agent 包 provide，HTTP 层按名取用（只读）。 */
-export const SKILLS_CATALOG_SERVICE_NAME = 'skillsCatalog'
 
 /** 目录浏览元工具名。 */
 export const QUERY_CAPABILITIES_TOOL_NAME = 'query_capabilities'

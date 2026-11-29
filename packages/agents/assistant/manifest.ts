@@ -7,6 +7,7 @@
 import type { Plugin } from '@pkg/cordis'
 import { logPlugin } from '@pkg/log'
 import type { ModelPreferences, Vendor } from '@pkg/models'
+import type { SkillCatalog } from '@pkg/skills'
 import type { ReferenceReaderApi, SystemInfo, ToolSettings } from '@pkg/tools'
 import { agentLoopPlugin, type ImageEmbedResolver, type SystemPromptBuilder } from '@pkg/loop'
 import { plugin as languagePlugin } from '@pkg/models/language'
@@ -14,7 +15,6 @@ import { plugin as imagePlugin } from '@pkg/models/image'
 import { checkpointPlugin, sessionManagerPlugin } from '@pkg/session'
 import { toolManagerPlugin } from '@pkg/tools'
 import { buildSystemPrompt } from './prompts/index.ts'
-import { assistantSkills, skillsPlugin } from './skills/index.ts'
 
 export interface PluginEntry {
   plugin: Plugin
@@ -43,6 +43,8 @@ export interface ManifestOptions {
   hasReadFile: (absolutePath: string) => Promise<boolean>
   /** 应用自身信息快照，供 get_system_info 工具读取。 */
   systemInfo: SystemInfo
+  /** 合并后的技能目录（内置 + 外置）；组合根装配，manifest 只透传。 */
+  skills: SkillCatalog
 }
 
 /**
@@ -50,24 +52,23 @@ export interface ManifestOptions {
  * 因此任意排列都不会改变加载结果。
  */
 export function pluginManifest(options: ManifestOptions): PluginEntry[] {
-  const { sessionsRoot, logsDir, workingDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, hasReadFile, systemInfo } = options
+  const { sessionsRoot, logsDir, workingDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, hasReadFile, systemInfo, skills } = options
 
-  // 工作目录与技能目录都是 prompt 的动态上下文：在组合根闭合它，loop 与 prompt 模块都不必知道来源。
+  // 工作目录与技能目录都是 prompt 的动态上下文，由组合根提供；
+  // prompt 每轮现取 skills.list()，因此外置技能写入后下一轮即可见。
   const buildPrompt: SystemPromptBuilder = (input) =>
-    buildSystemPrompt({ ...input, workingDir, skills: assistantSkills.list() })
+    buildSystemPrompt({ ...input, workingDir, skills: skills.list() })
 
   return [
     // 日志是横切能力：其他插件按需 ctx.get 取用，缺失时只是不记录，不阻断加载。
     { plugin: logPlugin, config: { dir: logsDir } },
     { plugin: sessionManagerPlugin, config: { sessionsRoot } },
     { plugin: checkpointPlugin },
-    // 技能目录服务：HTTP 层的技能列表从这里读，避免直接依赖 agent 的静态资产。
-    { plugin: skillsPlugin },
     { plugin: languagePlugin, config: { getVendors } },
     { plugin: imagePlugin, config: { getVendors, getModelPreferences } },
     {
       plugin: toolManagerPlugin,
-      config: { rootDir: workingDir, enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, hasReadFile, systemInfo, skills: assistantSkills },
+      config: { rootDir: workingDir, enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, hasReadFile, systemInfo, skills },
     },
     { plugin: agentLoopPlugin, config: { maxSteps: 10, resolveImageEmbeds, buildSystemPrompt: buildPrompt } },
   ]
