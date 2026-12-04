@@ -33,8 +33,8 @@ export interface BridgeService {
   pickDirectory(title?: string): Promise<string | null>
   /** 打开独立预览窗口；同一路径已打开时聚焦已有窗口。 */
   previewReference(reference: ReferenceMeta): Promise<void>
-  /** 订阅会话事件；返回退订函数。 */
-  onEvent(listener: (event: SessionEvent) => void): () => void
+  /** 订阅会话事件（SessionEvent：对话消息 / 工具调用等）；返回退订函数。 */
+  onSessionEvent(listener: (event: SessionEvent) => void): () => void
   /** 订阅插件源码变化（仅开发模式产生）；返回退订函数。 */
   onPluginsChanged(listener: () => void): () => void
   /** 启动信息；拉取完成前为 null。 */
@@ -66,7 +66,7 @@ export const electronBridge: Plugin = {
       pickReferences: () => api.pickReferenceFiles(),
       pickDirectory: (title) => api.pickDirectory(title),
       previewReference: (reference) => api.previewReference(reference),
-      onEvent: (listener) => api.onEvent(listener),
+      onSessionEvent: (listener) => api.onSessionEvent(listener),
       onPluginsChanged: (listener) => api.onPluginsChanged(listener),
       bootInfo,
     }

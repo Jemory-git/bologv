@@ -2,13 +2,13 @@
   /**
    * 底部状态栏：只负责容器布局，所有具体条目由 ListSlot "statusbar.items" 的插件注册。
    */
-  import ListSlotOutlet from '@ui/components/slots/ListSlotOutlet.vue'
+  import ListSocket from '@ui/components/sockets/ListSocket.vue'
   import { statusbarItems } from '@ui/slots'
 </script>
 
 <template>
   <div class="statusbar-content">
-    <ListSlotOutlet :slot="statusbarItems" reverse />
+    <ListSocket :slot="statusbarItems" reverse />
   </div>
 </template>
 

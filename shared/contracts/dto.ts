@@ -139,10 +139,14 @@ export interface ExternalPluginsResponse {
 
 export interface PluginSettingsResponse {
   enabled: string[]
+  /** 已信任的外置插件条目（`id@version`）；用于判断启用时是否需要再次确认。 */
+  trusted: string[]
 }
 
+/** 局部更新：两个字段都可单独提交，服务端与磁盘现值合并。 */
 export interface PluginSettingsPutRequest {
-  enabled: string[]
+  enabled?: string[]
+  trusted?: string[]
 }
 
 export interface PluginSettingsPutResponse {

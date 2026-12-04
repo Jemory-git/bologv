@@ -2,7 +2,7 @@
   /**
    * 顶部应用栏：窗口拖拽区、品牌、模型标识与插件扩展位。
    */
-  import ListSlotOutlet from '@ui/components/slots/ListSlotOutlet.vue'
+  import ListSocket from '@ui/components/sockets/ListSocket.vue'
   import { appHeaderLeft, appHeaderRight } from '@ui/slots'
 
   defineProps<{ model: string }>()
@@ -13,12 +13,12 @@
     <div class="header-half header-left">
       <span class="badge">{{ model }}</span>
       <div class="header-slot">
-        <ListSlotOutlet :slot="appHeaderLeft" />
+        <ListSocket :slot="appHeaderLeft" />
       </div>
     </div>
     <div class="header-half header-right">
       <div class="header-slot">
-        <ListSlotOutlet :slot="appHeaderRight" reverse />
+        <ListSocket :slot="appHeaderRight" reverse />
       </div>
     </div>
   </div>

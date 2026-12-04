@@ -1,17 +1,17 @@
 <script setup lang="ts">
   /**
-   * 主区域：消费 sidebar.panels 配对插槽的 active view。
+   * 主区域：sidebar.panels 的视图插口。
    *
-   * 从 PairSlot.active 直接拿到当前选中的 view，
-   * null 表示回到会话页（ChatView，自包含状态）。
+   * PairViewSocket 负责「有插件视图就渲染它、否则渲染默认内容」；
+   * 这里只提供默认页（ChatView，自包含状态）。
    */
   import ChatView from '@ui/views/ChatView.vue'
+  import PairViewSocket from '@ui/components/sockets/PairViewSocket.vue'
   import { sidebarPanels } from '@ui/slots'
-
-  const activePair = sidebarPanels.active
 </script>
 
 <template>
-  <ChatView v-if="activePair === null" />
-  <component v-else :is="activePair.view.component" :key="activePair.id" v-bind="activePair.view.props()" />
+  <PairViewSocket :slot="sidebarPanels">
+    <ChatView />
+  </PairViewSocket>
 </template>

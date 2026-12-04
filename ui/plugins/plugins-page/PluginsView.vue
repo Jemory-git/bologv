@@ -40,6 +40,19 @@ const tabs = computed<{ id: TabId; label: string; count?: number }[]>(() => [
       </div>
     </header>
 
+    <!-- 页面级问题：不属于任何插件行（如启用状态读取失败），可关闭 -->
+    <div v-if="registry.pageError !== null" class="page-alert">
+      <span class="alert-text">{{ registry.pageError }}</span>
+      <button type="button" class="alert-close" @click="registry.dismissPageError()">关闭</button>
+    </div>
+
+    <!-- 扫描层问题：坏目录 / id 冲突，同样不归属单个插件行 -->
+    <ul v-if="registry.issues.length > 0" class="page-issues">
+      <li v-for="issue in registry.issues" :key="issue.dir">
+        <code>{{ issue.dir }}</code>：{{ issue.reason }}
+      </li>
+    </ul>
+
     <nav class="tabs">
       <button v-for="tab in tabs" :key="tab.id" type="button" class="tab" :class="{ active: activeTab === tab.id }"
         @click="activeTab = tab.id">
@@ -120,6 +133,60 @@ const tabs = computed<{ id: TabId; label: string; count?: number }[]>(() => [
       color: var(--muted);
       font-size: 1rem;
       letter-spacing: 0.08em;
+    }
+  }
+
+  .page-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 1.6rem;
+    margin-top: 1.8rem;
+    padding: 1rem 1.4rem;
+    border-left: 0.2rem solid var(--fail);
+    border-radius: 0.4rem;
+    background: var(--panel);
+
+    .alert-text {
+      flex: 1;
+      color: var(--fail);
+      font-size: 1.2rem;
+      line-height: 1.7;
+    }
+
+    .alert-close {
+      flex-shrink: 0;
+      padding: 0.2rem 0.8rem;
+      border: 0.1rem solid var(--line);
+      border-radius: 0.4rem;
+      background: transparent;
+      color: var(--muted);
+      font-size: 1.1rem;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s;
+
+      &:hover {
+        border-color: var(--accent-line);
+        color: var(--accent);
+      }
+    }
+  }
+
+  .page-issues {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 1.8rem 0 0;
+    padding: 0.4rem 0 0.4rem 1.2rem;
+    border-left: 0.2rem solid var(--fail);
+    color: var(--fail);
+    font-size: 1.2rem;
+    line-height: 1.7;
+    list-style: none;
+
+    code {
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 1.1rem;
     }
   }
 

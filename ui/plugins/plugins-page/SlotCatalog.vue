@@ -10,7 +10,7 @@
   const KIND_LABELS: Record<SlotKind, string> = {
     list: '列表',
     pair: '配对',
-    exclusive: '单槽',
+    single: '单选',
   }
 
   const ACCESS_LABELS: Record<SlotMeta['access'], string> = {

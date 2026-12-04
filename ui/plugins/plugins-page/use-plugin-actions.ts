@@ -5,6 +5,7 @@
  * 真正的并发保护在 registry（pending 集合），这里只负责视觉反馈与顺手拦截。
  */
 import type { PluginRegistryService } from '@ui/plugins/core/plugin-registry.ts'
+import type { UiPluginMeta } from '@ui/plugins/core/types.ts'
 import { shallowReactive } from 'vue'
 import { PLUGIN_REGISTRY_SERVICE } from '@ui/plugins/core/plugin-registry.ts'
 import { useService } from '@ui/use/ctx-service.ts'
@@ -31,5 +32,10 @@ export function usePluginActions() {
     busy,
     toggle: (id: string) => run(id, () => registry.toggle(id)),
     reload: (id: string) => run(id, () => registry.reload(id)),
+    /** 先记信任再启用：顺序固定，避免启用成功但信任未落盘导致下次又问。 */
+    trustAndEnable: (meta: UiPluginMeta) => run(meta.id, async () => {
+      await registry.trust(meta.id)
+      await registry.enable(meta.id)
+    }),
   }
 }

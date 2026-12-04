@@ -14,8 +14,7 @@ export type { BootInfo, WindowControlAction } from '../../shared/contracts/ipc.t
 /** IPC 通道名。 */
 export const IPC = {
   boot: 'blg:boot',
-  ready: 'blg:ready',
-  event: 'blg:event',
+  sessionEvent: 'blg:session-event',
   pluginsChanged: 'blg:plugins-changed',
   windowControl: 'blg:window-control',
   windowIsMaximized: 'blg:window-is-maximized',
@@ -27,6 +26,5 @@ export const IPC = {
 
 // Boot 通道载荷：BootInfo（见 shared/contracts/ipc.ts）
 
-// Ready 通道 — payload 是插件名字符串
-// Event 通道 — payload 是 SessionEvent
+// SessionEvent 通道 — payload 是 SessionEvent（对话消息/工具调用等会话事件）
 // PluginsChanged 通道 — payload 是发生变化的时间戳，仅作重载信号

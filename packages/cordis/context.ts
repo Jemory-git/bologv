@@ -13,7 +13,7 @@
  */
 
 import type { Disposer, Listener, Plugin } from './types.ts'
-import { EventBus } from './events.ts'
+import { EventBus, type CordisEvents } from './events.ts'
 import { Scope } from './scope.ts'
 import { ServiceContainer } from './services.ts'
 
@@ -22,14 +22,14 @@ interface DisposedRef {
   current: boolean
 }
 
-export function createRoot(): Context {
+export function createRoot<E extends CordisEvents = CordisEvents>(): Context<E> {
   const disposed: DisposedRef = { current: false }
   const services = new ServiceContainer()
   const events = new EventBus()
-  return new Context(services, events, disposed, 'root')
+  return new Context<E>(services, events, disposed, 'root')
 }
 
-export class Context {
+export class Context<E extends CordisEvents = CordisEvents> {
   /** 服务容器：全局共享，所有 Context 共用同一张表。 */
   readonly services: ServiceContainer
   /** 事件总线：全局共享。 */
@@ -42,9 +42,9 @@ export class Context {
   /** 指向根 context 的 disposed 标记；全部 context 共享。 */
   readonly #disposed: DisposedRef
 
-  /** 本 context 在父作用域栈里的登记条目；dispose() 时精确摘除。 */
+  /** 本 scope 登记在父作用域栈里的 disposer（清理的是本 scope）；dispose() 时凭它从父栈精确摘除。 */
   #parentScope: Scope | undefined
-  #parentEntry: Disposer | undefined
+  #parentDisposer: Disposer | undefined
 
   constructor(
     services: ServiceContainer,
@@ -84,13 +84,13 @@ export class Context {
 
   // -- 事件总线委托 ---------------------------------------------------------
 
-  /** 注册监听器；返回 disposer，同时登记进 Scope 栈。 */
-  on(event: string, listener: Listener): Disposer {
-    const disposer = this.events.on(event, listener)
+  /** 注册监听器；返回 disposer，同时登记进 Scope 栈。事件名与 payload 受 E 约束。 */
+  on<K extends keyof E & string>(event: K, listener: (payload: E[K]) => void): Disposer {
+    const disposer = this.events.on(event, listener as Listener)
     return this.scope.effect(disposer)
   }
 
-  emit(event: string, payload?: unknown): void {
+  emit<K extends keyof E & string>(event: K, payload: E[K]): void {
     this.events.emit(event, payload)
   }
 
@@ -112,29 +112,43 @@ export class Context {
       await this.scope.dispose()
     } finally {
       // 回收抛错也要摘除，避免父栈残留指向已卸载 scope 的死闭包。
-      if (this.#parentScope !== undefined && this.#parentEntry !== undefined) {
-        this.#parentScope.remove(this.#parentEntry)
+      if (this.#parentScope !== undefined && this.#parentDisposer !== undefined) {
+        this.#parentScope.remove(this.#parentDisposer)
         this.#parentScope = undefined
-        this.#parentEntry = undefined
+        this.#parentDisposer = undefined
       }
     }
   }
 
   // -- 子作用域 + 插件加载 --------------------------------------------------
 
-  /** 创建子作用域：共享 services + events，但独立 Scope。 */
-  child(name: string): Context {
-    return new Context(this.services, this.events, this.#disposed, name)
+  /** 创建子作用域：共享 services + events（含事件契约 E），但独立 Scope。 */
+  child(name: string): Context<E> {
+    return new Context<E>(this.services, this.events, this.#disposed, name)
   }
 
   /** 使用插件：等依赖 → 子作用域 apply → 记录回收。对象插件与函数插件都支持。 */
-  async use(plugin: Plugin, config?: Record<string, unknown>): Promise<Context> {
+  async use(plugin: Plugin, config?: Record<string, unknown>): Promise<Context<E>> {
     if (this.#disposed.current) throw new Error('context is disposed')
     const { name, inject, apply } = normalizePlugin(plugin)
     const scope = this.child(name)
-    await scope.wait(inject)
+
+    this.emit('plugin/wait', { name, inject })
+    try {
+      await scope.wait(inject)
+    } catch (error) {
+      // 与 apply 失败路径对称：回收子 scope（此刻为空栈，防御未来在 wait 前登记 effect 的改动），
+      // 并补上插件名——wait 抛出的错误只点名缺失服务，不说谁在等。
+      await scope.dispose().catch(() => {})
+      throw new Error(
+        `plugin "${name}" failed to resolve dependencies: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      )
+    }
+
     if (this.#disposed.current) throw new Error('context is disposed')
     this.emit('plugin/start', name)
+  
     try {
       await apply(scope, config)
     } catch (error) {
@@ -146,12 +160,12 @@ export class Context {
       }
       throw error
     }
-    // 父栈登记子 scope 的回收条目，并让子 scope 持有摘除柄：
-    // 子 scope 被独立 dispose()（如插件禁用）时从父栈精确移除，不累积死闭包。
-    const entry: Disposer = () => scope.dispose()
-    this.scope.effect(entry)
+    // 把子 scope 的 disposer 登记进父栈，并让子 scope 持有同一引用：
+    // 子 scope 被独立 dispose()（如插件禁用）时凭它从父栈精确移除，不累积死闭包。
+    const disposer: Disposer = () => scope.dispose()
+    this.scope.effect(disposer)
     scope.#parentScope = this.scope
-    scope.#parentEntry = entry
+    scope.#parentDisposer = disposer
     this.emit('plugin/ready', name)
     return scope
   }
@@ -169,7 +183,7 @@ export class Context {
 interface NormalizedPlugin {
   name: string
   inject: string[]
-  apply(ctx: Context, config?: Record<string, unknown>): void | Promise<void>
+  apply(ctx: Context<any>, config?: Record<string, unknown>): void | Promise<void>
 }
 
 /** 对象插件与函数插件归一化：函数插件用函数名作作用域名，inject 挂在函数属性上。 */

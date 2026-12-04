@@ -27,7 +27,8 @@
         <span class="block-key">Slots · {{ slotCount }}</span>
       </header>
       <p class="hint">
-        外置插件目前只能写入 <code>sidebar.panels</code>；其余插槽仅内置插件可用，右边的占用数是实时值。
+        外置插件只能写入标记为「外置可用」的插槽，其余仅内置插件可用；越权写入会被宿主拒绝。
+        插件经 <code>host.ui.register('&lt;插槽 id&gt;', options)</code> 注册，右边的占用数是实时值。
       </p>
       <SlotCatalog />
     </section>

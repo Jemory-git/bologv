@@ -40,14 +40,8 @@ export type UiPluginMeta = BuiltinPluginMeta | ExternalPluginMeta
 /** DOM 模式：插件拿到宿主提供的容器，自己往里写；返回的函数在视图卸载时调用。 */
 export type ExternalPanelMount = (el: HTMLElement) => void | (() => void)
 
-interface ExternalPanelBase {
-  /** 插件内唯一即可；宿主会加上插件前缀，避免与内置面板冲突。 */
-  id: string
-  label: string
-}
-
 /**
- * 视图内容二选一，面板与状态栏条目共用：
+ * 视图内容二选一，所有插槽条目共用：
  *   mount     —— 纯 DOM，插件完全掌控容器内容；
  *   component —— Vue 组件，由宿主渲染，组件内使用 host.vue 的运行时。
  */
@@ -55,8 +49,14 @@ export type ExternalViewOptions =
   | { mount: ExternalPanelMount; component?: never }
   | { component: Component; mount?: never }
 
-/** 面板 = 入口信息 + 视图内容；状态栏条目没有入口，只用 ExternalViewOptions。 */
-export type ExternalPanelOptions = ExternalPanelBase & ExternalViewOptions
+/**
+ * 注册参数：视图内容必填；写入 pair 插槽时还需 id 与 label（由宿主按插槽类型校验）。
+ * id 插件内唯一即可，宿主会加上插件前缀，避免与内置条目冲突。
+ */
+export type ExternalRegisterOptions = ExternalViewOptions & {
+  readonly id?: string
+  readonly label?: string
+}
 
 /** ExternalViewHost 的 props；mount 与 component 互斥，由宿主注册时校验。 */
 export interface ExternalViewHostProps {
@@ -64,16 +64,19 @@ export interface ExternalViewHostProps {
   component?: Component
 }
 
-/** 外置插件能看到的全部能力；这就是它的权限边界（没有 Node、没有 Cordis）。 */
+/** 外置插件能看到的全部能力；这不是沙箱边界（信任模型见 external.ts）。 */
 export interface ExternalHost {
   readonly id: string
   readonly version: string
   /** 宿主这一份 Vue 运行时；插件不能写裸 'vue' 导入，必须从这里取。 */
   readonly vue: ExternalVueApi
   readonly ui: {
-    registerPanel(options: ExternalPanelOptions): void
-    /** 状态栏条目没有入口按钮，因此不需要 id/label；排版继承状态栏。 */
-    registerStatusBar(options: ExternalViewOptions): void
+    /**
+     * 往插槽注册条目。slot 取插槽清单（SLOT_CATALOG）中的 id，且该插槽需对外置插件开放。
+     * pair 插槽（一个入口 + 一个视图，如 sidebar.panels）额外需要 id 与 label；
+     * list / single 插槽只需视图内容。
+     */
+    register(slot: string, options: ExternalRegisterOptions): void
     /** 注入全局样式，随插件停用一起移除（外置插件没有构建步骤，也没有 SFC 样式块）。 */
     injectStyle(css: string): void
   }

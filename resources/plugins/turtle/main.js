@@ -7,7 +7,7 @@
  *
  * 演示的能力：
  *   host.vue                用宿主注入的 Vue 运行时写组件
- *   host.ui.registerPanel   注册侧边栏面板（component 形态）
+ *   host.ui.register       向插槽注册条目（sidebar.panels，component 形态）
  *   host.ui.injectStyle     注入样式，停用插件时自动移除
  *   Vue 生命周期             组件卸载时取消 rAF、移除键盘监听
  *
@@ -390,7 +390,7 @@ export default {
       },
     })
 
-    host.ui.registerPanel({
+    host.ui.register('sidebar.panels', {
       id: 'game',
       label: '断网小乌龟',
       component: TurtlePanel,

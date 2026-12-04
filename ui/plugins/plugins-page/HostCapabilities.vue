@@ -8,8 +8,7 @@
   const capabilities = [
     { name: 'host.id / host.version', description: '插件身份与版本，来自 manifest.json' },
     { name: 'host.vue', description: '宿主注入的 Vue 运行时：h / defineComponent / ref / reactive / computed / watch / 生命周期钩子等' },
-    { name: 'host.ui.registerPanel', description: '注册侧边栏面板；component 与 mount 二选一' },
-    { name: 'host.ui.registerStatusBar', description: '注册状态栏条目；component 与 mount 二选一，不需要 id/label，颜色与字号继承状态栏' },
+    { name: 'host.ui.register(slot, options)', description: '往插槽注册条目：slot 取插槽清单中的 id，需该插槽对外置插件开放；pair 插槽（如 sidebar.panels）还要 id 与 label，statusbar.items 只需视图内容，component 与 mount 二选一' },
     { name: 'host.ui.injectStyle', description: '注入全局样式，停用插件时自动移除' },
     { name: 'host.log', description: '带插件前缀的日志输出' },
   ]
@@ -25,7 +24,7 @@
       },
     })
 
-    host.ui.registerPanel({ id: 'demo', label: '示例面板', component: Panel })
+    host.ui.register('sidebar.panels', { id: 'demo', label: '示例面板', component: Panel })
   },
 }`
 </script>

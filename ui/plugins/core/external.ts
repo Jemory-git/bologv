@@ -10,9 +10,19 @@
  * 面板内容有两种形态：
  *   mount(el)  —— 插件操作真实 DOM，生命周期由 ExternalViewHost 托管；
  *   component  —— 插件提供 Vue 组件，宿主用自己这份运行时渲染（见 vue-api.ts）。
+ *
+ * 信任模型：外置插件是「受信代码」，与应用同权限——这里不是沙箱。
+ *   插件经动态 import 进入宿主同一个 JS realm，host API 只是调用契约，不构成权限边界：
+ *   插件同样可以访问 window.bologv（Electron 桥）与同源的全部本地 HTTP API，
+ *   同 realm 内不存在宿主守得住的秘密，收紧 host API 也改变不了这一点。
+ *   因此启用必须经用户明示确认（见 plugins-page/ExternalTab.vue）；信任按 `id@version` 记录，
+ *   只在首次启用或版本变化时重新询问——同版本反复启停不再打扰。
+ *   注意：清单里 version 可选，无版本时信任只绑定 id，改动代码但未升版本不会再次询问。
+ *   若未来要支持不可信插件，正解是跨 origin 沙箱 iframe + postMessage 的真隔离。
  */
 
 import type { Context, Plugin } from '@pkg/cordis'
+import type { ListSlot, SingleSlot } from '@ui/slots'
 import type {
   ExternalHost,
   ExternalPluginMeta,
@@ -21,12 +31,12 @@ import type {
   ExternalViewOptions,
 } from './types.ts'
 import PanelEntry from '@ui/components/sidebar/PanelEntry.vue'
-import ExternalViewHost from '@ui/components/slots/ExternalViewHost.vue'
-import { sidebarPanels, statusbarItems } from '@ui/slots'
+import ExternalViewHost from '@ui/components/external/ExternalViewHost.vue'
+import { PairSlot, SLOT_BY_ID } from '@ui/slots'
 import { externalVueApi } from './vue-api.ts'
 
-/** 面板 id 前缀：外置插件只提供插件内唯一的 id，避免和内置面板撞名。 */
-const PANEL_PREFIX = 'external'
+/** pair 条目 id 前缀：外置插件只提供插件内唯一的 id，避免和内置条目撞名。 */
+const PAIR_ENTRY_PREFIX = 'external'
 
 /** 同源资源地址；id 与文件名仍由服务端二次校验。 */
 export function externalAssetUrl(id: string, file: string): string {
@@ -61,24 +71,37 @@ function createHostApi(ctx: Context, meta: ExternalPluginMeta): ExternalHost {
     version: meta.version ?? '0.0.0',
     vue: externalVueApi,
     ui: {
-      registerPanel(options) {
-        const panelId = typeof options.id === 'string' ? options.id.trim() : ''
-        const label = typeof options.label === 'string' ? options.label.trim() : ''
-        if (panelId === '' || label === '') {
-          throw new Error('registerPanel 需要非空的 id 与 label')
+      register(slotId, options) {
+        const slot = SLOT_BY_ID.get(slotId)
+        if (slot === undefined) {
+          throw new Error(`未知插槽 "${slotId}"`)
+        }
+        if (slot.meta.access !== 'external') {
+          throw new Error(`插槽 "${slotId}" 未对外置插件开放`)
         }
         const viewProps = resolveViewProps(options)
-        ctx.effect(
-          sidebarPanels.register(
-            `${PANEL_PREFIX}:${meta.id}:${panelId}`,
-            { component: PanelEntry, props: () => ({ label }) },
-            { component: ExternalViewHost, props: () => viewProps },
-          ),
-        )
-      },
-      registerStatusBar(options) {
-        const viewProps = resolveViewProps(options)
-        ctx.effect(statusbarItems.register(ExternalViewHost, () => viewProps))
+
+        // pair 插槽 = 一个入口 + 一个视图：入口由宿主统一渲染，视图交给 ExternalViewHost。
+        if (slot instanceof PairSlot) {
+          const pairId = typeof options.id === 'string' ? options.id.trim() : ''
+          const label = typeof options.label === 'string' ? options.label.trim() : ''
+          if (pairId === '' || label === '') {
+            throw new Error(`插槽 "${slotId}" 需要非空的 id 与 label`)
+          }
+          ctx.effect(
+            slot.register(
+              `${PAIR_ENTRY_PREFIX}:${meta.id}:${pairId}`,
+              { component: PanelEntry, props: () => ({ label }) },
+              { component: ExternalViewHost, props: () => viewProps },
+            ),
+          )
+          return
+        }
+
+        // list / single 插槽只需视图内容；渲染方固定是 ExternalViewHost，
+        // 条目 props 的具体泛型与此无关，在这里擦除。
+        const target = slot as ListSlot<object> | SingleSlot<object>
+        ctx.effect(target.register(ExternalViewHost, () => viewProps))
       },
       injectStyle(css) {
         if (typeof css !== 'string' || css.trim() === '') return

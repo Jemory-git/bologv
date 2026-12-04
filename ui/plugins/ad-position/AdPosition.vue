@@ -10,5 +10,9 @@
   aspect-ratio: 2;
   display: flex;
   place-content: center;
+
+  img {
+    border-radius: 50%;
+  }
 }
 </style>

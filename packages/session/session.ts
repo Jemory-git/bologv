@@ -1,7 +1,7 @@
 /**
- * 会话服务工厂：内存事件数组 + 串行 flush 链。
+ * 会话实例工厂：内存事件数组 + 串行 flush 链。
  *
- * SessionService 不走 Cordis Service 通道——它按会话 id 产生多份实例，
+ * Session 不走 Cordis Service 通道——它按会话 id 产生多份实例，
  * 由 SessionManager 缓存和分发。每个实例内部维护独立的：
  *   events[]  事件事实源（load 时读取 + append 时追加）
  *   pending[] 待落盘队列
@@ -15,9 +15,9 @@
  * 轮次（turn）不在本层：它属于编排事实，由写入方随输入给出，本层只补会话身份。
  */
 
-import type { SessionEvent, SessionInput, SessionService, SessionStore } from './types.ts'
+import type { SessionEvent, SessionInput, Session, SessionStore } from './types.ts'
 
-export interface CreateSessionServiceOptions {
+export interface CreateSessionOptions {
   /** 会话 id；每条事件都会带上。 */
   sessionId: string
   /** 事件产生时的回调（通常是 (e) => ctx.emit('session/event', e)）。 */
@@ -25,13 +25,13 @@ export interface CreateSessionServiceOptions {
 }
 
 /**
- * 生成一个绑定特定 store + sessionId 的 SessionService。
+ * 生成一个绑定特定 store + sessionId 的 Session。
  * 启动时从 store.load() 恢复历史事件，保证重启后 seq 继续递增。
  */
-export function createSessionService(
+export function createSession(
   store: SessionStore,
-  { sessionId, onEvent }: CreateSessionServiceOptions,
-): SessionService {
+  { sessionId, onEvent }: CreateSessionOptions,
+): Session {
   let events: SessionEvent[] = []
   let nextSeq = 1
   const pending: SessionEvent[] = []
@@ -42,9 +42,10 @@ export function createSessionService(
     nextSeq = (loaded.at(-1)?.seq ?? 0) + 1
   })
 
-  /** 把积压事件按批写盘；串行链保证 seq 单调。没有积压时直接复用队尾。 */
-  const flushPending = (): Promise<void> => {
-    if (pending.length === 0) return queue
+  /** 把积压事件按批写盘；串行链保证 seq 单调。返回本次是否真的写入。 */
+  const flushPending = (): Promise<boolean> => {
+    // 没有积压：复用队尾并报告「未写入」，调用方据此避免发出虚假的落盘通知。
+    if (pending.length === 0) return queue.then(() => false)
     const task = queue.then(async () => {
       while (pending.length > 0) {
         const n = pending.length
@@ -52,12 +53,13 @@ export function createSessionService(
         await store.append(batch)
         pending.splice(0, n)
       }
+      return true
     })
-    queue = task.catch(() => undefined)
+    queue = task.then(() => undefined, () => undefined)
     return task
   }
 
-  const service: SessionService = {
+  const session: Session = {
     id: sessionId,
 
     append(input) {
@@ -97,12 +99,12 @@ export function createSessionService(
     },
   }
 
-  ;(service as unknown as { _loading: Promise<void> })._loading = loading
+  ;(session as unknown as { _loading: Promise<void> })._loading = loading
 
-  return service
+  return session
 }
 
-/** 等 createSessionService 返回的实例 load() 完成。 */
-export function awaitSessionReady(service: SessionService): Promise<void> {
-  return (service as unknown as { _loading: Promise<void> })._loading
+/** 等 createSession 返回的实例 load() 完成。 */
+export function awaitSessionReady(session: Session): Promise<void> {
+  return (session as unknown as { _loading: Promise<void> })._loading
 }

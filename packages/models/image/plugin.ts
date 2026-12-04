@@ -89,7 +89,7 @@ export const plugin: PluginObject = {
         // 日志按需取：日志插件缺失时行为不变；取用点放在调用期，避免并发启动的竞态。
         // 用 info 级：请求没发出去时（encode 抛错、参数非法）不会有 HTTP 记录，
         // 这一条是「模型/协议/参考图」仅存的线索。
-        const log = ctx.get<LogService>(LOG_SERVICE_NAME)?.scope('image')
+        const log = ctx.get<LogService>(LOG_SERVICE_NAME)?.logger('image')
         log?.info('generate', {
           model: target.model.modelId,
           protocol,

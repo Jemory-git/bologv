@@ -71,19 +71,19 @@ const MAX_SEND_TOOLS = Number.MAX_SAFE_INTEGER
 
 export const agentLoopPlugin: PluginObject = {
   name: 'agent-loop',
-  inject: [LLM_SERVICE_NAME, TOOLS_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME],
+  inject: [LLM_SERVICE_NAME, TOOLS_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, CHECKPOINT_SERVICE_NAME],
   apply(ctx, config) {
     const llmService = ctx.require<LLMService>(LLM_SERVICE_NAME)
     const toolRegistry = ctx.require<ToolRegistry>(TOOLS_SERVICE_NAME)
     const sessionManager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
+    // 落盘是耐用性契约，不是可选增强：缺失时 boot 直接失败，绝不让三个安全点静默失效。
+    const checkpoint = ctx.require<CheckpointService>(CHECKPOINT_SERVICE_NAME)
     const maxSteps = Number(config?.maxSteps ?? 10)
     const resolveImageEmbeds = config?.resolveImageEmbeds as ImageEmbedResolver | undefined
     const buildSystemPrompt = config?.buildSystemPrompt as SystemPromptBuilder | undefined
 
     ctx.provide<AgentLoopService>(AGENT_LOOP_SERVICE_NAME, {
       async run(input, modelRef) {
-        // 可选依赖在使用时解析：并发启动下 apply 时它可能尚未就绪。
-        const checkpoint = ctx.get<CheckpointService>(CHECKPOINT_SERVICE_NAME)
         const session = sessionManager.active
         const references = input.references ?? []
         // 一次 run 就是一轮：轮次接在日志最后一条之后，由这里分配并随每个事件下发给会话。
@@ -110,7 +110,7 @@ export const agentLoopPlugin: PluginObject = {
 
         for (let step = 1; step <= maxSteps; step += 1) {
           // 安全点：请求模型之前保证历史已落盘。
-          await checkpoint?.at('before-model-request')
+          await checkpoint.commit(session, 'request-context')
 
           const events = session.events()
 
@@ -145,7 +145,7 @@ export const agentLoopPlugin: PluginObject = {
               text: result.text,
               ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
             })
-            await checkpoint?.at('turn-end')
+            await checkpoint.commit(session, 'turn-finished')
             return result.text
           }
 
@@ -178,7 +178,7 @@ export const agentLoopPlugin: PluginObject = {
             })
             // 工具产物（生成的图片等）可能很贵且不可复得：结果一出内存就立刻写盘，
             // 不等下一个检查点——进程被重启时最多丢内存里最后一条，不丢整批成果。
-            await checkpoint?.at('after-tool-result')
+            await checkpoint.commit(session, 'tool-outcome')
           }
         }
 

@@ -10,7 +10,7 @@ import { computed, ref } from 'vue'
 import IconArrowUp from '~icons/icon-park-outline/arrow-up'
 import IconPaperclip from '~icons/icon-park-outline/paperclip'
 import { referenceLabels } from '@pkg/session/references.ts'
-import ListSlotOutlet from '@ui/components/slots/ListSlotOutlet.vue'
+import ListSocket from '@ui/components/sockets/ListSocket.vue'
 import { inspectReferences } from '@ui/http/references.ts'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { chatComposerActions } from '@ui/slots'
@@ -32,6 +32,8 @@ const text = ref('')
 const references = ref<ReferenceMeta[]>([])
 const error = ref('')
 const inspecting = ref(false)
+/** 已提交、结果未定的草稿快照：失败时回填，成功则由下一次提交覆盖。 */
+let inflight: { text: string; references: ReferenceMeta[] } | null = null
 
 /** 与投影时模型看到的「图片 1」一一对应。 */
 const labels = computed(() => referenceLabels(references.value))
@@ -84,13 +86,34 @@ function removeReference(target: ReferenceMeta): void {
 
 function onSubmit(): void {
   if (!canSend.value) return
-  emit('send', {
+
+  const payload: ComposerPayload = {
     text: text.value.trim(),
     referencePaths: references.value.map((item) => item.path),
-  })
+  }
+
+  // 乐观清空：整轮请求要跑完整个 run 才返回，等结果再清空会让输入框长时间占着
+  // 已发出的内容。失败由父级调用 restoreDraft 回填。
+  inflight = { text: text.value, references: [...references.value] }
   text.value = ''
   references.value = []
   error.value = ''
+  emit('send', payload)
+}
+
+/** 发送失败时回填草稿；仅在输入区仍为空时恢复，避免覆盖用户新输入。 */
+function restoreDraft(): void {
+  const snapshot = inflight
+  inflight = null
+  if (snapshot === null) return
+  if (text.value.trim() !== '' || references.value.length > 0) return
+  text.value = snapshot.text
+  references.value = snapshot.references
+}
+
+/** 发送成功：丢弃快照，避免之后的失败把无关的旧草稿回填进来。 */
+function discardDraft(): void {
+  inflight = null
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -102,6 +125,10 @@ function onKeydown(e: KeyboardEvent): void {
 
 //events
 const emit = defineEmits<{ send: [payload: ComposerPayload] }>()
+
+//expose
+/** 由父级在发送结束后调用：失败回填草稿，成功丢弃快照。 */
+defineExpose({ restoreDraft, discardDraft })
 </script>
 
 <template>
@@ -120,7 +147,7 @@ const emit = defineEmits<{ send: [payload: ComposerPayload] }>()
           <button type="button" class="tool" :disabled="busy" title="添加参考文件" aria-label="添加参考文件" @click="addReferences">
             <IconPaperclip class="tool-icon" aria-hidden="true" />
           </button>
-          <ListSlotOutlet :slot="chatComposerActions" reverse />
+          <ListSocket :slot="chatComposerActions" reverse />
         </div>
 
         <div class="composer-actions">

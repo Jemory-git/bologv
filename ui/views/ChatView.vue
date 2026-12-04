@@ -6,8 +6,9 @@
  * - 选中模型：useModelsStore()，仅用于前端可读性与前置提示；
  *   实际主模型由服务端读取「模型偏好」中的语言默认模型
  * - 发消息：tuple 返回无 try/catch
- *   （bridge.onEvent 推送会把本轮 events 统一填进 store，这里不关心返回值）
+ *   （bridge.onSessionEvent 推送会把本轮 events 统一填进 store，这里不关心返回值）
  */
+import { ref } from 'vue'
 import Header from '@ui/components/conversation/header.vue'
 import Input from '@ui/components/conversation/input.vue'
 import Body from '@ui/components/conversation/body.vue'
@@ -21,8 +22,15 @@ import { useStatusStore } from '@ui/stores/status.ts'
 const chat = useChatStore()
 const models = useModelsStore()
 const status = useStatusStore()
+const inputRef = ref<InstanceType<typeof Input> | null>(null)
 
 //methods
+/** 发送失败：记录错误，并把输入框里刚清掉的草稿放回去，避免用户重打一遍。 */
+function failSend(message: string): void {
+  chat.appendError(message)
+  inputRef.value?.restoreDraft()
+}
+
 /** 文本与参考文件至少一项；参考文件只传本地路径。 */
 async function send(payload: string | { text: string; referencePaths: string[] }): Promise<void> {
   const text = typeof payload === 'string' ? payload.trim() : payload.text.trim()
@@ -30,7 +38,7 @@ async function send(payload: string | { text: string; referencePaths: string[] }
   if ((text === '' && referencePaths.length === 0) || chat.pending) return
 
   if (models.selectedModelRef === null) {
-    chat.appendError('没有可用的语言模型，请先在「配置模型」中添加')
+    failSend('没有可用的语言模型，请先在「配置模型」中添加')
     return
   }
 
@@ -41,13 +49,13 @@ async function send(payload: string | { text: string; referencePaths: string[] }
   if (sessionId === null) {
     const [, created] = await createSession()
     if (created.code !== 0) {
-      chat.appendError(`创建会话失败：${created.msg || 'unknown error'}`)
+      failSend(`创建会话失败：${created.msg || 'unknown error'}`)
       chat.setPending(false)
       return
     }
     const id = created.data?.id
     if (id === undefined) {
-      chat.appendError('创建会话失败：响应缺少会话 id')
+      failSend('创建会话失败：响应缺少会话 id')
       chat.setPending(false)
       return
     }
@@ -58,12 +66,13 @@ async function send(payload: string | { text: string; referencePaths: string[] }
   const [, body] = await httpChat({ text, referencePaths, sessionId })
 
   if (body.code !== 0) {
-    chat.appendError(`请求失败：${body.msg || 'api error'}`)
+    failSend(`请求失败：${body.msg || 'api error'}`)
     // envelope 里 errCode 500 来自 StorageError（会话持久化失败）：
     // 置位常驻告警，提醒用户保存已坏、重启会丢，先修复再继续。
     if (body.errCode === 500) status.setStorageError(body.msg || '会话保存失败')
   } else {
     status.clearStorageError()
+    inputRef.value?.discardDraft()
   }
 
   chat.setPending(false)
@@ -75,7 +84,7 @@ async function send(payload: string | { text: string; referencePaths: string[] }
     <!-- <Header title="当前会话" :model="models.selectedModelLabel ?? '未配置模型'" /> -->
 
     <Body :entries="chat.entries" :pending="chat.pending" @suggest="send($event)" />
-    <Input :pending="chat.pending" @send="send($event)" />
+    <Input ref="inputRef" :pending="chat.pending" @send="send($event)" />
   </section>
 </template>
 

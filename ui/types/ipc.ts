@@ -22,7 +22,7 @@ export interface BologvApi {
   /** 打开独立预览窗口；同一路径已打开时聚焦已有窗口。 */
   previewReference(reference: ReferenceMeta): Promise<void>
   onWindowMaximizedChanged(callback: (isMaximized: boolean) => void): () => void
-  onEvent(callback: (event: SessionEvent) => void): () => void
+  onSessionEvent(callback: (event: SessionEvent) => void): () => void
   /** 开发模式下插件源码变化时触发；返回退订函数。 */
   onPluginsChanged(callback: () => void): () => void
 }

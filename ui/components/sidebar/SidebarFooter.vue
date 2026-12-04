@@ -7,7 +7,7 @@
  */
 import { onMounted, onUnmounted, ref } from 'vue'
 import IconSettings from '~icons/icon-park-outline/config'
-import ExclusiveSlotOutlet from '@ui/components/slots/ExclusiveSlotOutlet.vue'
+import SingleSocket from '@ui/components/sockets/SingleSocket.vue'
 import { adPositionSlot } from '@ui/slots'
 
 const popoverRef = ref<HTMLElement | null>(null)
@@ -57,7 +57,7 @@ function handleItem(name: string): void {
       <IconSettings :size="16" />
     </button>
 
-    <ExclusiveSlotOutlet :slot="adPositionSlot" />
+    <SingleSocket :slot="adPositionSlot" />
 
     <div v-if="open" id="settings-popover" class="popover" role="menu">
       <button type="button" class="item" role="menuitem" @click="handleItem('model')">

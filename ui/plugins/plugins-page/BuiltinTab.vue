@@ -21,7 +21,7 @@ const plugins = computed(() => registry.all.filter((meta) => meta.origin === 'bu
   <ul class="plugin-list">
     <PluginRow v-for="meta in plugins" :key="meta.id" :meta="meta"
       :enabled="registry.isEnabled(meta.id)" :busy="busy.has(meta.id)"
-      :error="registry.loadErrors.get(meta.id)" @toggle="toggle(meta.id)" />
+      :error="registry.errors.get(meta.id)" @toggle="toggle(meta.id)" />
   </ul>
 </template>
 

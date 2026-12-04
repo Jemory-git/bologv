@@ -13,8 +13,8 @@
  * 全局计数器 _nextEntryId 保证所有插槽的条目 id 全局唯一
  * （避免 Vue v-for key 冲突），模块级闭包自动共享，不需要外部注入。
  */
-import type { Component, Ref } from 'vue'
-import { computed, markRaw, ref, shallowReactive, shallowRef } from 'vue'
+import type { Component } from 'vue'
+import { computed, markRaw, ref, shallowReactive } from 'vue'
 import type {
   PairEntry,
   SlotDescriptor,
@@ -54,7 +54,7 @@ export abstract class SlotBase implements SlotDescriptor {
 // ---------------------------------------------------------------------------
 
 export class ListSlot<PropsT> extends SlotBase {
-  /** 当前全部条目；响应式，ListSlotOutlet 直接 v-for */
+  /** 当前全部条目；响应式，ListSocket 直接 v-for */
   readonly entries: readonly SlotEntry<PropsT>[] = shallowReactive([])
 
   constructor(input: SlotMetaInput) {
@@ -143,28 +143,50 @@ export class PairSlot<EntryProps, ViewProps> extends SlotBase {
 }
 
 // ---------------------------------------------------------------------------
-// ExclusiveSlot —— 一个位置，同时只允许一个条目（预留）
+// SingleSlot —— 单选：可注册多个候选，同一时间只显示一个
 // ---------------------------------------------------------------------------
 
-export class ExclusiveSlot<PropsT> extends SlotBase {
-  readonly entry: Ref<SlotEntry<PropsT> | null> = shallowRef<SlotEntry<PropsT> | null>(null)
+export class SingleSlot<PropsT> extends SlotBase {
+  /** 全部候选，按注册顺序；响应式。 */
+  readonly entries: readonly SlotEntry<PropsT>[] = shallowReactive([])
+  /** 当前显示的条目 id；null 表示没有候选。 */
+  readonly activeId = ref<number | null>(null)
+  /** 当前显示的条目；无候选时为 null。 */
+  readonly active = computed(() => {
+    const id = this.activeId.value
+    if (id === null) return null
+    return (this.entries as SlotEntry<PropsT>[]).find((entry) => entry.id === id) ?? null
+  })
 
   constructor(input: SlotMetaInput) {
-    super(input, 'exclusive')
+    super(input, 'single')
   }
 
   get count(): number {
-    return this.entry.value === null ? 0 : 1
+    return this.entries.length
   }
 
+  /**
+   * 注册一个候选；返回 disposer。
+   * 后注册者优先显示；撤销当前显示项时回落到最后一个仍存在的候选。
+   */
   register(component: Component, props: () => PropsT): () => void {
-    if (this.entry.value !== null) {
-      throw new Error(`exclusive slot "${this.name}" 已经注册`)
-    }
-    const e: SlotEntry<PropsT> = { id: _nextEntryId++, component: markRaw(component), props }
-    this.entry.value = e
+    const entry: SlotEntry<PropsT> = {
+      id: _nextEntryId++,
+      component: markRaw(component),
+      props,
+    };
+    (this.entries as SlotEntry<PropsT>[]).push(entry)
+    this.activeId.value = entry.id
+
     return () => {
-      if (this.entry.value?.id === e.id) this.entry.value = null
+      const arr = this.entries as SlotEntry<PropsT>[]
+      const idx = arr.findIndex((e) => e.id === entry.id)
+      if (idx >= 0) arr.splice(idx, 1)
+      if (this.activeId.value === entry.id) {
+        const last = arr[arr.length - 1]
+        this.activeId.value = last === undefined ? null : last.id
+      }
     }
   }
 }

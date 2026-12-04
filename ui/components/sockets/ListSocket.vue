@@ -1,6 +1,8 @@
 <script setup lang="ts">
   /**
-   * 列表型插槽渲染出口：消费 ListSlot。
+   * 列表插口：渲染 ListSlot 的全部条目。
+   *
+   * 用法：<ListSocket :slot="statusbarItems" reverse />
    *
    * 默认按注册顺序渲染；reverse 用于后注册条目需要靠左显示的区域。
    * 插槽实例自身是响应式的，entries 直接 v-for 即可。

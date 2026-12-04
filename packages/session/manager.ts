@@ -3,7 +3,7 @@
  *
  * 两类访问严格分开：
  *   - 摘要 / 历史读取：只读文件，不创建实例、不持写者锁
- *   - 运行时：按需加载实例（SessionService + store），并维护 per-session 单飞锁
+ *   - 运行时：按需加载实例（Session + store），并维护 per-session 单飞锁
  *
  * 实例生命周期：切换活跃会话时加载目标、释放上一个空闲实例；
  * 运行中的实例保留到本轮结束（finishRun），避免后台任务失去写入通道。
@@ -15,13 +15,13 @@ import type { PluginObject } from '@pkg/cordis'
 import { jsonlStore } from './stores/jsonl.ts'
 import { readSessionMeta, writeSessionMeta } from './meta.ts'
 import { factsFromEvents, readLogEvents, readSessionFacts } from './facts.ts'
-import { createSessionService, awaitSessionReady } from './session.ts'
+import { createSession, awaitSessionReady } from './session.ts'
 import { assertSessionId, isValidSessionId } from './id.ts'
-import type { SessionEvent, SessionFacts, SessionManager, SessionService } from './types.ts'
+import type { SessionEvent, SessionFacts, SessionManager, Session } from './types.ts'
 import { SESSION_MANAGER_SERVICE_NAME } from './types.ts'
 
 interface InternalEntry {
-  service: SessionService
+  session: Session
   /** 存储加载（含取得写者锁）的就绪 Promise；未就绪前不得追加事件。 */
   ready: Promise<void>
   running: boolean
@@ -53,7 +53,7 @@ export const sessionManagerPlugin: PluginObject = {
     const entries = new Map<string, InternalEntry>()
     let activeId: string | null = null
 
-    // 所有 SessionService 共用的 onEvent — emit 到 Cordis root
+    // 所有 Session 共用的 onEvent — emit 到 Cordis root
     const emitSessionEvent = (event: SessionEvent) => {
       ctx.emit('session/event', event)
     }
@@ -65,9 +65,9 @@ export const sessionManagerPlugin: PluginObject = {
         return existing
       }
       const store = jsonlStore({ root: sessionsRoot, id })
-      const service = createSessionService(store, { sessionId: id, onEvent: emitSessionEvent })
-      const ready = awaitSessionReady(service)
-      const entry: InternalEntry = { service, ready, running: false }
+      const session = createSession(store, { sessionId: id, onEvent: emitSessionEvent })
+      const ready = awaitSessionReady(session)
+      const entry: InternalEntry = { session, ready, running: false }
       entries.set(id, entry)
       try {
         await ready
@@ -87,7 +87,7 @@ export const sessionManagerPlugin: PluginObject = {
       const entry = entries.get(id)
       if (entry === undefined || entry.running || activeId === id) return
       entries.delete(id)
-      await entry.service.close()
+      await entry.session.close()
     }
 
     const sessionManager: SessionManager = {
@@ -96,11 +96,11 @@ export const sessionManagerPlugin: PluginObject = {
         return activeId
       },
 
-      get active(): SessionService {
+      get active(): Session {
         const id = this.activeId
         const entry = entries.get(id)
         if (entry === undefined) throw new Error(`会话管理器：会话「${id}」尚未加载`)
-        return entry.service
+        return entry.session
       },
 
       async list(): Promise<string[]> {
@@ -122,27 +122,27 @@ export const sessionManagerPlugin: PluginObject = {
         const title = await this.getTitle(id)
         const entry = entries.get(id)
         // 驻留实例的内存事件比文件更新（可能尚未 flush），优先使用。
-        if (entry !== undefined) return factsFromEvents(id, entry.service.events(), title)
+        if (entry !== undefined) return factsFromEvents(id, entry.session.events(), title)
         return readSessionFacts(sessionsRoot, id)
       },
 
       async readEvents(id): Promise<readonly SessionEvent[]> {
         assertSessionId(id)
         const entry = entries.get(id)
-        if (entry !== undefined) return entry.service.events()
+        if (entry !== undefined) return entry.session.events()
         return readLogEvents(sessionsRoot, id)
       },
 
       create() {
         const id = genSessionId()
         const store = jsonlStore({ root: sessionsRoot, id })
-        const service = createSessionService(store, { sessionId: id, onEvent: emitSessionEvent })
-        const ready = awaitSessionReady(service)
-        const entry: InternalEntry = { service, ready, running: false }
+        const session = createSession(store, { sessionId: id, onEvent: emitSessionEvent })
+        const ready = awaitSessionReady(session)
+        const entry: InternalEntry = { session, ready, running: false }
         entries.set(id, entry)
         // 失败由后续 ensureLoaded 统一抛出；这里只避免未处理的 rejection。
         void ready.catch(() => {})
-        return { id, service }
+        return { id, session }
       },
 
       async getTitle(id): Promise<string | null> {
@@ -162,7 +162,7 @@ export const sessionManagerPlugin: PluginObject = {
         assertSessionId(id)
         const entry = entries.get(id)
         if (entry !== undefined) {
-          await entry.service.close()
+          await entry.session.close()
           entries.delete(id)
         }
         // Windows 上刚写完的文件可能短暂被占用（AV / 延迟释放），重试几次再放弃。
@@ -214,7 +214,7 @@ export const sessionManagerPlugin: PluginObject = {
     ctx.effect(async () => {
       for (const [, entry] of entries) {
         try {
-          await entry.service.close()
+          await entry.session.close()
         } catch (error) {
           // 关闭失败意味着可能丢最后一批事件，必须留痕，不能静默。
           console.error('[session] 关闭会话失败：', error)

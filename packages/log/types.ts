@@ -32,7 +32,7 @@ export interface ScopedLog {
 /** 日志服务：唯一对外的能力入口。 */
 export interface LogService {
   /** 取某个作用域的句柄；同名多次获取得到等价句柄，不共享可变状态。 */
-  scope(name: string): ScopedLog
+  logger(name: string): ScopedLog
 }
 
 export const LOG_SERVICE_NAME = 'log'

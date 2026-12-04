@@ -61,7 +61,7 @@ export const BUILTIN_PLUGINS: BuiltinPluginMeta[] = [
     plugin: adPosition,
     label: '广告位',
     fixed: false,
-    description: '侧边栏底部的单槽广告组件',
+    description: '侧边栏底部的单选广告组件',
   },
 
   // —— 可切换插件（状态栏条目）——

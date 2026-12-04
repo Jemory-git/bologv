@@ -32,15 +32,10 @@ contextBridge.exposeInMainWorld('bologv', {
     return () => ipcRenderer.removeListener(IPC.windowMaximizedChanged, listener)
   },
 
-  onReady: (callback: (name: string) => void) => {
-    const listener = (_event: unknown, payload: string) => callback(payload)
-    ipcRenderer.on(IPC.ready, listener)
-    return () => ipcRenderer.removeListener(IPC.ready, listener)
-  },
-  onEvent: (callback: (event: unknown) => void) => {
+  onSessionEvent: (callback: (event: unknown) => void) => {
     const listener = (_event: unknown, payload: unknown) => callback(payload)
-    ipcRenderer.on(IPC.event, listener)
-    return () => ipcRenderer.removeListener(IPC.event, listener)
+    ipcRenderer.on(IPC.sessionEvent, listener)
+    return () => ipcRenderer.removeListener(IPC.sessionEvent, listener)
   },
   onPluginsChanged: (callback: () => void) => {
     const listener = () => callback()

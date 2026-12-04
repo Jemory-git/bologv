@@ -3,7 +3,7 @@
  */
 import type { Component } from 'vue'
 
-/** List / exclusive 插槽的条目结构。 */
+/** List / single 插槽的条目结构。 */
 export interface SlotEntry<PropsT = unknown> {
   readonly id: number
   readonly component: Component
@@ -18,7 +18,7 @@ export interface PairEntry<EntryProps = unknown, ViewProps = unknown> {
 }
 
 /**
- * Pair 入口组件的控制面，由 PairSlotOutlet 注入（不属于注册方声明的 props）。
+ * Pair 入口组件的控制面，由 PairEntrySocket 注入（不属于注册方声明的 props）。
  *
  *   active —— 当前是否选中；
  *   select —— 点击入口时调用，选中自己（已选中时重复点击无副作用）。
@@ -30,8 +30,8 @@ export interface PairEntryControl {
   select: () => void
 }
 
-/** 插槽形态，决定条目是并列、成对还是单例。 */
-export type SlotKind = 'list' | 'pair' | 'exclusive'
+/** 插槽形态，决定条目是并列、成对还是单选。 */
+export type SlotKind = 'list' | 'pair' | 'single'
 
 /** 谁能往这个插槽注册内容；只有 external 的插槽才会出现在外置 ABI 里。 */
 export type SlotAccess = 'external' | 'builtin-only'
@@ -57,6 +57,6 @@ export interface SlotMeta extends SlotMetaInput {
 /** 插槽实例的只读公共面：消费者不关心具体泛型。 */
 export interface SlotDescriptor {
   readonly meta: SlotMeta
-  /** 当前已注册条目数（Single 插槽为 0 或 1）。 */
+  /** 当前已注册条目数（单选插槽为候选数，其中只有一个显示）。 */
   readonly count: number
 }

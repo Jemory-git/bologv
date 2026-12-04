@@ -3,6 +3,13 @@ import type { Context } from './context.ts'
 export type Disposer = () => void | Promise<void>
 export type Listener = (payload: unknown) => void
 
+/**
+ * 插件收到的 ctx 擦除为 Context<any>：事件契约由应用层在 createRoot<E>() 上聚合，
+ * 插件不必知道自己被装进哪棵树。需要严格校验的插件可把 apply 参数标注成自己的事件集
+ * （与 Context<any> 双向兼容），例如 registry 用 Context<UiPluginEvents>。
+ */
+export type PluginContext = Context<any>
+
 /** 对象插件：显式声明 name / inject，apply 承担实际逻辑。 */
 export interface PluginObject {
   /** 插件名，同时作为它自己的作用域名。 */
@@ -10,7 +17,7 @@ export interface PluginObject {
   /** 需要等待的服务名；服务先提供还是先声明都无所谓。 */
   inject?: string[]
   /** 依赖就绪后在子作用域里执行；函数返回即视为加载完成。 */
-  apply(ctx: Context, config?: Record<string, unknown>): void | Promise<void>
+  apply(ctx: PluginContext, config?: Record<string, unknown>): void | Promise<void>
 }
 
 /**
@@ -20,7 +27,7 @@ export interface PluginObject {
  * 把返回值交给 use()。直接传工厂会被当作 apply 调用，返回值被忽略。
  */
 export interface PluginFunction {
-  (ctx: Context, config?: Record<string, unknown>): void | Promise<void>
+  (ctx: PluginContext, config?: Record<string, unknown>): void | Promise<void>
   /** 需要等待的服务名。 */
   inject?: string[]
 }

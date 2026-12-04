@@ -1,7 +1,8 @@
 /**
- * 侧边栏面板配对插槽。
- * 每个插件注册一对 entry（侧边栏入口按钮）+ view（主区域显示的完整视图）。
- * 点击 entry 切换 activeId；activeId === null 时 MainPanel 渲染默认 ChatView。
+ * 侧边栏面板配对插槽 —— 一个插槽，两个插口：
+ *   entry 侧由 PairEntrySocket 渲染（侧边栏入口按钮）；
+ *   view 侧由 PairViewSocket 渲染（主区域完整视图）。
+ * 点击 entry 切换 activeId；activeId === null 时视图插口渲染默认内容（会话页）。
  */
 import { PairSlot } from '../slots.ts'
 
@@ -19,7 +20,7 @@ export type SidebarPanelViewProps = object
 export const sidebarPanels = new PairSlot<SidebarPanelEntryProps, SidebarPanelViewProps>({
   id: 'sidebar.panels',
   label: '侧边栏面板',
-  description: '侧边栏入口 + 主区域视图成对注册；点击入口切换主区域，外置插件经 host.ui.registerPanel 注册。',
+  description: '侧边栏入口 + 主区域视图成对注册；点击入口切换主区域，外置插件经 host.ui.register 注册。',
   access: 'external',
-  usage: 'host.ui.registerPanel({ id, label, component | mount })',
+  usage: "host.ui.register('sidebar.panels', { id, label, component | mount })",
 })

@@ -12,7 +12,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { build as buildWebUi } from 'vite'
+import { build as viteBuild } from 'vite'
 
 const project = dirname(dirname(fileURLToPath(import.meta.url)))
 const out = join(project, 'dist')
@@ -21,7 +21,8 @@ const out = join(project, 'dist')
 // 端口不烘焙：生产用 port 0 由 OS 运行时分配，避免与用户进程冲突。
 const PRODUCTION_DEFINE = {
   'process.env.NODE_ENV': JSON.stringify('production'),
-  // 生产窗口永远走内嵌 Koa，屏蔽外部残留的 dev URL
+  // 生产窗口只认内嵌 Koa：把表达式固化为 undefined，使「外部环境变量把窗口指向别处」
+  // 在结构上不可能——窗口带 preload 能力，加载任意外部页面等于交出本地权限。
   'process.env.BLG_WEB_URL': 'undefined',
 }
 
@@ -68,6 +69,6 @@ await build({
 })
 
 // 3. UI：Vite 构建到 dist/ui
-await buildWebUi({ configFile: join(project, 'vite.config.ts') })
+await viteBuild({ configFile: join(project, 'vite.config.ts') })
 
 console.log(`electron build ok -> ${out}`)

@@ -1,5 +1,5 @@
 /**
- * 状态栏时钟 —— 演示 host.ui.registerStatusBar。
+ * 状态栏时钟 —— 演示 host.ui.register('statusbar.items')。
  *
  * 状态栏条目没有入口按钮，所以只需要给出 component，不需要 id/label；
  * 颜色与字号继承状态栏，不写内联样式才能跟随主题。
@@ -36,7 +36,7 @@ export default {
       },
     })
 
-    host.ui.registerStatusBar({ component: Clock })
+    host.ui.register('statusbar.items', { component: Clock })
     host.log('状态栏时钟已注册')
   },
 }

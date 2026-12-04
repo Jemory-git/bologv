@@ -21,6 +21,7 @@ import { BUILTIN_PLUGINS } from './builtin.ts'
 import { BRIDGE_SERVICE } from './electron-bridge.ts'
 import { loadExternalPlugin } from './external.ts'
 import type { Context, Plugin } from '@pkg/cordis'
+import type { UiPluginEvents } from '@ui/events.ts'
 import type { ExternalPluginIssue, ExternalPluginsResponse } from '../../../shared/contracts/dto.ts'
 import type { BridgeService } from './electron-bridge.ts'
 import type { ExternalPluginMeta, UiPluginMeta } from './types.ts'
@@ -34,8 +35,12 @@ export interface PluginRegistryService {
   readonly all: readonly UiPluginMeta[]
   /** 当前已启用的 id 集合（含固定插件）。 */
   readonly activeIds: ReadonlySet<string>
-  /** 外置插件加载失败原因，按 id 索引；启用成功时清除。 */
-  readonly loadErrors: ReadonlyMap<string, string>
+  /** 各插件最近一次操作失败的原因（加载 / 停用 / 持久化），按 id 索引；下次操作成功后清除。 */
+  readonly errors: ReadonlyMap<string, string>
+  /** 最近一次扫描失败的原因；成功扫描后清除。 */
+  readonly scanError: string | null
+  /** 页面级问题（如启用状态读取失败），显示在插件页头部；可手动关闭。 */
+  readonly pageError: string | null
   /** 无法识别的外置插件目录。 */
   readonly issues: readonly ExternalPluginIssue[]
   /** 外置插件根目录；首次扫描完成前为空字符串。 */
@@ -44,7 +49,7 @@ export interface PluginRegistryService {
   readonly scanning: boolean
   /** 按 id 查元信息；找不到返回 undefined。 */
   getMeta(id: string): UiPluginMeta | undefined
-  /** 启用插件；加载失败会记入 loadErrors 并广播 plugin/error，不抛出。 */
+  /** 启用插件；失败原因记入 errors 并就地显示，不抛出。 */
   enable(id: string): Promise<void>
   /** 停用插件；固定插件直接忽略。 */
   disable(id: string): Promise<void>
@@ -56,6 +61,12 @@ export interface PluginRegistryService {
   rescan(): Promise<void>
   /** 查询某 id 当前是否已启用（Vue 响应式，可在模板里用）。 */
   isEnabled(id: string): boolean
+  /** 查询该插件当前版本是否已被信任；信任按 `id@version` 记录。 */
+  isTrusted(id: string): boolean
+  /** 记录信任并持久化：启用前的确认动作，之后同版本再启用不再询问。 */
+  trust(id: string): Promise<void>
+  /** 关闭页面级提示。 */
+  dismissPageError(): void
 }
 
 /** 内置 id 集合：外置插件不允许占用这些 id。 */
@@ -67,11 +78,15 @@ const BUILTIN_IDS = new Set(BUILTIN_PLUGINS.map((meta) => meta.id))
 
 export const pluginRegistry: Plugin = {
   name: 'plugin-registry',
-  async apply(ctx) {
+  async apply(ctx: Context<UiPluginEvents>) {
     const catalog = shallowReactive<UiPluginMeta[]>([...BUILTIN_PLUGINS])
     const activeIds = shallowReactive(new Set<string>())
-    const loadErrors = shallowReactive(new Map<string, string>())
+    /** 已确认信任的外置插件条目（`id@version`）；只在启用前检查。 */
+    const trustedKeys = shallowReactive(new Set<string>())
+    const errors = shallowReactive(new Map<string, string>())
     const issues = shallowReactive<ExternalPluginIssue[]>([])
+    const scanError = ref<string | null>(null)
+    const pageError = ref<string | null>(null)
     const scopes = new Map<string, Context>()
     /** 正在启停中的插件：await 期间拒绝重入，避免双击导致双重 use。 */
     const pending = new Set<string>()
@@ -99,16 +114,46 @@ export const pluginRegistry: Plugin = {
 
     const isEnabled = (id: string): boolean => activeIds.has(id)
 
-    // —— 持久化：只记可切换插件的启用状态 ——
+    /**
+     * 信任条目：`id@version`。版本变化即换 key，会重新询问——
+     * 磁盘上的代码被替换时不能沿用旧版本的信任。清单无版本时退化为 id。
+     */
+    const trustKey = (meta: UiPluginMeta): string =>
+      meta.origin === 'external' && meta.version !== undefined && meta.version !== ''
+        ? `${meta.id}@${meta.version}`
+        : meta.id
+
+    const isTrusted = (id: string): boolean => {
+      const meta = getMeta(id)
+      return meta !== undefined && trustedKeys.has(trustKey(meta))
+    }
+
+    // —— 持久化：启用状态与信任记录各写各的字段 ——
 
     const persistEnabled = async (id: string): Promise<void> => {
       const enabled = [...activeIds].filter((activeId) => !isFixed(activeId))
       try {
         await saveEnabled(enabled)
       } catch (error) {
-        // 持久化失败不回滚内存态，但必须可见：走与加载失败相同的告警通道。
-        ctx.emit('plugin/error', { id, error })
+        // 持久化失败不回滚内存态，但必须归到该插件行的错误位。
+        errors.set(id, `启用状态保存失败：${errorMessage(error)}`)
       }
+    }
+
+    const persistTrusted = async (id: string): Promise<void> => {
+      try {
+        await saveTrusted([...trustedKeys])
+      } catch (error) {
+        // 同 persistEnabled：失败不回滚内存态（本次会话不再追问），但要归到该插件行的错误位。
+        errors.set(id, `信任记录保存失败：${errorMessage(error)}`)
+      }
+    }
+
+    const trust = async (id: string): Promise<void> => {
+      const meta = getMeta(id)
+      if (meta === undefined) return
+      trustedKeys.add(trustKey(meta))
+      await persistTrusted(id)
     }
 
     // —— 生命周期 ——
@@ -121,17 +166,16 @@ export const pluginRegistry: Plugin = {
       if (meta === undefined) throw new Error(`plugin "${id}" not found in registry`)
 
       pending.add(id)
+      errors.delete(id)
       try {
         const plugin = await resolvePlugin(meta)
         const scope = await ctx.use(plugin)
         scopes.set(id, scope)
         activeIds.add(id)
-        loadErrors.delete(id)
         await persistEnabled(id)
         ctx.emit('plugin/enabled', id)
       } catch (error) {
-        loadErrors.set(id, errorMessage(error))
-        ctx.emit('plugin/error', { id, error })
+        errors.set(id, errorMessage(error))
       } finally {
         pending.delete(id)
       }
@@ -141,13 +185,14 @@ export const pluginRegistry: Plugin = {
       if (isFixed(id) || !activeIds.has(id) || pending.has(id)) return
 
       pending.add(id)
+      errors.delete(id)
       try {
         const scope = scopes.get(id)
         if (scope !== undefined) {
           try {
             await scope.dispose()
           } catch (error) {
-            ctx.emit('plugin/error', { id, error })
+            errors.set(id, `停用时清理失败：${errorMessage(error)}`)
           }
           scopes.delete(id)
         }
@@ -178,7 +223,7 @@ export const pluginRegistry: Plugin = {
       const index = catalog.findIndex((meta) => meta.id === id)
       if (index >= 0) catalog.splice(index, 1)
       scopes.delete(id)
-      loadErrors.delete(id)
+      errors.delete(id)
     }
 
     /** 与磁盘现状对齐：消失的停用并移除，新增/变更的更新元信息；运行中的不重载。 */
@@ -219,13 +264,11 @@ export const pluginRegistry: Plugin = {
       try {
         const [, body] = await getExternalPlugins()
         if (body.code !== 0 || body.data === undefined) {
-          ctx.emit('plugin/error', {
-            id: 'external-plugins',
-            error: new Error(body.msg === '' ? '外置插件扫描失败' : body.msg),
-          })
+          scanError.value = body.msg === '' ? '外置插件扫描失败' : body.msg
           return
         }
         await applyCatalog(body.data)
+        scanError.value = null
       } finally {
         scanning.value = false
       }
@@ -244,10 +287,12 @@ export const pluginRegistry: Plugin = {
     ctx.effect(bridge.onPluginsChanged(() => void refreshExternal()))
 
     const bootstrap = async (): Promise<void> => {
-      const [saved] = await Promise.all([loadSavedEnabled(), rescan()])
+      const [saved] = await Promise.all([loadSavedSettings(), rescan()])
+      if (saved !== null) for (const key of saved.trusted) trustedKeys.add(key)
+      else pageError.value = '启用状态读取失败，本次按默认状态启动；此前的启停偏好未生效。'
       const toggleable = catalog.filter((meta) => meta.origin === 'external' || !meta.fixed)
       const toEnable = saved !== null
-        ? toggleable.filter((meta) => saved.has(meta.id))
+        ? toggleable.filter((meta) => saved.enabled.has(meta.id))
         : toggleable.filter((meta) => meta.origin === 'builtin' && meta.defaultEnabled === true)
 
       for (const meta of toEnable) await enable(meta.id)
@@ -256,10 +301,12 @@ export const pluginRegistry: Plugin = {
     const service: PluginRegistryService = {
       all: catalog,
       activeIds,
-      loadErrors,
+      errors,
       issues,
       get externalDir() { return externalDir.value },
       get scanning() { return scanning.value },
+      get scanError() { return scanError.value },
+      get pageError() { return pageError.value },
       getMeta,
       enable,
       disable,
@@ -267,6 +314,9 @@ export const pluginRegistry: Plugin = {
       reload,
       rescan,
       isEnabled,
+      isTrusted,
+      trust,
+      dismissPageError: () => { pageError.value = null },
     }
 
     ctx.provide<PluginRegistryService>(PLUGIN_REGISTRY_SERVICE, service)
@@ -275,7 +325,7 @@ export const pluginRegistry: Plugin = {
 }
 
 // ---------------------------------------------------------------------------
-// 持久化：只保存可切换插件的启用状态
+// 持久化：启用状态与信任记录
 // ---------------------------------------------------------------------------
 
 async function saveEnabled(ids: string[]): Promise<void> {
@@ -283,10 +333,20 @@ async function saveEnabled(ids: string[]): Promise<void> {
   if (body.code !== 0) throw new Error(`插件启用状态保存失败：${body.msg || 'api error'}`)
 }
 
-async function loadSavedEnabled(): Promise<Set<string> | null> {
+async function saveTrusted(keys: string[]): Promise<void> {
+  const [, body] = await setPluginSettings({ trusted: keys })
+  if (body.code !== 0) throw new Error(`插件信任记录保存失败：${body.msg || 'api error'}`)
+}
+
+/** 读取插件运行时状态；失败返回 null，由调用方退化为默认行为。 */
+async function loadSavedSettings(): Promise<{ enabled: Set<string>; trusted: string[] } | null> {
   const [, body] = await getPluginSettings()
   if (body.code !== 0) return null
-  const list = body.data?.enabled
-  if (!Array.isArray(list)) return null
-  return new Set(list.filter((id) => typeof id === 'string'))
+  const enabled = body.data?.enabled
+  if (!Array.isArray(enabled)) return null
+  const trusted = body.data?.trusted
+  return {
+    enabled: new Set(enabled.filter((id) => typeof id === 'string')),
+    trusted: Array.isArray(trusted) ? trusted.filter((key) => typeof key === 'string') : [],
+  }
 }

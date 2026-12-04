@@ -1,6 +1,6 @@
 <script setup lang="ts">
   /**
-   * 侧边栏面板入口：由 PairSlotOutlet 渲染。
+   * 侧边栏面板入口：由 PairEntrySocket 渲染。
    *
    * active / select 是 outlet 注入的控制面（PairEntryControl），
    * 本组件不关心自己对应哪个 pair，只负责展示选中态与上报点击。

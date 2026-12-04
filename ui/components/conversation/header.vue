@@ -2,7 +2,7 @@
   /**
    * 对话标题栏：会话名、模型标识与操作区。
    */
-  import ListSlotOutlet from '@ui/components/slots/ListSlotOutlet.vue'
+  import ListSocket from '@ui/components/sockets/ListSocket.vue'
   import { chatHeaderActions } from '@ui/slots'
 
   defineProps<{ title: string; model: string; }>()
@@ -16,7 +16,7 @@
       <span class="badge">{{ model }}</span>
     </div>
     <div class="actions">
-      <ListSlotOutlet :slot="chatHeaderActions" reverse />
+      <ListSocket :slot="chatHeaderActions" reverse />
     </div>
   </header>
 </template>

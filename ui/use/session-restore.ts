@@ -28,7 +28,7 @@ export function useSessionRestore(): void {
   let restoring = true
 
   //hooks
-  const off = bridge.onEvent((event) => {
+  const off = bridge.onSessionEvent((event) => {
     if (restoring) buffered.push(event)
     else chat.appendEvent(event)
   })

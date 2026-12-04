@@ -31,9 +31,9 @@ export function run(options: RunOptions): void {
     const uiUrl = options.getUiUrl()
     registerIpc({ uiUrl })
 
-    // Cordis 事件 → Electron window broadcast
-    options.booted.root.on('plugin/ready', (name) => broadcast(IPC.ready, String(name)))
-    options.booted.root.on('session/event', (event) => broadcast(IPC.event, event))
+    // Cordis 会话事件 → Electron window broadcast
+    // （插件装配事件不进 UI，由 boot.ts 统一写日志。）
+    options.booted.root.on('session/event', (event) => broadcast(IPC.sessionEvent, event))
 
     // 开发模式：插件源码变动 → 通知渲染进程自动重扫并重载
     const stopWatching = process.env.NODE_ENV === 'production'

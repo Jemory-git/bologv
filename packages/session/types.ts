@@ -4,7 +4,7 @@
  * 关键不变量：模型可见 ⟺ 已记录。会话只有事件日志这一份事实源，
  * 发往模型的消息由 @pkg/loop 的 chat-projection 从日志投影而来；本包只负责记录事实。
  *
- * 多会话架构：SessionService 是纯工厂产物（不走 ctx.provide），
+ * 多会话架构：Session 是纯工厂产物（不走 ctx.provide），
  * SessionManager 是唯一挂进 Cordis 的服务，负责按 id 产生 / 缓存 / 切换活跃会话。
  */
 
@@ -58,18 +58,18 @@ export type SessionInput = { turn: number } & SessionPayload
 export type SessionEvent = SessionEventEnvelope & SessionInput
 
 /**
- * 单会话服务：事件内存视图 + 串行 flush 链。
+ * 单会话实例：事件内存视图 + 串行 flush 链。
  * 一个实例绑定一个 sessionId 与一个 SessionStore。
  */
-export interface SessionService {
+export interface Session {
   /** 所属会话 id；构造时写入，对外只读。 */
   readonly id: string
   /** 追加一条事件并返回完整记录（含会话身份）；turn 由调用方随输入给出。此时尚未落盘。 */
   append(input: SessionInput): SessionEvent
   /** 只读视图；调用方不得修改。 */
   events(): readonly SessionEvent[]
-  /** 把积压事件写入存储；没有待写时立即返回。 */
-  flush(): Promise<void>
+  /** 把积压事件写入存储；返回本次是否真的产生了写入（无积压时为 false）。 */
+  flush(): Promise<boolean>
   /** 关闭实例：先写入积压事件，再释放底层 store；幂等。 */
   close(): Promise<void>
 }
@@ -115,16 +115,16 @@ export interface SessionFacts {
 export interface SessionManager {
   /** 当前活跃会话 id；未进入任何会话时访问会抛错。 */
   readonly activeId: string
-  /** 当前活跃会话服务；切换后必然已加载。 */
-  readonly active: SessionService
+  /** 当前活跃会话实例；切换后必然已加载。 */
+  readonly active: Session
   /** 磁盘上所有会话 id（扫描 sessions 目录，合并已创建未落盘的实例）。 */
   list(): Promise<string[]>
   /** 只读摘要：有驻留实例时读内存事件，否则直接读日志。 */
   summarize(id: string): Promise<SessionFacts>
   /** 只读事件：有驻留实例时返回内存视图，否则直接读日志（不创建实例、不持锁）。 */
   readEvents(id: string): Promise<readonly SessionEvent[]>
-  /** 创建新会话：生成唯一 id + 空 SessionService。 */
-  create(): { id: string; service: SessionService }
+  /** 创建新会话：生成唯一 id + 空 Session。 */
+  create(): { id: string; session: Session }
   /** 读取用户设置的标题（meta.json）；未重命名时返回 null。 */
   getTitle(id: string): Promise<string | null>
   /** 重命名会话：标题写入 meta.json，不影响事件日志。 */
@@ -144,10 +144,18 @@ export interface SessionManager {
 /**
  * 检查点策略的接缝。
  * 存储只负责「怎么写」，策略负责「什么时候必须写完」。
+ *
+ * 调用点由「不变量」决定，而不是由「位置」决定——只在这三处要求事实可靠：
+ *   request-context  模型即将依据的历史（崩溃后不能拿残缺历史重放）
+ *   tool-outcome     工具结果与产物（花钱或有副作用，不可重放）
+ *   turn-finished    本轮收尾（不能让人看到停在半步的对话）
+ * 用户输入不在此列：进日志前它是客户端状态，失败时由 UI 保留草稿。
  */
+export type CheckpointReason = 'request-context' | 'tool-outcome' | 'turn-finished'
+
 export interface CheckpointService {
-  /** 在安全点调用：等待此前事件全部落盘。 */
-  at(reason: string): Promise<void>
+  /** 保证该会话此前事件已落盘；无积压时不产生写入与广播。 */
+  commit(session: Session, reason: CheckpointReason): Promise<void>
 }
 
 export const SESSION_MANAGER_SERVICE_NAME = 'sessionManager'

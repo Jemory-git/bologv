@@ -1,8 +1,8 @@
 <script setup lang="ts">
   /**
-   * 配对型插槽渲染出口：消费 PairSlot，只渲染 entry 侧。
+   * 配对插口（入口侧）：消费 PairSlot，只渲染 entry。
    *
-   * 用法：<PairSlotOutlet :slot="sidebarPanels" />
+   * 用法：<PairEntrySocket :slot="sidebarPanels" />
    *
    * 每个 entry 会自动收到两个额外 props（见 PairEntryControl）：
    *   active: boolean —— 当前是否被选中

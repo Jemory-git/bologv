@@ -103,7 +103,7 @@ export const plugin: PluginObject = {
       error: (message, data) => write(name, 'error', message, data),
     })
 
-    ctx.provide<LogService>(LOG_SERVICE_NAME, { scope: scoped })
+    ctx.provide<LogService>(LOG_SERVICE_NAME, { logger: scoped })
     // 启动记录：既证明管道可用，也把落盘位置与生效阈值写进日志本身，下一次不必再猜。
     scoped('log').info('日志已就绪', { dir, level })
     // 卸载时收尾：写流不关闭会让测试进程与热重载迟迟不退出。
