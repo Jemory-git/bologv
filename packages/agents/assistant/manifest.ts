@@ -54,7 +54,7 @@ export interface ManifestOptions {
 export function pluginManifest(options: ManifestOptions): PluginEntry[] {
   const { sessionsRoot, logsDir, workingDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, hasReadFile, systemInfo, skills } = options
 
-  // 工作目录与技能目录都是 prompt 的动态上下文，由组合根提供；
+  // 工作目录与技能目录都是 prompt 的动态 context，由组合根提供；
   // prompt 每轮现取 skills.list()，因此外置技能写入后下一轮即可见。
   const buildPrompt: SystemPromptBuilder = (input) =>
     buildSystemPrompt({ ...input, workingDir, skills: skills.list() })

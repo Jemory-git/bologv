@@ -81,7 +81,7 @@ export async function fetchJson<T>(url: string, options: FetchOptions = {}): Pro
 
 // —— 调用记录 ——
 
-/** 一次请求的记录上下文：请求前的已知信息，成功与失败共用。 */
+/** 一次请求的记录 context：请求前的已知信息，成功与失败共用。 */
 interface CallLog {
   log: ScopedLog | undefined
   method: string

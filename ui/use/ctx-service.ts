@@ -1,5 +1,5 @@
 /**
- * 把渲染进程的 Cordis 作用域交给 Vue 组件树。
+ * 把渲染进程的 Cordis 根 ctx 交给 Vue 组件树。
  * 组件按服务名取用状态，不直接依赖某个具体插件模块。
  */
 
@@ -7,7 +7,7 @@ import { inject } from 'vue'
 import type { InjectionKey } from 'vue'
 import type { Context } from '@pkg/cordis'
 
-/** 组件树里注入 Cordis 作用域的 key。 */
+/** 组件树里注入 Cordis 根 ctx 的 key。 */
 export const CONTEXT_SERVICE: InjectionKey<Context> = Symbol('bologv-context')
 
 /**
@@ -18,6 +18,6 @@ export const CONTEXT_SERVICE: InjectionKey<Context> = Symbol('bologv-context')
  */
 export function useService<T>(name: string): T {
   const ctx = inject(CONTEXT_SERVICE)
-  if (ctx === undefined) throw new Error('Cordis 上下文未提供：请确认应用由 vue-renderer 挂载')
+  if (ctx === undefined) throw new Error('Cordis ctx 未提供：请确认应用由 vue-renderer 挂载')
   return ctx.require<T>(name)
 }

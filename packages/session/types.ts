@@ -147,7 +147,7 @@ export interface SessionManager {
  *
  * 调用点由「不变量」决定，而不是由「位置」决定——只在这三处要求事实可靠：
  *   request-context  模型即将依据的历史（崩溃后不能拿残缺历史重放）
- *   tool-outcome     工具结果与产物（花钱或有副作用，不可重放）
+ *   tool-outcome     工具结果与产物（花钱或有 effect，不可重放）
  *   turn-finished    本轮收尾（不能让人看到停在半步的对话）
  * 用户输入不在此列：进日志前它是客户端状态，失败时由 UI 保留草稿。
  */

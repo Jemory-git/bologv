@@ -12,11 +12,14 @@ export type PluginContext = Context<any>
 
 /** 对象插件：显式声明 name / inject，apply 承担实际逻辑。 */
 export interface PluginObject {
-  /** 插件名，同时作为它自己的作用域名。 */
+  /** 插件名，同时作为它自己的 ctx 名。 */
   name: string
-  /** 需要等待的服务名；服务先提供还是先声明都无所谓。 */
+  /**
+   * 需要等待的服务名；服务撤下时插件会被自动停用。
+   * 服务先提供还是先声明都无所谓。
+   */
   inject?: string[]
-  /** 依赖就绪后在子作用域里执行；函数返回即视为加载完成。 */
+  /** 依赖就绪后在子 ctx 里执行；函数返回即视为加载完成。 */
   apply(ctx: PluginContext, config?: Record<string, unknown>): void | Promise<void>
 }
 

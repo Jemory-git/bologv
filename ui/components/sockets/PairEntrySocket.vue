@@ -6,7 +6,7 @@
    *
    * 每个 entry 会自动收到两个额外 props（见 PairEntryControl）：
    *   active: boolean —— 当前是否被选中
-   *   select: () => void —— 点击时调用以选中自己（已选中时重复点击无副作用）
+   *   select: () => void —— 点击时调用以选中自己（已选中时重复点击无 effect）
    * 入口组件不需要知道自己的 pair id，选中态由这里绑定。
    */
   import type { PairSlot } from '@ui/slots'

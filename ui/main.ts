@@ -2,7 +2,7 @@
  * 渲染进程入口：纯组装。
  *
  * 只负责：
- *   1. 创建 Cordis 根作用域与 Pinia；
+ *   1. 创建 Cordis 根 ctx 与 Pinia；
  *   2. use(pluginRegistry) —— 固定插件装配与其余插件启停都由它负责；
  *   3. 从 renderer 服务拿到挂载入口，挂载 Vue。
  *

@@ -4,7 +4,7 @@
  * 两条读取路线，由路径形态决定，模型无需额外参数：
  *   - 绝对路径：走 ctx.referenceReader，读本机任意位置的文档（参考文件就是绝对路径）；
  *   - 相对路径：走 ctx.fs，读工作目录内的文件（find_files/grep_files 返回的是相对路径）。
- * 分段读取：默认前 400 行，offset 续读，避免大文件一次性灌满上下文。
+ * 分段读取：默认前 400 行，offset 续读，避免大文件一次性灌满 context。
  * 内容作为 tool/result 记录，不可变——原文件后续变更不影响历史。
  */
 
@@ -14,7 +14,7 @@ import type { ToolFactory, ToolRunContext } from '../types.ts'
 
 const DEFAULT_LIMIT = 400
 const HARD_LIMIT = 2000
-/** 单次输出字符预算：行数上限之外的第二道闸，防止超长行撑爆上下文。 */
+/** 单次输出字符预算：行数上限之外的第二道闸，防止超长行撑爆 context。 */
 const MAX_OUTPUT_CHARS = 16_000
 
 type ReadOutcome = { text: string } | { error: string }

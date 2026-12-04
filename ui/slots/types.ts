@@ -21,7 +21,7 @@ export interface PairEntry<EntryProps = unknown, ViewProps = unknown> {
  * Pair 入口组件的控制面，由 PairEntrySocket 注入（不属于注册方声明的 props）。
  *
  *   active —— 当前是否选中；
- *   select —— 点击入口时调用，选中自己（已选中时重复点击无副作用）。
+ *   select —— 点击入口时调用，选中自己（已选中时重复点击无 effect）。
  *
  * 入口组件的 props 必须包含这两个字段，选中态维护完全留在槽位内部。
  */

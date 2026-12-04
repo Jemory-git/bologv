@@ -2,7 +2,7 @@
  * load_skill —— 技能展开元工具。
  *
  * 技能目录（名字 + 一句话）常驻 system prompt，正文只在命中时展开：
- * 这是「元数据 → 正文」的渐显，避免把全部方法说明塞进每轮上下文。
+ * 这是「元数据 → 正文」的渐显，避免把全部方法说明塞进每轮 context。
  *
  * 与 query_capabilities 的分工：
  *   - query_capabilities 解决「有哪些工具」，下发的是 schema；
@@ -17,7 +17,7 @@ export const loadSkill: ToolFactory = (ctx) => ({
   name: LOAD_SKILL_TOOL_NAME,
   uiName: '加载技能',
   description:
-    '展开一个技能的完整说明（适用场景、操作步骤、判断标准）。技能目录中列出但尚未展开的技能，在需要按其流程完成任务时先调用本工具；已展开过的技能正文已在上下文中，不要重复调用。',
+    '展开一个技能的完整说明（适用场景、操作步骤、判断标准）。技能目录中列出但尚未展开的技能，在需要按其流程完成任务时先调用本工具；已展开过的技能正文已在 context 中，不要重复调用。',
   parameters: {
     type: 'object',
     properties: {

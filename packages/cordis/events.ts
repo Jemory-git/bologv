@@ -20,7 +20,7 @@ export interface CordisEvents {
   'plugin/wait': { name: string; inject: string[] }
   /** 依赖就绪、即将执行 apply。 */
   'plugin/start': string
-  /** apply 完成、子 scope 已登记到父栈。与 start 配对：有 start 无 ready = 卡在 apply。 */
+  /** apply 完成、子 ctx 已登记到父栈。与 start 配对：有 start 无 ready = 卡在 apply。 */
   'plugin/ready': string
 }
 

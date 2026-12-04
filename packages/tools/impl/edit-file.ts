@@ -46,7 +46,7 @@ export const editFile: ToolFactory = (ctx) => ({
       return `未在 ${path} 中找到 oldString。请先用 read_file 确认原文，oldString 必须与文件内容逐字符一致（包括缩进、空格与换行）。`
     }
     if (text.indexOf(args.oldString, first + args.oldString.length) !== -1) {
-      return `oldString 在 ${path} 中出现多次，无法确定替换位置。请把 oldString 扩大到足以唯一命中的上下文。`
+      return `oldString 在 ${path} 中出现多次，无法确定替换位置。请把 oldString 扩大到足以唯一命中。`
     }
 
     const updated = `${text.slice(0, first)}${args.newString}${text.slice(first + args.oldString.length)}`

@@ -12,7 +12,7 @@ import { getModelPreferences, getVendors, setModelPreferences } from '@ui/http'
 
 import type { ModelCategory, ModelDef, ModelPreferences, ModelRef, Vendor } from '@pkg/models'
 
-/** 模型候选：模型本身 + 所属厂商（展示与分组都需要厂商上下文）。 */
+/** 模型候选：模型本身 + 所属厂商（展示与分组都需要厂商信息）。 */
 export interface ModelOption {
   vendor: Vendor
   model: ModelDef

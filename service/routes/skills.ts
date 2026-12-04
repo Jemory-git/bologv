@@ -18,7 +18,7 @@ import type { SkillCreateRequest, SkillPutRequest } from '../../shared/contracts
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts'
 import { removeUserSkill, writeUserSkill } from '../storage/skills.ts'
 
-/** 字段上限：技能目录每轮进 prompt，过长会挤占上下文。 */
+/** 字段上限：技能目录每轮进 prompt，过长会挤占 context。 */
 const UI_NAME_MAX = 40
 const DESCRIPTION_MAX = 200
 const BODY_MAX = 20_000

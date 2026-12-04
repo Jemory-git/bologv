@@ -68,7 +68,7 @@ export const plugin: PluginObject = {
     const minLevel = LEVEL_ORDER[level]
     const mirror = options.mirrorConsole ?? true
 
-    // 惰性打开：只创建服务不产生副作用，从未写过日志时不留空文件。
+    // 惰性打开：只创建服务不产生 effect，从未写过日志时不留空文件。
     let stream: WriteStream | undefined
 
     const open = (): WriteStream => {

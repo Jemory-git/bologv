@@ -1,5 +1,5 @@
 /**
- * 工具域契约：Tool 定义 + 运行时上下文 + ToolManager 对外 Service。
+ * 工具域契约：Tool 定义 + 运行时 context + ToolManager 对外 Service。
  *
  * 工具本身是纯对象（不是 Cordis plugin），由 ToolManager plugin 统一发现、过滤、装配运行时能力。
  * 新增一个 tool = 在 impl/ 下加文件导出 Tool 对象 + discover.ts 清单加一行。
@@ -71,7 +71,7 @@ export interface SystemInfo {
 // 技能契约见 @pkg/skills：内置与外置技能共用一份定义，
 // 工具侧只消费合并后的目录（load_skill 展开正文）。
 
-// —— Tool 运行时上下文 ——
+// —— Tool 运行时 context ——
 
 /**
  * 统一包含所有可能的能力字段；未配置的为 undefined。

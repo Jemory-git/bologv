@@ -1,6 +1,6 @@
 /** 插件协议与回调类型。 */
 export * from './types.ts'
-/** 副作用栈（Scope = 简化版 Fiber）。 */
+/** effect 栈（Scope = 简化版 Fiber）。 */
 export * from './scope.ts'
 /** 事件总线。 */
 export * from './events.ts'

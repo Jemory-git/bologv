@@ -1,9 +1,10 @@
 /**
- * Scope —— 单个作用域的副作用栈。
+ * Scope —— 单个 ctx 的 effect 栈。
  *
- * 对应官方 cordis 的 Fiber（简化版）：每个插件实例在自己的 Scope 里
- * 注册 effect，卸载时逆序回收。Context.child() 会给每个子 context
- * 创建一个全新的 Scope 实例，共享父 context 的 services / events。
+ * 官方 cordis 的 Fiber 由「Context + Scope」共同承担；这里 Scope 只负责后者。
+ * 每个插件 ctx 在自己的 Scope 里注册 effect，卸载时逆序回收。
+ * Context.child() 会给每个子 context 创建一个全新的 Scope 实例，
+ * 共享父 context 的 services / events。
  */
 
 import type { Disposer } from './types.ts'
@@ -32,7 +33,7 @@ export class Scope {
   }
 
   /**
-   * 逆序回收全部副作用。幂等——官方 cordis Fiber.dispose() 保证：
+   * 逆序回收全部 effect。幂等——官方 cordis Fiber.dispose() 保证：
    * 第一次真卸载，再调是 no-op 不抛错。UI 启停按钮可能被重复点。
    *
    * disposer 允许异步：会话 flush、写流结束等清理动作需要 await 才能保证

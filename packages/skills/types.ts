@@ -37,7 +37,7 @@ export interface SkillCatalog {
  * 运行时目录服务：在 SkillCatalog 之上多了来源查询与热更新。
  *
  * 外置技能写入磁盘后调用 reload()，下一次请求构建 prompt 时即可见；
- * 本轮已构建的上下文不会回溯修改，与工具热更新同一语义。
+ * 本轮已构建的 context 不会回溯修改，与工具热更新同一语义。
  */
 export interface SkillCatalogService extends SkillCatalog {
   list(): SkillSummary[]

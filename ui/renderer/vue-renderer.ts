@@ -36,7 +36,7 @@ export const vueRenderer: CordisPlugin = {
         mounted = true
         const app = createApp(RootApp)
         setup?.(app)
-        // 组件通过这个作用域取用其他插件提供的状态服务。
+        // 组件通过这个 ctx 取用其他插件提供的状态服务。
         app.provide(CONTEXT_SERVICE, ctx)
         app.mount('#app')
         ctx.effect(() => app.unmount())

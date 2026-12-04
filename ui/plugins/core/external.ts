@@ -64,7 +64,7 @@ export async function loadExternalPlugin(meta: ExternalPluginMeta): Promise<Plug
   }
 }
 
-/** 宿主能力：注册即效果，随插件 scope 一起回收。 */
+/** 宿主能力：注册即 effect，随插件 ctx 一起回收。 */
 function createHostApi(ctx: Context, meta: ExternalPluginMeta): ExternalHost {
   return {
     id: meta.id,

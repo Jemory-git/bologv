@@ -6,8 +6,8 @@
  *   - 外置：运行时从 userData/plugins 发现，启用时才动态 import。
  *
  * 两者共用一条生命周期：
- *   enable  → 解析插件对象 → ctx.use() → 记下 scope
- *   disable → scope.dispose() → 插槽注册与视图随之消失
+ *   enable  → 解析插件对象 → ctx.use() → 记下子 ctx
+ *   disable → dispose 子 ctx → 插槽注册与视图随之消失
  *
  * 固定插件（builtin.fixed）是这条生命周期的自动启用分支：
  * 启动时由本插件按清单顺序逐个 use，之后不可停用。
@@ -87,7 +87,7 @@ export const pluginRegistry: Plugin = {
     const issues = shallowReactive<ExternalPluginIssue[]>([])
     const scanError = ref<string | null>(null)
     const pageError = ref<string | null>(null)
-    const scopes = new Map<string, Context>()
+    const contexts = new Map<string, Context>()
     /** 正在启停中的插件：await 期间拒绝重入，避免双击导致双重 use。 */
     const pending = new Set<string>()
     const scanning = ref(false)
@@ -169,8 +169,8 @@ export const pluginRegistry: Plugin = {
       errors.delete(id)
       try {
         const plugin = await resolvePlugin(meta)
-        const scope = await ctx.use(plugin)
-        scopes.set(id, scope)
+        const pluginCtx = await ctx.use(plugin)
+        contexts.set(id, pluginCtx)
         activeIds.add(id)
         await persistEnabled(id)
         ctx.emit('plugin/enabled', id)
@@ -187,14 +187,14 @@ export const pluginRegistry: Plugin = {
       pending.add(id)
       errors.delete(id)
       try {
-        const scope = scopes.get(id)
-        if (scope !== undefined) {
+        const pluginCtx = contexts.get(id)
+        if (pluginCtx !== undefined) {
           try {
-            await scope.dispose()
+            await pluginCtx.dispose()
           } catch (error) {
             errors.set(id, `停用时清理失败：${errorMessage(error)}`)
           }
-          scopes.delete(id)
+          contexts.delete(id)
         }
         activeIds.delete(id)
         await persistEnabled(id)
@@ -222,7 +222,7 @@ export const pluginRegistry: Plugin = {
     const removeFromCatalog = (id: string): void => {
       const index = catalog.findIndex((meta) => meta.id === id)
       if (index >= 0) catalog.splice(index, 1)
-      scopes.delete(id)
+      contexts.delete(id)
       errors.delete(id)
     }
 
