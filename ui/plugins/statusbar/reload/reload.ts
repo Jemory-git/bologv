@@ -1,4 +1,4 @@
-﻿import { statusbarItems } from '@ui/slots'
+import { statusbarItems } from '@ui/slots'
 import Reload from './Reload.vue'
 
 import type { Plugin } from '@pkg/cordis'

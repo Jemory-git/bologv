@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
   /**
    * 顶部应用栏：窗口拖拽区、品牌、模型标识与插件扩展位。
    */

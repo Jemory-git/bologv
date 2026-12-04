@@ -1,4 +1,4 @@
-﻿import type { Plugin } from '@pkg/cordis'
+import type { Plugin } from '@pkg/cordis'
 import { statusbarItems } from '@ui/slots'
 import WorkingDirItem from './WorkingDirItem.vue'
 

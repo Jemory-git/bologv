@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
   /**
    * 对话标题栏：会话名、模型标识与操作区。
    */

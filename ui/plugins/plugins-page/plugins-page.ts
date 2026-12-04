@@ -1,4 +1,4 @@
-﻿/**
+/**
  * plugins-page 插件：向 sidebar.panels 配对插槽注册一个入口 + 一个主区域视图。
  *
  * UI 插件目录约定：

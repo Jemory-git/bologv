@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
   /**
    * 主导航：插件注册到 sidebar.panels 的配对入口。
    *
