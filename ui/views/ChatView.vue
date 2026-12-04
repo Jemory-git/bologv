@@ -9,9 +9,9 @@
  *   （bridge.onSessionEvent 推送会把本轮 events 统一填进 store，这里不关心返回值）
  */
 import { ref } from 'vue'
-import Header from '@ui/components/conversation/header.vue'
-import Input from '@ui/components/conversation/input.vue'
-import Body from '@ui/components/conversation/body.vue'
+import Header from '@ui/components/conversation/Header.vue'
+import Input from '@ui/components/conversation/Input.vue'
+import Body from '@ui/components/conversation/Body.vue'
 import { chat as httpChat } from '@ui/http/chat.ts'
 import { createSession } from '@ui/http/sessions.ts'
 import { useChatStore } from '@ui/stores/chat.ts'

@@ -10,7 +10,7 @@
   // ———————————— imports ————————————
 
   import { computed, onMounted, ref } from 'vue'
-  import { getWorkspace, setWorkspace } from '@ui/http/setting.ts'
+  import { getWorkspace, setWorkspace } from '@ui/http/settings.ts'
   import { BRIDGE_SERVICE, type BridgeService } from '@ui/plugins/core/electron-bridge.ts'
   import { useService } from '@ui/use'
 

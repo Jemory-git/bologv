@@ -12,7 +12,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { projectTranscript } from '@ui/types/view-model.ts'
 import Artifacts from './Artifacts.vue'
-import Empty from './empty.vue'
+import Empty from './Empty.vue'
 import MessageItem from './MessageItem.vue'
 import SystemNotice from './SystemNotice.vue'
 import ToolRunGroup from './ToolRunGroup.vue'
