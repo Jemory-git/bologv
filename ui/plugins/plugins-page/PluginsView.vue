@@ -10,9 +10,10 @@ import { useService } from '@ui/use/ctx-service.ts'
 import BuiltinTab from './BuiltinTab.vue'
 import DeveloperTab from './DeveloperTab.vue'
 import ExternalTab from './ExternalTab.vue'
+import MainTab from './MainTab.vue'
 
 //states
-type TabId = 'builtin' | 'external' | 'developer'
+type TabId = 'builtin' | 'external' | 'main' | 'developer'
 
 const registry = useService<PluginRegistryService>(PLUGIN_REGISTRY_SERVICE)
 const activeTab = ref<TabId>('external')
@@ -23,6 +24,7 @@ const externalCount = computed(() => registry.all.filter((meta) => meta.origin =
 const tabs = computed<{ id: TabId; label: string; count?: number }[]>(() => [
   { id: 'external', label: '外置插件', count: externalCount.value },
   { id: 'builtin', label: '内置插件', count: builtinCount.value },
+  { id: 'main', label: '主进程' },
   { id: 'developer', label: '开发者' },
 ])
 </script>
@@ -32,7 +34,7 @@ const tabs = computed<{ id: TabId; label: string; count?: number }[]>(() => [
     <header class="masthead">
       <div class="identity">
         <h1>插件</h1>
-        <p class="lede">内置插件随应用编译；外置插件从用户目录运行时加载，启停即插即拔。</p>
+        <p class="lede">内置插件随应用编译；外置插件从用户目录运行时加载；主进程插件可在运行时启停，开关不持久化。</p>
       </div>
       <div class="stats">
         <span class="stat-value">{{ registry.activeIds.size }}<i>/</i>{{ registry.all.length }}</span>
@@ -64,6 +66,7 @@ const tabs = computed<{ id: TabId; label: string; count?: number }[]>(() => [
     <div class="tab-body">
       <BuiltinTab v-if="activeTab === 'builtin'" />
       <ExternalTab v-else-if="activeTab === 'external'" />
+      <MainTab v-else-if="activeTab === 'main'" />
       <DeveloperTab v-else />
     </div>
   </section>

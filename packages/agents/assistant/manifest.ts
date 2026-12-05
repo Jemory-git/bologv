@@ -5,6 +5,7 @@
  */
 
 import type { Plugin } from '@pkg/cordis'
+import { mainPluginsPlugin } from '@pkg/main-plugins'
 import { logPlugin } from '@pkg/log'
 import type { ModelPreferences, Vendor } from '@pkg/models'
 import type { SkillCatalog } from '@pkg/skills'
@@ -60,8 +61,22 @@ export function pluginManifest(options: ManifestOptions): PluginEntry[] {
     buildSystemPrompt({ ...input, workingDir, skills: skills.list() })
 
   return [
-    // 日志是横切能力：其他插件按需 ctx.get 取用，缺失时只是不记录，不阻断加载。
-    { plugin: logPlugin, config: { dir: logsDir } },
+    // 主进程插件注册表：日志是第一个可运行时启停的插件示例；
+    // 其余基础插件仍静态装配，避免停用正在进行的会话所依赖的能力。
+    {
+      plugin: mainPluginsPlugin,
+      config: {
+        entries: [
+          {
+            label: '日志',
+            description: '结构化日志落盘（NDJSON）',
+            plugin: logPlugin,
+            config: { dir: logsDir },
+            defaultEnabled: true,
+          },
+        ],
+      },
+    },
     { plugin: sessionManagerPlugin, config: { sessionsRoot } },
     { plugin: checkpointPlugin },
     { plugin: languagePlugin, config: { getVendors } },

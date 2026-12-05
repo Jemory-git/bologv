@@ -4,6 +4,22 @@ export type Disposer = () => void | Promise<void>
 export type Listener = (payload: unknown) => void
 
 /**
+ * 插件生命周期状态。
+ *
+ * 加载：pending → loading → active；
+ * 失败：pending / loading → failed（已回收贡献）；
+ * 停用：任意非终态 → unloading → disposed。
+ * failed 与 disposed 都表示 effect 栈已回收，区别只在语义与失败原因。
+ */
+export type PluginState =
+  | 'pending'
+  | 'loading'
+  | 'active'
+  | 'failed'
+  | 'unloading'
+  | 'disposed'
+
+/**
  * 插件收到的 ctx 擦除为 Context<any>：事件契约由应用层在 createRoot<E>() 上聚合，
  * 插件不必知道自己被装进哪棵树。需要严格校验的插件可把 apply 参数标注成自己的事件集
  * （与 Context<any> 双向兼容），例如 registry 用 Context<UiPluginEvents>。

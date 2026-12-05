@@ -11,6 +11,7 @@ import { useService } from '@ui/use/ctx-service.ts'
 import Modal from '@ui/components/modal/Modal.vue'
 import PluginRow from './PluginRow.vue'
 import { usePluginActions } from './use-plugin-actions.ts'
+import { toRowView } from './row-view.ts'
 
 //states
 const registry = useService<PluginRegistryService>(PLUGIN_REGISTRY_SERVICE)
@@ -54,7 +55,7 @@ function confirmEnable(): void {
     </div>
 
     <ul v-if="plugins.length > 0" class="plugin-list">
-      <PluginRow v-for="meta in plugins" :key="meta.id" :meta="meta"
+      <PluginRow v-for="meta in plugins" :key="meta.id" :view="toRowView(meta)"
         :enabled="registry.isEnabled(meta.id)" :busy="busy.has(meta.id)"
         :error="registry.errors.get(meta.id)" @toggle="onToggle(meta)" @reload="reload(meta.id)" />
     </ul>

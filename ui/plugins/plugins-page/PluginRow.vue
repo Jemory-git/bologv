@@ -1,23 +1,23 @@
 <script setup lang="ts">
 /**
- * 插件行：内置与外置共用。
- * 只负责展示，把操作抛给父级；启用状态与错误均来自 registry。
+ * 插件行：内置 / 外置 / 主进程共用的纯展示组件。
+ * 只接收 PluginRowView + 交互态，不认识任何来源的具体类型；
+ * 启停 / 重载动作通过事件抛给父级，由父级走各自的 registry 或 HTTP。
  */
-import type { UiPluginMeta } from '@ui/plugins/core/types.ts'
+import type { PluginRowView } from './row-view.ts'
 import { computed } from 'vue'
 
-//states
+// states
 const props = defineProps<{
-  meta: UiPluginMeta
+  view: PluginRowView
   enabled: boolean
   busy: boolean
   error?: string
 }>()
 
-const isFixed = computed(() => props.meta.origin === 'builtin' && props.meta.fixed)
-const version = computed(() => (props.meta.origin === 'external' ? props.meta.version : undefined))
+const statusLabel = computed(() => (props.enabled ? '已启用' : '已停用'))
 
-//events
+// events
 const emit = defineEmits<{
   toggle: []
   reload: []
@@ -25,25 +25,47 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <li class="plugin-item" :class="{ weak: isFixed }">
-    <span class="status" :class="{ on: enabled }" :title="enabled ? '已启用' : '已停用'" />
+  <li class="plugin-item" :class="{ weak: view.fixed }">
+    <span class="status" :class="{ on: enabled }" :title="statusLabel" />
 
     <div class="plugin-info">
       <div class="plugin-label">
-        {{ meta.label }}
-        <span v-if="meta.origin === 'external'" class="tag tag-external">外置</span>
-        <span v-if="version" class="tag tag-version">v{{ version }}</span>
+        {{ view.label }}
+        <span
+          v-for="tag in view.tags"
+          :key="tag.text"
+          class="tag"
+          :class="{ 'tag-accent': tag.accent }"
+        >{{ tag.text }}</span>
       </div>
-      <div v-if="meta.description" class="plugin-desc">{{ meta.description }}</div>
-      <div class="plugin-id">{{ meta.id }}</div>
+      <div v-if="view.description" class="plugin-desc">{{ view.description }}</div>
+      <div
+        v-if="view.status"
+        class="plugin-status"
+        :class="view.statusTone ? `tone-${view.statusTone}` : ''"
+      >{{ view.status }}</div>
+      <div class="plugin-id">{{ view.id }}</div>
       <div v-if="error" class="plugin-error">{{ error }}</div>
     </div>
 
     <div class="plugin-actions">
-      <button v-if="meta.origin === 'external'" type="button" class="ghost" :disabled="busy || !enabled"
-        @click="emit('reload')">重载</button>
-      <button v-if="!isFixed" type="button" class="switch" role="switch" :aria-checked="enabled" :disabled="busy"
-        :title="enabled ? '停用插件' : '启用插件'" @click="emit('toggle')">
+      <button
+        v-if="view.reloadable"
+        type="button"
+        class="ghost"
+        :disabled="busy || !enabled"
+        @click="emit('reload')"
+      >重载</button>
+      <button
+        v-if="!view.fixed"
+        type="button"
+        class="switch"
+        role="switch"
+        :aria-checked="enabled"
+        :disabled="busy"
+        :title="enabled ? '停用插件' : '启用插件'"
+        @click="emit('toggle')"
+      >
         <span class="knob" />
       </button>
     </div>
@@ -78,7 +100,7 @@ const emit = defineEmits<{
     }
   }
 
-  &+& {
+  & + & {
     border-top: 0.1rem solid var(--line);
   }
 
@@ -117,23 +139,35 @@ const emit = defineEmits<{
       border-radius: 0.3rem;
       color: var(--muted);
       font: 1rem var(--mono);
-    }
 
-    .tag-external {
-      border-color: var(--accent-line);
-      color: var(--accent);
-    }
-
-    .tag-version {
-      border-color: transparent;
-      background: var(--accent-soft);
-      color: var(--accent);
+      &.tag-accent {
+        border-color: var(--accent-line);
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
     }
   }
 
   .plugin-desc {
     color: var(--muted);
     font-size: 1.2rem;
+  }
+
+  // 主进程状态文案：active 绿、进行中蓝、失败红，其余次级灰。
+  .plugin-status {
+    font-size: 1.15rem;
+
+    &.tone-ok {
+      color: var(--ok);
+    }
+
+    &.tone-accent {
+      color: var(--accent);
+    }
+
+    &.tone-fail {
+      color: var(--fail);
+    }
   }
 
   .plugin-id {

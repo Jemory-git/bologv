@@ -14,9 +14,10 @@
  * 1. 内核不含任何业务代码，能力全部由插件提供。
  * 2. 注册即 effect：provide / on / effect 都返回 disposer，卸载时逆序回收。
  * 3. 依赖解析是「等待服务可用」，与插件加载顺序无关。
+ * 4. 生命周期状态机：pending → loading → active，失败落 failed，卸载走 unloading → disposed。
  */
 
-import type { Disposer, Listener, Plugin } from './types.ts'
+import type { Disposer, Listener, Plugin, PluginState } from './types.ts'
 import { EventBus, type CordisEvents } from './events.ts'
 import { Scope } from './scope.ts'
 import { ServiceContainer } from './services.ts'
@@ -54,6 +55,14 @@ export class Context<E extends CordisEvents = CordisEvents> {
    * 独立停用时凭它解除容器里的 dependents 登记，避免死引用。
    */
   #injected: string[] = []
+  /** 本 ctx 的生命周期状态；根 ctx 恒为 active，子 ctx 由 use() 驱动。 */
+  #state: PluginState = 'active'
+  /** 当前这次加载（wait + apply）；dispose() 需要等它收敛后再回收 effect。 */
+  #loading: Promise<void> | undefined
+  /** 卸载 Promise；并发调用返回同一份，保证只回收一次。 */
+  #disposePromise: Promise<void> | undefined
+  /** 资源回收 Promise；加载失败与正常停用共用，保证只回收一次。 */
+  #cleanupPromise: Promise<void> | undefined
 
   constructor(
     services: ServiceContainer,
@@ -110,27 +119,72 @@ export class Context<E extends CordisEvents = CordisEvents> {
     return this.scope.effect(disposer)
   }
 
-  /** 本 ctx 是否已卸载（根 ctx 除外——根 ctx 只在 close() 后 disposed）。 */
+  /** 本 ctx 的 effect 栈是否已回收（failed 与 disposed 都为 true）。 */
   get isDisposed(): boolean {
     return this.scope.isDisposed
   }
 
-  /** 逆序回收本 ctx 的全部贡献，并从父 ctx 摘除自身登记。幂等。 */
+  /** 本 ctx 的生命周期状态；根 ctx 恒为 active。 */
+  get state(): PluginState {
+    return this.#state
+  }
+
+  /**
+   * 停用本 ctx：等待进行中的加载收敛 → 逆序回收 effect → 置 disposed。
+   * 幂等——并发调用返回同一个 Promise；失败清理也复用同一份资源回收。
+   */
   async dispose(): Promise<void> {
-    try {
-      await this.scope.dispose()
-    } finally {
-      // 先退订依赖索引：本 ctx 可能正作为「服务撤下」的连锁停用者执行，
-      // 容器里的同名索引此时已被摘除，untrack 幂等，不会误伤新一代依赖方。
-      this.services.untrack(this.#injected, this)
-      this.#injected = []
-      // 回收抛错也要摘除，避免父栈残留指向已卸载 ctx 的死闭包。
-      if (this.#parentScope !== undefined && this.#parentDisposer !== undefined) {
-        this.#parentScope.remove(this.#parentDisposer)
-        this.#parentScope = undefined
-        this.#parentDisposer = undefined
+    this.#disposePromise ??= (async () => {
+      // failed 已由 use() 的失败分支回收过，不再展示 unloading；
+      // 直接复用 #cleanup() 并把终态落到 disposed。
+      if (this.#state !== 'failed' && this.#state !== 'disposed') {
+        this.#setState('unloading')
       }
-    }
+      // apply 期间被停用：先让这次加载收敛，期间注册的 effect 仍进 scope，
+      // 随后统一逆序回收；apply 的失败由 use() 侧记录为 failed。
+      if (this.#loading !== undefined) {
+        try {
+          await this.#loading
+        } catch {
+          // 失败原因已由 use() 处理；这里只关心「已收敛」。
+        }
+      }
+      try {
+        await this.#cleanup()
+      } finally {
+        // 清理抛错也要进入终态，避免调用方卡在 unloading。
+        this.#setState('disposed')
+      }
+    })()
+    return this.#disposePromise
+  }
+
+  /** 回收本 ctx 的全部贡献：effect 栈、依赖索引、父栈登记；幂等。 */
+  #cleanup(): Promise<void> {
+    this.#cleanupPromise ??= (async () => {
+      try {
+        await this.scope.dispose()
+      } finally {
+        // 先退订依赖索引：本 ctx 可能正作为「服务撤下」的连锁停用者执行，
+        // 容器里的同名索引此时已被摘除，untrack 幂等，不会误伤新一代依赖方。
+        this.services.untrack(this.#injected, this)
+        this.#injected = []
+        // 回收抛错也要摘除，避免父栈残留指向已卸载 ctx 的死闭包。
+        if (this.#parentScope !== undefined && this.#parentDisposer !== undefined) {
+          this.#parentScope.remove(this.#parentDisposer)
+          this.#parentScope = undefined
+          this.#parentDisposer = undefined
+        }
+      }
+    })()
+    return this.#cleanupPromise
+  }
+
+  /** 状态迁移 + 广播；同一状态不重复发。 */
+  #setState(state: PluginState, extra?: { inject?: string[]; error?: unknown }): void {
+    if (this.#state === state) return
+    this.#state = state
+    this.emit('plugin/state', { name: this.name, state, ...extra })
   }
 
   // -- 子 ctx + 插件加载 --------------------------------------------------
@@ -142,48 +196,75 @@ export class Context<E extends CordisEvents = CordisEvents> {
 
   /** 使用插件：等依赖 → 子 ctx apply → 登记依赖与回收。对象插件与函数插件都支持。 */
   async use(plugin: Plugin, config?: Record<string, unknown>): Promise<Context<E>> {
-    if (this.#disposed.current) throw new Error('context is disposed')
+    // 根关闭、父 ctx 已卸载、或父 ctx 正在停用时不再接受新插件；
+    // 否则子 ctx 会挂进一个已回收（或即将回收）的 effect 栈。
+    // loading 是合法父状态：插件在自己的 apply 里装配子插件。
+    if (
+      this.#disposed.current
+      || this.scope.isDisposed
+      || (this.#state !== 'active' && this.#state !== 'loading')
+    ) {
+      throw new Error('context is disposed')
+    }
     const { name, inject, apply } = normalizePlugin(plugin)
     const pluginCtx = this.child(name)
+    pluginCtx.#setState('pending', { inject })
 
-    this.emit('plugin/wait', { name, inject })
-    try {
+    // 阶段标记只用于失败时区分「等依赖失败」与「apply 失败」的报错文案。
+    let phase: 'wait' | 'apply' | 'closed' = 'wait'
+    const loading = (async () => {
       await pluginCtx.wait(inject)
+      // 等待期间根被关闭或本 ctx 已开始卸载：不再进入 apply。
+      if (this.#disposed.current || pluginCtx.#disposePromise !== undefined) {
+        phase = 'closed'
+        throw new Error('context is disposed')
+      }
+      pluginCtx.#setState('loading')
+      phase = 'apply'
+      await apply(pluginCtx, config)
+    })()
+    pluginCtx.#loading = loading
+    // 失败由下面的 await 观察；先挂一个 catch，避免 dispose() 先消费时出现未处理拒绝。
+    void loading.catch(() => {})
+
+    try {
+      await loading
     } catch (error) {
-      // 与 apply 失败路径对称：回收子 ctx（此刻为空栈，防御未来在 wait 前登记 effect 的改动），
-      // 并补上插件名——wait 抛出的错误只点名缺失服务，不说谁在等。
-      await pluginCtx.dispose().catch(() => {})
-      throw new Error(
-        `plugin "${name}" failed to resolve dependencies: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      )
+      const failure = phase === 'wait'
+        ? new Error(
+            `plugin "${name}" failed to resolve dependencies: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
+          )
+        : error
+      // 回收已注册的贡献，避免服务 / 监听残留全局表；若期间已开始卸载，交给 dispose() 收敛。
+      try {
+        await pluginCtx.#cleanup()
+      } catch (cleanupError) {
+        console.error(`[cordis] disposing failed plugin "${name}" threw:`, cleanupError)
+      }
+      if (pluginCtx.#disposePromise === undefined) {
+        pluginCtx.#setState('failed', { error: failure })
+      }
+      throw failure
     }
 
-    if (this.#disposed.current) throw new Error('context is disposed')
-    this.emit('plugin/start', name)
-  
-    try {
-      await apply(pluginCtx, config)
-    } catch (error) {
-      // apply 中途失败：立即回收子 ctx 已注册的贡献，避免服务/监听残留全局表。
-      try {
-        await pluginCtx.dispose()
-      } catch (disposeError) {
-        console.error(`[cordis] disposing failed plugin "${name}" threw:`, disposeError)
-      }
-      throw error
+    // 加载期间根被关闭或本 ctx 已开始卸载：不登记父栈、不进依赖索引，直接回收。
+    if (this.#disposed.current || this.scope.isDisposed || pluginCtx.#disposePromise !== undefined) {
+      await pluginCtx.dispose()
+      return pluginCtx
     }
+
     // 把子 ctx 的 disposer 登记进父栈，并让子 ctx 持有同一引用：
     // 子 ctx 被独立 dispose()（如插件禁用）时凭它从父栈精确移除，不累积死闭包。
     const disposer: Disposer = () => pluginCtx.dispose()
     this.scope.effect(disposer)
     pluginCtx.#parentScope = this.scope
     pluginCtx.#parentDisposer = disposer
-    // 依赖登记先于 ready 广播：监听方可能在 ready 回调里立即撤下服务，
+    // 依赖登记先于 active 广播：监听方可能在回调里立即撤下服务，
     // 若此时还没登记，本插件就会带着已失效的依赖继续活着。
     pluginCtx.#injected = inject
     this.services.track(inject, pluginCtx)
-    this.emit('plugin/ready', name)
+    pluginCtx.#setState('active')
     return pluginCtx
   }
 

@@ -9,6 +9,7 @@ import { PLUGIN_REGISTRY_SERVICE } from '@ui/plugins/core/plugin-registry.ts'
 import { useService } from '@ui/use/ctx-service.ts'
 import PluginRow from './PluginRow.vue'
 import { usePluginActions } from './use-plugin-actions.ts'
+import { toRowView } from './row-view.ts'
 
 //states
 const registry = useService<PluginRegistryService>(PLUGIN_REGISTRY_SERVICE)
@@ -19,7 +20,7 @@ const plugins = computed(() => registry.all.filter((meta) => meta.origin === 'bu
 
 <template>
   <ul class="plugin-list">
-    <PluginRow v-for="meta in plugins" :key="meta.id" :meta="meta"
+    <PluginRow v-for="meta in plugins" :key="meta.id" :view="toRowView(meta)"
       :enabled="registry.isEnabled(meta.id)" :busy="busy.has(meta.id)"
       :error="registry.errors.get(meta.id)" @toggle="toggle(meta.id)" />
   </ul>

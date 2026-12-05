@@ -6,10 +6,11 @@
 
 import { isAbsolute, resolve } from 'node:path'
 import { app } from 'electron'
+import { errorMessage } from '@pkg/errors'
 import { createRoot, type Context, type CordisEvents } from '@pkg/cordis'
 import { SESSION_MANAGER_SERVICE_NAME, type SessionEvent, type SessionEvents, type SessionManager } from '@pkg/session'
 import { AGENT_LOOP_SERVICE_NAME, type AgentLoopService } from '@pkg/loop'
-import { LOG_SERVICE_NAME, type LogService } from '@pkg/log'
+import { LOG_SERVICE_NAME, type LogLevel, type LogService } from '@pkg/log'
 import { pluginManifest, builtinSkills } from '@pkg/agent-assistant'
 import { createSkillsManager, SKILLS_CATALOG_SERVICE_NAME, type SkillCatalogService } from '@pkg/skills'
 import { loadModelPreferences, loadModels, loadToolSettings, resolveWorkingDir } from './service/storage/index.ts'
@@ -38,30 +39,43 @@ let booting: Promise<Booted> | undefined
 /** 启动插件树；会话和设置落在用户数据目录，安装目录保持只读。 */
 async function doBoot(): Promise<Booted> {
   const root = createRoot<AppEvents>()
-  const plugins: string[] = []
+  // 用集合收集就绪插件：热插拔会反复 active / disposed，数组会积重复项。
+  const plugins = new Set<string>()
 
-  // 启动探针 → 日志：wait 在 use() 内同步发射，此刻 log 插件必然尚未就位，
+  // 启动探针 → 日志：pending 在 use() 内同步发射，此刻 log 插件必然尚未就位，
   // 直接 ctx.get 会丢掉全部 boot 期事件；挂到 logReady 上，就绪后按注册顺序补写。
   // log 缺失或超时时静默丢弃，不阻断启动（与其他插件按需取 log 的策略一致）。
-  const logReady = root
-    .wait([LOG_SERVICE_NAME])
-    .then(() => root.get<LogService>(LOG_SERVICE_NAME)?.logger('boot'))
-    .catch(() => undefined)
-  root.on('plugin/wait', ({ name, inject }) => {
-    void logReady.then((log) => log?.info('插件等待依赖', { plugin: name, inject }))
-  })
-  root.on('plugin/start', (name) => {
-    void logReady.then((log) => log?.info('插件开始装配', { plugin: name }))
-  })
-  // ready 与 start 配对：有 start 无 ready = 卡在 apply()；同时收集就绪清单供 boot 信息使用。
-  root.on('plugin/ready', (name) => {
-    plugins.push(name)
-    void logReady.then((log) => log?.info('插件就绪', { plugin: name }))
+  // 写日志时重新取服务、不缓存 logger 句柄：log 停用再启用后，boot 日志要接着写。
+  const logReady = root.wait([LOG_SERVICE_NAME]).catch(() => undefined)
+  const bootLog = (level: LogLevel, message: string, data?: Record<string, unknown>): void => {
+    void logReady.then(() => root.get<LogService>(LOG_SERVICE_NAME)?.logger('boot')[level](message, data))
+  }
+  root.on('plugin/state', ({ name, state, inject, error }) => {
+    switch (state) {
+      case 'pending':
+        bootLog('info', '插件等待依赖', { plugin: name, inject })
+        break
+      case 'loading':
+        bootLog('info', '插件开始装配', { plugin: name })
+        break
+      // active 与 disposed 成对：中途停用会把插件名从就绪清单里移除。
+      case 'active':
+        plugins.add(name)
+        bootLog('info', '插件就绪', { plugin: name })
+        break
+      case 'failed':
+        bootLog('error', '插件装配失败', { plugin: name, error: error === undefined ? '' : errorMessage(error) })
+        break
+      case 'disposed':
+        plugins.delete(name)
+        bootLog('debug', '插件已停用', { plugin: name })
+        break
+    }
   })
   // 落盘探针：每个 tool-outcome 都会触发，频率高，故用 debug——默认 info 阈值下不输出，
   // 排查「事件是否真落盘、按什么安全点落盘」时在 log 插件配置里开 level: 'debug'。
   root.on('checkpoint/flushed', (reason) => {
-    void logReady.then((log) => log?.debug('会话事件已落盘', { reason }))
+    bootLog('debug', '会话事件已落盘', { reason })
   })
 
   const workingDir = await resolveWorkingDir()
@@ -148,7 +162,7 @@ async function doBoot(): Promise<Booted> {
     root,
     sessionManager,
     loop,
-    plugins,
+    plugins: [...plugins],
     workingDir,
     sessionsRoot,
   }

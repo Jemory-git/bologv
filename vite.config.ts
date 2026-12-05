@@ -20,6 +20,7 @@ const alias: Record<string, string> = {
   '@ui': fileURLToPath(new URL('./ui', import.meta.url)),
   '@pkg/cordis': fileURLToPath(new URL('./packages/cordis/index.ts', import.meta.url)),
   '@pkg/errors': fileURLToPath(new URL('./packages/errors/index.ts', import.meta.url)),
+  '@pkg/main-plugins': fileURLToPath(new URL('./packages/main-plugins/index.ts', import.meta.url)),
   // log 的子模块别名：types.ts 仅纯类型，运行时代码（node:fs）不得进 UI bundle
   '@pkg/log/types.ts': fileURLToPath(new URL('./packages/log/types.ts', import.meta.url)),
   '@pkg/log': fileURLToPath(new URL('./packages/log/index.ts', import.meta.url)),

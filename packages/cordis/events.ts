@@ -5,7 +5,7 @@
  * 允许回调里卸载自己。不支持全局事件、不支持 intercept。
  */
 
-import type { Disposer, Listener } from './types.ts'
+import type { Disposer, Listener, PluginState } from './types.ts'
 
 /**
  * 内核事件契约：事件名 → payload。
@@ -16,12 +16,19 @@ import type { Disposer, Listener } from './types.ts'
  * 顺带让「哪些事件存在、payload 是什么、有没有消费者」成为一张可审计的表。
  */
 export interface CordisEvents {
-  /** use() 开始等待依赖时同步发射；此刻该插件的 apply 尚未执行。 */
-  'plugin/wait': { name: string; inject: string[] }
-  /** 依赖就绪、即将执行 apply。 */
-  'plugin/start': string
-  /** apply 完成、子 ctx 已登记到父栈。与 start 配对：有 start 无 ready = 卡在 apply。 */
-  'plugin/ready': string
+  /**
+   * 插件生命周期状态变化；同一状态不重复发。
+   *
+   * pending 带 inject，便于排查「在等谁」；failed 带 error，便于定位失败原因。
+   */
+  'plugin/state': {
+    name: string
+    state: PluginState
+    /** pending：声明等待的服务名。 */
+    inject?: string[]
+    /** failed：等待依赖或 apply 抛出的原因。 */
+    error?: unknown
+  }
 }
 
 export class EventBus {

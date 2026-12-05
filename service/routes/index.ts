@@ -10,6 +10,7 @@ import type { Booted } from '../../boot.ts'
 import { healthRouter } from './health.ts'
 import { modelsRouter } from './models.ts'
 import { externalPluginsRouter } from './external-plugins.ts'
+import { createMainPluginsRouter } from './main-plugins.ts'
 import { referencesRouter } from './references.ts'
 import { settingsRouter } from './settings.ts'
 import { createChatRouter } from './chat.ts'
@@ -23,6 +24,7 @@ export function registerApiRoutes(router: Router, bootedPromise: Promise<Booted>
   router.use('/chat', createChatRouter(bootedPromise).routes())
   router.use('/models', modelsRouter.routes())
   router.use('/external-plugins', externalPluginsRouter.routes())
+  router.use('/main-plugins', createMainPluginsRouter(bootedPromise).routes())
   router.use('/settings', settingsRouter.routes())
   router.use('/sessions', createSessionsRouter(bootedPromise).routes())
   router.use('/skills', createSkillsRouter(bootedPromise).routes())

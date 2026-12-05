@@ -84,6 +84,9 @@ export const plugin: PluginObject = {
     }
 
     const write = (scope: string, level: LogLevel, message: string, data?: LogData): void => {
+      // 停用后旧句柄必须失效：调用方可能缓存过 logger，
+      // 不能让它重新 open() 出无人回收的写流。
+      if (ctx.isDisposed) return
       if (LEVEL_ORDER[level] < minLevel) return
       if (mirror) mirrorToConsole(level, scope, message, data)
       const record: LogRecord = {
@@ -96,20 +99,26 @@ export const plugin: PluginObject = {
       open().write(`${stringify(record)}\n`)
     }
 
-    const scoped = (name: string): ScopedLog => ({
+    const logger = (name: string): ScopedLog => ({
       debug: (message, data) => write(name, 'debug', message, data),
       info: (message, data) => write(name, 'info', message, data),
       warn: (message, data) => write(name, 'warn', message, data),
       error: (message, data) => write(name, 'error', message, data),
     })
 
-    ctx.provide<LogService>(LOG_SERVICE_NAME, { logger: scoped })
+    ctx.provide<LogService>(LOG_SERVICE_NAME, { logger })
     // 启动记录：既证明管道可用，也把落盘位置与生效阈值写进日志本身，下一次不必再猜。
-    scoped('log').info('日志已就绪', { dir, level })
-    // 卸载时收尾：写流不关闭会让测试进程与热重载迟迟不退出。
+    logger('log').info('日志已就绪', { dir, level })
+    // 卸载时收尾：等文件句柄真正关闭，停用完成后再启用才不会和旧写流抢占同一文件；
+    // 写流不关闭也会让测试进程与热重载迟迟不退出。
     ctx.effect(() => {
-      stream?.end()
+      const closing = stream
       stream = undefined
+      if (closing === undefined || closing.closed) return
+      return new Promise<void>((resolve) => {
+        closing.once('close', () => resolve())
+        closing.end()
+      })
     })
   },
 }

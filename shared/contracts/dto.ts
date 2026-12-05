@@ -5,6 +5,7 @@
  * 路由 handler 和 ui/http 的客户端函数签名共同消费这份。
  */
 
+import type { MainPluginInfo, MainPluginStatus } from '@pkg/main-plugins'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { SessionEvent } from '@pkg/session/types.ts'
 import type { Skill, SkillScope, SkillSummary } from '@pkg/skills'
@@ -13,6 +14,9 @@ import type { ModelPreferences, Vendor } from '@pkg/models'
 
 /** 技能类型原样透出：UI 消费 DTO 即可，不必再认 @pkg 路径。 */
 export type { Skill, SkillScope, SkillSummary } from '@pkg/skills'
+
+/** 主进程插件信息与状态原样透出：路由与 UI 共用同一份注册表契约。 */
+export type { MainPluginInfo, MainPluginStatus } from '@pkg/main-plugins'
 
 // —— Chat ——
 
@@ -133,6 +137,22 @@ export interface ExternalPluginsResponse {
   dir: string
   plugins: ExternalPluginInfo[]
   broken: ExternalPluginIssue[]
+}
+
+// —— Main Plugins ——
+
+/** GET /api/main-plugins：主进程插件清单及当前启停状态。 */
+export interface MainPluginsResponse {
+  plugins: MainPluginInfo[]
+}
+
+/** PUT /api/main-plugins/:id：切换启用状态。 */
+export interface MainPluginPutRequest {
+  enabled: boolean
+}
+
+export interface MainPluginPutResponse {
+  plugin: MainPluginInfo
 }
 
 // —— Plugins ——
