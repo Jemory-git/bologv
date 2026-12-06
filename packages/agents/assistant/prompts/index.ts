@@ -18,32 +18,14 @@ import skillCatalog from './skill-catalog.md'
 import { QUERY_CAPABILITIES_TOOL_NAME } from '@pkg/tools'
 import type { SkillMeta } from '@pkg/skills'
 import type { Tool } from '@pkg/tools'
+import type { SystemPromptInput, SystemPromptParts } from '../../types.ts'
+
+export type { SystemPromptInput, SystemPromptParts } from '../../types.ts'
 
 // —— 类型 ——
 
-/**
- * 构建输入：工具分两份视图。
- *
- * - callable：本轮 tools 参数中已下发、模型可直接调用；
- * - catalog：已启用的全部工具，用于让模型知道能力范围。
- *
- * 分开传入而不是传一份再附加集合，是因为工具目录要按这两组分别渲染——
- * 模型看到「目录里有但调不了」正是乱调未激活工具的根因。
- */
-export interface SystemPromptInput {
-  callable: readonly Tool[]
-  catalog: readonly Tool[]
-  /** 工作目录：文件类工具的相对路径基准，模型必须知道它在哪。 */
-  workingDir: string
-  /** 当前 agent 的技能目录；为空时技能段整段省略。 */
-  skills?: readonly SkillMeta[]
-}
-
-/** 构建产物：静态段与动态段分开返回，由消费方决定如何摆放。 */
-export interface SystemPromptParts {
-  static: string
-  dynamic: string
-}
+// SystemPromptInput / SystemPromptParts 是 agent 层共享词汇，统一定义在 ../types.ts，
+// 这里只做转发，避免每个 agent 各定义一份。
 
 // —— 构建 ——
 

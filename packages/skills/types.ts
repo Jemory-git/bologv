@@ -22,9 +22,14 @@ export interface Skill extends SkillMeta {
   body: string
 }
 
-/** 列表项：元信息 + 来源，供 UI 区分只读与可编辑。 */
+/** 技能归属：公共（所有 agent 可见）或指定 agent 私有。 */
+export type SkillOwner = 'shared' | string
+
+/** 列表项：元信息 + 来源 + 归属，供 UI 区分只读/可编辑与可见范围。 */
 export interface SkillSummary extends SkillMeta {
   scope: SkillScope
+  /** 'shared' 为公共技能；否则为所属 agentId，仅该 agent 可见。 */
+  owner: SkillOwner
 }
 
 /** 技能目录（消费方视角）：prompt 与 load_skill 只需要这两件事。 */
@@ -34,17 +39,22 @@ export interface SkillCatalog {
 }
 
 /**
- * 运行时目录服务：在 SkillCatalog 之上多了来源查询与热更新。
+ * 运行时目录服务：在 SkillCatalog 之上多了来源/归属查询、按 agent 视图与热更新。
  *
  * 外置技能写入磁盘后调用 reload()，下一次请求构建 prompt 时即可见；
  * 本轮已构建的 context 不会回溯修改，与工具热更新同一语义。
  */
 export interface SkillCatalogService extends SkillCatalog {
+  /** 全部技能（公共 + 所有 agent 私有），带 owner —— 管理/HTTP 视角。 */
   list(): SkillSummary[]
+  /** 指定 agent 可见的技能：公共 ∪ 该 agent 私有 —— prompt 构建视角。 */
+  listFor(agentId: string): SkillSummary[]
   /** 技能来源；不存在返回 undefined。 */
   scopeOf(name: string): SkillScope | undefined
+  /** 技能归属；不存在返回 undefined。 */
+  ownerOf(name: string): SkillOwner | undefined
   /** 重新读取外置技能并与内置合并。 */
   reload(): Promise<void>
 }
 
-export const SKILLS_CATALOG_SERVICE_NAME = 'skillsCatalog'
+export const SKILL_CATALOG_SERVICE_NAME = 'skillCatalog'

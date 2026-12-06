@@ -6,6 +6,7 @@
  */
 
 import type { MainPluginInfo, MainPluginStatus } from '@pkg/main-plugins'
+import type { LoopKind } from '@pkg/loop'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { SessionEvent } from '@pkg/session/types.ts'
 import type { Skill, SkillScope, SkillSummary } from '@pkg/skills'
@@ -81,6 +82,8 @@ export interface ModelPreferencesPutResponse {
 
 export interface SessionSummary {
   id: string
+  /** 所属 agent id；会话身份的一部分。 */
+  agentId: string
   /** 展示标题：用户重命名 > 首条用户消息 > 「会话 xxxxxx」。 */
   title: string
   /** 最后一条事件的时间（epoch ms）；0 表示无事件。 */
@@ -89,8 +92,15 @@ export interface SessionSummary {
   preview: string
 }
 
+/** POST /api/sessions 请求体：可选指定 agent，省略时用默认 agent。 */
+export interface SessionCreateRequest {
+  agentId?: string
+}
+
 export interface SessionCreateResponse {
   id: string
+  /** 该会话绑定的 agent；创建时确定，之后不变。 */
+  agentId: string
 }
 
 export interface SessionRenameRequest {
@@ -109,8 +119,22 @@ export interface SessionDeleteResponse {
 export type SessionsListResponse = SessionSummary[]
 
 export interface SessionEventsResponse {
+  /** 会话绑定的 agent；切换会话时前端据此展示当前 agent。 */
+  agentId: string
   events: SessionEvent[]
 }
+
+// —— Agents ——
+
+/** 可用的 agent 定义（只读展示信息）。 */
+export interface AgentInfo {
+  id: string
+  name: string
+  description: string
+  loopKind: LoopKind
+}
+
+export type AgentsResponse = AgentInfo[]
 
 // —— External Plugins ——
 

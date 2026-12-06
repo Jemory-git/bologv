@@ -9,7 +9,7 @@
 
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { IPC } from '../types/ipc.ts'
-import { ensureBooted } from '../../boot.ts'
+import { ensureBooted } from '../../boot/index.ts'
 import { openReferencePreview } from './preview.ts'
 
 import type { OpenDialogOptions } from 'electron'

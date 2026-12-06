@@ -39,7 +39,7 @@ const alias: Record<string, string> = {
   '@pkg/loop': fileURLToPath(new URL('./packages/loop/index.ts', import.meta.url)),
   '@pkg/tools/types.ts': fileURLToPath(new URL('./packages/tools/types.ts', import.meta.url)),
   '@pkg/tools': fileURLToPath(new URL('./packages/tools/index.ts', import.meta.url)),
-  '@pkg/agent-assistant': fileURLToPath(new URL('./packages/agents/assistant/index.ts', import.meta.url)),
+  '@pkg/agents': fileURLToPath(new URL('./packages/agents/index.ts', import.meta.url)),
 }
 
 export default defineConfig(({ mode }) => {

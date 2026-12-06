@@ -1,5 +1,5 @@
 /**
- * 编排循环：请求 → 工具 → 回灌。
+ * ReAct 循环：请求 → 工具 → 回灌。
  *
  * 工具下发策略：
  *   - favorite（用户标记常用，含强制 favorite 的 query_capabilities）每轮必带
@@ -14,6 +14,8 @@
  *
  * 轮次与步：一次 run 分配一个 turn（接在日志最后一条之后），轮内每次模型请求推进一个 step，
  * 本轮所有事件都带上这两个编号。
+ *
+ * 本插件向 LoopRegistry 注册 'react'，不 provide 同名服务——同一容器可并存多种循环。
  */
 
 import { Http200Error, errorMessage } from '@pkg/errors'
@@ -29,61 +31,33 @@ import {
 } from '@pkg/session'
 import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { ChatMessage, LLMResult, LLMService } from '@pkg/models/language/types.ts'
-import { DISCOVERED_TOOLS_DATA_KEY, QUERY_CAPABILITIES_TOOL_NAME, TOOLS_SERVICE_NAME, type Tool, type ToolRegistry } from '@pkg/tools'
-import { toChatMessages, type ImageEmbedParts } from './chat-projection.ts'
-
-/** 一次用户输入：文本可以为空，但文本与引用不能同时为空。 */
-export interface AgentInput {
-  text: string
-  references?: readonly ReferenceMeta[]
-}
-
-/**
- * 图片内嵌提供者：把历史里的图片引用（capable 模型）从快照读成多模态片段。
- * 文档不内嵌，由模型调工具读取。由组合根注入；未注入则全走路径 + 工具路线。
- */
-export type ImageEmbedResolver = (
-  references: readonly ReferenceMeta[],
-  modelRef: string,
-) => Promise<ImageEmbedParts>
-
-/**
- * System prompt 构建器：由组合根注入，返回 static / dynamic 两部分；未注入则不产生 system 消息。
- * 两部分分开返回，为未来调整 dynamic 的摆放位置（如移到历史之后）留接缝。
- * 入参同时给「本轮已下发的工具」与「全部已启用工具」，供 prompt 按可调用边界分组渲染。
- */
-export type SystemPromptBuilder = (input: {
-  callable: readonly Tool[]
-  catalog: readonly Tool[]
-}) => {
-  static: string
-  dynamic: string
-}
-
-export interface AgentLoopService {
-  run(input: AgentInput, modelRef: string): Promise<string>
-}
-
-export const AGENT_LOOP_SERVICE_NAME = 'agentLoop'
+import { DISCOVERED_TOOLS_DATA_KEY, QUERY_CAPABILITIES_TOOL_NAME, TOOL_REGISTRY_SERVICE_NAME, type Tool, type ToolRegistry } from '@pkg/tools'
+import {
+  LOOP_REGISTRY_SERVICE_NAME,
+  RA_LOOP_KIND,
+  type ImageEmbedResolver,
+  type LoopRegistry,
+} from '../types.ts'
+import { toChatMessages } from './projection.ts'
 
 // 暂不截断下发工具数量；保留接缝，未来需要时再调小。
 const MAX_SEND_TOOLS = Number.MAX_SAFE_INTEGER
 
-export const agentLoopPlugin: PluginObject = {
-  name: 'agent-loop',
-  inject: [LLM_SERVICE_NAME, TOOLS_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, CHECKPOINT_SERVICE_NAME],
+export const raLoopPlugin: PluginObject = {
+  name: 'ra-loop',
+  inject: [LLM_SERVICE_NAME, TOOL_REGISTRY_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, CHECKPOINT_SERVICE_NAME, LOOP_REGISTRY_SERVICE_NAME],
   apply(ctx, config) {
     const llmService = ctx.require<LLMService>(LLM_SERVICE_NAME)
-    const toolRegistry = ctx.require<ToolRegistry>(TOOLS_SERVICE_NAME)
+    const toolRegistry = ctx.require<ToolRegistry>(TOOL_REGISTRY_SERVICE_NAME)
     const sessionManager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
     // 落盘是耐用性契约，不是可选增强：缺失时 boot 直接失败，绝不让三个安全点静默失效。
     const checkpoint = ctx.require<CheckpointService>(CHECKPOINT_SERVICE_NAME)
-    const maxSteps = Number(config?.maxSteps ?? 10)
+    const loops = ctx.require<LoopRegistry>(LOOP_REGISTRY_SERVICE_NAME)
     const resolveImageEmbeds = config?.resolveImageEmbeds as ImageEmbedResolver | undefined
-    const buildSystemPrompt = config?.buildSystemPrompt as SystemPromptBuilder | undefined
 
-    ctx.provide<AgentLoopService>(AGENT_LOOP_SERVICE_NAME, {
-      async run(input, modelRef) {
+    ctx.effect(loops.register(RA_LOOP_KIND, {
+      async run(input, context) {
+        const { modelRef, maxSteps, buildSystemPrompt } = context
         const session = sessionManager.active
         const references = input.references ?? []
         // 一次 run 就是一轮：轮次接在日志最后一条之后，由这里分配并随每个事件下发给会话。
@@ -184,7 +158,7 @@ export const agentLoopPlugin: PluginObject = {
 
         throw new Http200Error(`已达到最大推理步数（${maxSteps}），本轮中止`, 500)
       },
-    })
+    }))
   },
 }
 

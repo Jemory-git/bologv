@@ -7,10 +7,10 @@
  */
 
 import Router from '@koa/router'
-import type { Booted } from '../../boot.ts'
+import type { Booted } from '../context.ts'
 import {
-  TOOLS_CATALOG_SERVICE_NAME,
-  TOOLS_MANAGER_SERVICE_NAME,
+  TOOL_CATALOG_SERVICE_NAME,
+  TOOL_MANAGER_SERVICE_NAME,
   type ToolCatalog,
   type ToolManager,
   type ToolSettings,
@@ -23,7 +23,7 @@ export function createToolsRouter(bootedPromise: Promise<Booted>) {
   // GET / → catalog
   router.get('/', async (ctx: KoaContext) => {
     const booted = await bootedPromise
-    const catalog = booted.root.require<ToolCatalog>(TOOLS_CATALOG_SERVICE_NAME)
+    const catalog = booted.root.require<ToolCatalog>(TOOL_CATALOG_SERVICE_NAME)
     ctx.apiSuccess({ msg: 'ok', data: { tools: catalog.list() } })
   })
 
@@ -50,7 +50,7 @@ export function createToolsRouter(bootedPromise: Promise<Booted>) {
     await saveToolSettings(cleaned)
     // 热更新：运行中的 ToolManager 立即应用新配置，无需重启。
     const booted = await bootedPromise
-    booted.root.require<ToolManager>(TOOLS_MANAGER_SERVICE_NAME).reload(cleaned)
+    booted.root.require<ToolManager>(TOOL_MANAGER_SERVICE_NAME).reload(cleaned)
     ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
   })
 

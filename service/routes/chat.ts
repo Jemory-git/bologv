@@ -3,7 +3,7 @@
  *   POST /api/chat  → data: { ok: true }
  *
  * body 必须带 sessionId：路由层先 manager.switchActive(sessionId)，
- * 再 loop.run() — agentLoop 里会往 manager.active 会话写事件。
+ * 再 loop.run() — 循环插件里会往 manager.active 会话写事件。
  * per-session 单飞锁防止同一会话并发 run 交错写日志。
  *
  * 参考文件只传路径：元信息与内容由服务端读取，发送前先校验模型能力，
@@ -21,7 +21,7 @@ import Router from '@koa/router'
 import { join } from 'node:path'
 import { ModelNotFoundError } from '@pkg/models'
 import { isValidSessionId } from '@pkg/session'
-import type { Booted } from '../../boot.ts'
+import type { Booted } from '../context.ts'
 import { ConflictError, ValidationError } from '../errors.ts'
 import { resolveDefaultModelRef } from '../storage/index.ts'
 import { assertReferencesUsable } from '../references/validate.ts'
@@ -52,6 +52,13 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     const sessionId = String(body.sessionId ?? '').trim()
     if (!isValidSessionId(sessionId)) throw new ValidationError('无效的会话标识')
 
+    // 会话绑定 agent：解析出本次运行使用的 agent 与循环实例。
+    const agentId = await booted.sessionManager.getAgentId(sessionId)
+    const agent = booted.agents.get(agentId)
+    if (agent === undefined) throw new ValidationError(`未知的 agent：${agentId}`)
+    const loop = booted.loops.get(agent.definition.loopKind)
+    if (loop === undefined) throw new Error(`agent「${agentId}」使用的循环「${agent.definition.loopKind}」未注册`)
+
     if (booted.sessionManager.isRunning(sessionId)) {
       throw new ConflictError('当前会话已有任务在运行中')
     }
@@ -71,7 +78,11 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     }
 
     try {
-      await booted.loop.run({ text, references: referencesWithSnapshots }, modelRef)
+      await loop.run({ text, references: referencesWithSnapshots }, {
+        modelRef,
+        maxSteps: agent.definition.maxSteps,
+        buildSystemPrompt: agent.buildSystemPrompt,
+      })
       ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
     } finally {
       await booted.sessionManager.finishRun(sessionId)

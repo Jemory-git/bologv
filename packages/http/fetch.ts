@@ -7,7 +7,7 @@ import type { LogData, ScopedLog } from '@pkg/log/types.ts'
 import { HttpError, TimeoutError } from './errors.ts'
 
 /** 单条调用记录的预览上限：够看清 prompt / 错误体，又不至于把整段 base64 写进日志。 */
-const MAX_LOG_CHARS = 800
+const MAX_LOG_CHARS = 20
 
 /** 内嵌图片（data URL）：生图请求会带整张参考图，原样写日志会让一条记录上兆。 */
 const DATA_URL = /data:[^;,\s]+;base64,[A-Za-z0-9+/=]+/g
@@ -60,7 +60,7 @@ export async function fetchWithError(url: string, options: FetchOptions = {}): P
       throw new HttpError(resp.status, text, `HTTP ${resp.status}: ${text || resp.statusText}`)
     }
 
-    // await logSuccess(call, resp)
+    await logSuccess(call, resp)
     return resp
   } catch (error) {
     const normalized = (error as { name?: string })?.name === 'AbortError' && timer !== undefined

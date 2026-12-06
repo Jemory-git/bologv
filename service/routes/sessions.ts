@@ -13,8 +13,8 @@
 import Router from '@koa/router'
 import { isValidSessionId } from '@pkg/session'
 import { ValidationError } from '../errors.ts'
-import type { Booted } from '../../boot.ts'
-import type { SessionRenameRequest, SessionSummary } from '../../shared/contracts/dto.ts'
+import type { Booted } from '../context.ts'
+import type { SessionCreateRequest, SessionRenameRequest, SessionSummary } from '../../shared/contracts/dto.ts'
 import type { SessionFacts } from '@pkg/session'
 
 /** 标题长度上限（字符）。 */
@@ -34,19 +34,27 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     ctx.apiSuccess({ msg: 'ok', data: summaries })
   })
 
-  // POST / — 创建新空会话。
+  // POST / — 创建新空会话，绑定 agent（省略则用默认 agent）。
   router.post('/', async (ctx: KoaContext) => {
     const booted = await bootedPromise
-    const created = booted.sessionManager.create()
-    ctx.apiSuccess({ msg: 'ok', data: { id: created.id } })
+    const body = (ctx.request.body ?? {}) as Partial<SessionCreateRequest>
+    const requested = typeof body.agentId === 'string' ? body.agentId.trim() : ''
+    const agent = requested === '' ? booted.agents.default() : booted.agents.get(requested)
+    if (agent === undefined) throw new ValidationError(`未知的 agent：${requested}`)
+
+    const created = await booted.sessionManager.create(agent.definition.id)
+    ctx.apiSuccess({ msg: 'ok', data: { id: created.id, agentId: agent.definition.id } })
   })
 
   // GET /:id/events — 读取指定会话的完整事件历史（驻留实例优先，其次只读文件）。
   router.get('/:id/events', async (ctx: KoaContext) => {
     const booted = await bootedPromise
     const id = requireId(ctx.params.id)
-    const events = await booted.sessionManager.readEvents(id)
-    ctx.apiSuccess({ msg: 'ok', data: { events: [...events] } })
+    const [agentId, events] = await Promise.all([
+      booted.sessionManager.getAgentId(id),
+      booted.sessionManager.readEvents(id),
+    ])
+    ctx.apiSuccess({ msg: 'ok', data: { agentId, events: [...events] } })
   })
 
   // PATCH /:id — 重命名：只写 meta.json，不动事件日志。
@@ -102,6 +110,7 @@ function toSummary(facts: SessionFacts): SessionSummary {
     : truncate(firstText, 40)
   return {
     id: facts.id,
+    agentId: facts.agentId,
     title: facts.title ?? fallbackTitle,
     lastActive: facts.lastActive,
     preview: truncate(facts.lastPreview, 80),

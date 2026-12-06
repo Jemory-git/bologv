@@ -28,9 +28,10 @@ export type TranscriptRow =
   | { kind: 'tool-run'; calls: ToolCallPair[]; active: boolean }
   | { kind: 'artifacts'; files: ToolArtifact[] }
 
-/** 侧边栏会话条目：后端给出标题，前端只补展示用时间文案。 */
+/** 侧边栏会话条目：后端给出标题与所属 agent，前端只补展示用时间文案。 */
 export interface SessionSummary {
   id: string
+  agentId: string
   title: string
   subtitle?: string
 }

@@ -7,6 +7,7 @@
  * 这里仅保留两个刷新触发点：会话切换、一轮对话结束。
  */
 import { onMounted, ref, watch } from 'vue'
+import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useChatStore } from '@ui/stores/chat.ts'
 import { useModelsStore } from '@ui/stores/models.ts'
 import { useSessionsStore } from '@ui/stores/sessions.ts'
@@ -19,6 +20,7 @@ import StatusBar from './components/layout/StatusBar.vue'
 import StorageAlert from './components/layout/StorageAlert.vue'
 import TitleBar from './components/layout/TitleBar.vue'
 import Modal from './components/modal/Modal.vue'
+import AgentsModal from './views/AgentsModal.vue'
 import Main from './views/Main.vue'
 import ModelModal from './views/ModelModal.vue'
 import ModelPreferencesModal from './views/ModelPreferencesModal.vue'
@@ -27,18 +29,20 @@ import ToolsModal from './views/ToolsModal.vue'
 import WorkspaceModal from './views/WorkspaceModal.vue'
 
 //states
+const agents = useAgentsStore()
 const chat = useChatStore()
 const models = useModelsStore()
 const sessions = useSessionsStore()
 const tools = useToolsStore()
 
-type ModalKind = 'model' | 'model-preferences' | 'tools' | 'skills' | 'workspace' | null
+type ModalKind = 'model' | 'model-preferences' | 'agents' | 'tools' | 'skills' | 'workspace' | null
 const activeModal = ref<ModalKind>(null)
 
 //hooks
 useSessionRestore()
 
 onMounted(() => {
+  void agents.load()
   void models.load()
   // 对话区展示工具名依赖 catalog 里的 uiName；配置页会再拉一次 settings。
   void tools.loadCatalog()
@@ -66,7 +70,7 @@ watch(
     </template>
     <template #sidebar>
       <Sidebar @open-model="activeModal = 'model'" @open-model-preferences="activeModal = 'model-preferences'"
-        @open-tools="activeModal = 'tools'" @open-skills="activeModal = 'skills'"
+        @open-agents="activeModal = 'agents'" @open-tools="activeModal = 'tools'" @open-skills="activeModal = 'skills'"
         @open-workspace="activeModal = 'workspace'" />
     </template>
     <Main />
@@ -83,6 +87,10 @@ watch(
   <Modal v-if="activeModal === 'model-preferences'" title="模型偏好" width="84rem" height="62rem"
     @close="activeModal = null">
     <ModelPreferencesModal />
+  </Modal>
+
+  <Modal v-if="activeModal === 'agents'" title="全部 Agents" width="72rem" @close="activeModal = null">
+    <AgentsModal @start="activeModal = null" />
   </Modal>
 
   <Modal v-if="activeModal === 'tools'" title="配置工具" width="92rem" height="68rem" @close="activeModal = null">

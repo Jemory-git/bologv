@@ -10,7 +10,7 @@
 
 import Router from '@koa/router'
 import { MAIN_PLUGINS_SERVICE_NAME } from '@pkg/main-plugins'
-import type { Booted } from '../../boot.ts'
+import type { Booted } from '../context.ts'
 import type { MainPluginsService } from '@pkg/main-plugins'
 import type { MainPluginPutRequest } from '../../shared/contracts/dto.ts'
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts'

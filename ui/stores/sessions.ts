@@ -33,6 +33,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     error.value = null
     items.value = (body.data ?? []).map((item) => ({
       id: item.id,
+      agentId: item.agentId,
       title: item.title,
       subtitle: item.lastActive > 0 ? formatActive(item.lastActive) : '',
     }))

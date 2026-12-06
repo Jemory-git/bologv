@@ -1,17 +1,18 @@
 /**
- * 把事件日志投影成模型请求消息。对应真实仓库 packages/session/session-projection。
+ * ReAct 循环的历史投影：把事件日志投影成模型请求消息。
  *
  * 投影是纯函数：同一份日志 + 同一份引用解析结果，永远算出同一串消息，
  * 因此压缩、裁剪、换 provider 都只改这里，历史事实一条不动。
  * 这是「模型可见 ⟺ 已记录」的后半句。
+ *
+ * 投影归循环所有：plan-execute 需要把「各任务结果」而非完整过程喂给主模型，
+ * 因此它自带投影，不复用这一份。
  */
 
 import type { ChatContentPart, ChatMessage } from '@pkg/models/language/types.ts'
 import { referenceLabels, referenceWorkPath } from '@pkg/session'
 import type { ReferenceMeta, SessionEvent } from '@pkg/session'
-
-/** 引用路径 → 图片多模态片段（capable 模型直传）；读取失败的图片不内嵌。 */
-export type ImageEmbedParts = ReadonlyMap<string, ChatContentPart>
+import type { ImageEmbedParts } from '../types.ts'
 
 export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: ImageEmbedParts = new Map()): ChatMessage[] {
   const messages: ChatMessage[] = []

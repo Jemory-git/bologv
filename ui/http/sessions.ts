@@ -11,8 +11,8 @@ export function getSessions() {
   return http.get<SessionsListResponse>('/api/sessions')
 }
 
-export function createSession() {
-  return http.post<SessionCreateResponse>('/api/sessions', {})
+export function createSession(agentId: string) {
+  return http.post<SessionCreateResponse>('/api/sessions', { agentId })
 }
 
 export function getSessionEvents(id: string) {

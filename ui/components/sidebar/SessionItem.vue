@@ -8,6 +8,7 @@
  */
 import { nextTick, ref, watch } from 'vue'
 import IconMore from '~icons/icon-park-outline/more'
+import AgentTag from './AgentTag.vue'
 import type { SessionSummary } from '@ui/types/view-model.ts'
 
 const props = defineProps<{
@@ -79,7 +80,10 @@ watch(
       <input v-if="editing" ref="inputRef" v-model="draft" class="title-input" type="text" maxlength="100"
         @keydown.enter.prevent="commit" @keydown.esc.prevent="cancel" @blur="commit" @click.stop />
       <span v-else class="title">{{ props.session.title }}</span>
-      <span v-if="props.session.subtitle" class="subtitle">{{ props.session.subtitle }}</span>
+      <span v-if="props.session.agentId || props.session.subtitle" class="subtitle">
+        <AgentTag :agent-id="props.session.agentId" />
+        <span v-if="props.session.subtitle" class="time">{{ props.session.subtitle }}</span>
+      </span>
     </span>
     <button v-if="!editing" class="more" type="button" data-session-menu-trigger aria-label="会话操作" aria-haspopup="menu"
       :aria-expanded="props.menuOpen" @click.stop="onMore">
@@ -152,9 +156,18 @@ watch(
   }
 
   .subtitle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     overflow: hidden;
     color: var(--muted);
     font: 1.1rem var(--mono);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .time {
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

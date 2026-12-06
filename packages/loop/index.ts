@@ -1,3 +1,6 @@
-/** 循环包：编排循环（请求 → 执行工具 → 回灌）及其历史投影。 */
-export * from './agent-loop.ts'
-export { toChatMessages, type ImageEmbedParts } from './chat-projection.ts'
+/** 循环契约、kind 与注册表服务名。 */
+export * from './types.ts'
+/** 循环注册表插件。 */
+export * from './registry.ts'
+/** ReAct 循环插件。 */
+export * from './react/index.ts'

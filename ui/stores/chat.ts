@@ -17,6 +17,10 @@ import type { SessionEvent } from '@pkg/session'
 export const useChatStore = defineStore('chat', () => {
   //states
   const currentSessionId = ref<string | null>(null)
+  /** 当前会话绑定的 agent；切换/打开会话时确定。 */
+  const currentAgentId = ref<string | null>(null)
+  /** 草稿态选择的 agent；null 表示跟随默认 agent。 */
+  const draftAgentId = ref<string | null>(null)
   const entries = ref<readonly ChatEntry[]>([])
   const pending = ref(false)
   /** 已入列事件的 (sessionId, seq)；内部簿记，不需要响应式。 */
@@ -78,13 +82,21 @@ export const useChatStore = defineStore('chat', () => {
     cancelSwitch()
     clearEntries()
     currentSessionId.value = null
+    currentAgentId.value = null
+    draftAgentId.value = null
+  }
+
+  /** 草稿态选择 agent；只影响接下来新建的会话。 */
+  function setDraftAgent(id: string): void {
+    draftAgentId.value = id
   }
 
   /** 直接打开一个会话（不拉历史）；用于刚创建、尚无事件的空会话。 */
-  function openSession(id: string): void {
+  function openSession(id: string, agentId: string): void {
     cancelSwitch()
     clearEntries()
     currentSessionId.value = id
+    currentAgentId.value = agentId
   }
 
   /**
@@ -115,6 +127,7 @@ export const useChatStore = defineStore('chat', () => {
     // 原子提交：先换 id，再一次性灌入历史 + 切换窗口内缓冲的实时事件
     clearEntries()
     currentSessionId.value = id
+    currentAgentId.value = body.data?.agentId ?? null
     switchTarget = null
     for (const event of body.data?.events ?? []) appendEvent(event)
     for (const event of switchBuffer) appendEvent(event)
@@ -124,6 +137,8 @@ export const useChatStore = defineStore('chat', () => {
   //expose
   return {
     currentSessionId,
+    currentAgentId,
+    draftAgentId,
     entries,
     pending,
     append,
@@ -132,6 +147,7 @@ export const useChatStore = defineStore('chat', () => {
     setPending,
     clearEntries,
     startNew,
+    setDraftAgent,
     openSession,
     switchSession,
   }

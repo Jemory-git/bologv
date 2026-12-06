@@ -34,6 +34,7 @@ onUnmounted(() => {
 const emit = defineEmits<{
   (e: 'open-model'): void
   (e: 'open-model-preferences'): void
+  (e: 'open-agents'): void
   (e: 'open-tools'): void
   (e: 'open-skills'): void
   (e: 'open-workspace'): void
@@ -43,6 +44,7 @@ function handleItem(name: string): void {
   open.value = false
   if (name === 'model') emit('open-model')
   else if (name === 'model-preferences') emit('open-model-preferences')
+  else if (name === 'agents') emit('open-agents')
   else if (name === 'tools') emit('open-tools')
   else if (name === 'skills') emit('open-skills')
   else if (name === 'workspace') emit('open-workspace')
@@ -65,6 +67,9 @@ function handleItem(name: string): void {
       </button>
       <button type="button" class="item" role="menuitem" @click="handleItem('model-preferences')">
         配置模型
+      </button>
+      <button type="button" class="item" role="menuitem" @click="handleItem('agents')">
+        Agents
       </button>
       <button type="button" class="item" role="menuitem" @click="handleItem('tools')">
         Tools

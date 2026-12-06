@@ -38,7 +38,7 @@ export const queryCapabilities: ToolFactory = (ctx) => ({
     const matched = filter ? filterByKeyword(pool, filter) : pool
     const names = matched.map((t) => t.name)
     // 两面结果：content 给模型摘要与下一步指引；data.discoveredTools 供发现投影累积本会话工具。
-    // 完整 schema 由 agent-loop 下一轮随 tools 参数下发，不在结果里重复。
+    // 完整 schema 由循环下一轮随 tools 参数下发，不在结果里重复。
     const content =
       names.length > 0
         ? `已检索到 ${names.length} 个工具（${names.join('、')}），下一轮起可直接调用。命中仅表示关键词相关，是否满足需求请核对工具描述；没有合适的就如实告诉用户不具备该能力。`

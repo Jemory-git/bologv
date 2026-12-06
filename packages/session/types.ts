@@ -2,7 +2,7 @@
  * 会话能力接缝的 Service Definition，外加存储与检查点两份契约。
  *
  * 关键不变量：模型可见 ⟺ 已记录。会话只有事件日志这一份事实源，
- * 发往模型的消息由 @pkg/loop 的 chat-projection 从日志投影而来；本包只负责记录事实。
+ * 发往模型的消息由循环自身的历史投影从日志投影而来；本包只负责记录事实。
  *
  * 多会话架构：Session 是纯工厂产物（不走 ctx.provide），
  * SessionManager 是唯一挂进 Cordis 的服务，负责按 id 产生 / 缓存 / 切换活跃会话。
@@ -48,7 +48,7 @@ type ModelPayload = { step: number } & (
 /**
  * append 的输入 = 轮次 + 载荷。
  *
- * turn 由知道「这是一次运行」的一方（@pkg/loop）分配后传入：一轮 = 一次 loop.run。
+ * turn 由知道「这是一次运行」的一方（循环插件）分配后传入：一轮 = 一次 loop.run。
  * step 只属于模型请求产生的事件，标明它是轮内第几次请求；用户输入开启一轮，但不在任何请求之内。
  * 会话层不推断轮次与步骤，只保证 (sessionId, seq) 唯一。
  */
@@ -93,6 +93,8 @@ export interface SessionStore {
  */
 export interface SessionFacts {
   id: string
+  /** 所属 agent id；会话身份的一部分。 */
+  agentId: string
   /** meta.json 中的用户标题；未重命名为 null。 */
   title: string | null
   /** 首条用户消息原文；没有用户消息时为 null。 */
@@ -123,8 +125,10 @@ export interface SessionManager {
   summarize(id: string): Promise<SessionFacts>
   /** 只读事件：有驻留实例时返回内存视图，否则直接读日志（不创建实例、不持锁）。 */
   readEvents(id: string): Promise<readonly SessionEvent[]>
-  /** 创建新会话：生成唯一 id + 空 Session。 */
-  create(): { id: string; session: Session }
+  /** 创建新会话：生成唯一 id，并绑定所属 agent。 */
+  create(agentId: string): Promise<{ id: string; session: Session }>
+  /** 读取会话所属 agent；缺失视为数据损坏并抛错（开发阶段不保留无 agentId 的会话）。 */
+  getAgentId(id: string): Promise<string>
   /** 读取用户设置的标题（meta.json）；未重命名时返回 null。 */
   getTitle(id: string): Promise<string | null>
   /** 重命名会话：标题写入 meta.json，不影响事件日志。 */
@@ -139,6 +143,12 @@ export interface SessionManager {
   finishRun(id: string): Promise<void>
   /** 查询某会话是否正在运行（per-session 单飞锁）。 */
   isRunning(id: string): boolean
+  /**
+   * 覆盖写保护：当前活跃会话是否已通过 read_file 成功读过该绝对路径。
+   * workingDir 用于把事件里记录的相对路径展开成绝对路径再比较（Windows 忽略大小写一并归一）；
+   * 没有活跃会话时返回 false。数据源是会话事件日志，归会话域，工具层不持有会话状态。
+   */
+  hasReadFile(workingDir: string, absolutePath: string): Promise<boolean>
 }
 
 /**

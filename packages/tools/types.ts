@@ -117,7 +117,7 @@ export interface ToolRunContext {
   referenceReader?: ReferenceReaderApi
   /**
    * 覆盖写保护：本会话是否已通过 read_file 成功读过该绝对路径。
-   * 记录来自会话事件日志，由组合根注入；未注入时不启用保护。
+   * 记录来自会话事件日志，由 toolManager 从 sessionManager 服务获取；未配置 rootDir 时不启用保护。
    */
   hasReadFile?: (absolutePath: string) => Promise<boolean>
   /** 应用自身信息；未注入时为 undefined。 */
@@ -175,13 +175,13 @@ export interface ToolArtifact extends ReferenceMeta {
 
 /**
  * Tool 定义是一个工厂函数：注册时由 ToolManager 传入 ctx（能力），返回可执行 Tool。
- * 能力在构造时绑定（依赖注入），agent-loop 调用 run 时无需再传 ctx。
+ * 能力在构造时绑定（依赖注入），循环调用 run 时无需再传 ctx。
  */
 export type ToolFactory = (ctx: ToolRunContext) => Tool
 
 // —— ToolManager 对外 Service ——
 
-/** ToolManager 提供给 agent-loop 的注册表视图。 */
+/** ToolManager 提供给循环的注册表视图。 */
 export interface ToolRegistry {
   /** 返回所有 active（enabled=true）工具，按 discover 顺序。 */
   list(): Tool[]
@@ -221,9 +221,9 @@ export interface ToolManager {
   reload(settings: ToolSettings): void
 }
 
-export const TOOLS_SERVICE_NAME = 'tools'
-export const TOOLS_CATALOG_SERVICE_NAME = 'toolsCatalog'
-export const TOOLS_MANAGER_SERVICE_NAME = 'toolsManager'
+export const TOOL_REGISTRY_SERVICE_NAME = 'toolRegistry'
+export const TOOL_CATALOG_SERVICE_NAME = 'toolCatalog'
+export const TOOL_MANAGER_SERVICE_NAME = 'toolManager'
 
 /** 目录浏览元工具名。 */
 export const QUERY_CAPABILITIES_TOOL_NAME = 'query_capabilities'

@@ -12,11 +12,12 @@ import { readSessionMeta } from './meta.ts'
 import { LOG_FILE_NAME, parseLog } from './stores/jsonl.ts'
 import type { SessionEvent, SessionFacts } from './types.ts'
 
-/** 从事件数组推导摘要事实；title 由调用方提供（meta 中的用户标题）。 */
+/** 从事件数组推导摘要事实；title 与 agentId 由调用方提供（meta 中的用户标题与所属 agent）。 */
 export function factsFromEvents(
   id: string,
   events: readonly SessionEvent[],
   title: string | null,
+  agentId: string,
 ): SessionFacts {
   let firstUserText: string | null = null
   let lastPreview = ''
@@ -31,7 +32,7 @@ export function factsFromEvents(
     }
   }
 
-  return { id, title, firstUserText, lastPreview, lastActive }
+  return { id, title, agentId, firstUserText, lastPreview, lastActive }
 }
 
 /** 只读读取整个日志；文件不存在时返回空数组。不持锁。 */
@@ -47,5 +48,5 @@ export async function readSessionFacts(root: string, id: string): Promise<Sessio
     readLogEvents(root, id),
   ])
   const title = typeof meta?.title === 'string' && meta.title.trim() !== '' ? meta.title : null
-  return factsFromEvents(id, events, title)
+  return factsFromEvents(id, events, title, meta?.agentId ?? '')
 }

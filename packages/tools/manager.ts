@@ -6,14 +6,17 @@
  *   2. 发现 + 实例化：discoverTools() 返回 ToolFactory 清单，逐个传入 ctx 实例化一次。
  *   3. 动态计算生效状态：enabled/favorite 由「框架约束 + 用户配置」合并，每次读取时计算，
  *      因此 reload(settings) 即可热更新，无需重建工具实例。
- *   4. 对外暴露三个 Service：ToolRegistry（agent-loop 消费，仅启用项）、
+ *   4. 对外暴露三个 Service：ToolRegistry（循环消费，仅启用项）、
  *      ToolCatalog（HTTP 只读，含全部项）、ToolManager（HTTP 热更新）。
  *
- * config 由 boot.ts 注入（保持 plugin 不直接碰文件系统）：
+ * config 由 boot/index.ts 注入（保持 plugin 不直接碰文件系统）：
  *   - rootDir：文件类工具的沙箱根
  *   - enableShell：是否暴露 shell 能力
  *   - settings：tools.json 的内容（enabled / favorite）
  *   - getModels：模型配置读取器，供 ctx.pickModel 按请求时点取最新配置
+ *   - referenceReader / systemInfo：boot 构造的闭包与快照
+ * hasReadFile 与 skills 不走 config：它们是 Cordis 服务，由 inject + ctx.require 获取
+ * （hasReadFile 的数据源在会话域，skills 是跨 prompt / load_skill / HTTP 共享的单例）。
  */
 
 import type { PluginObject } from '@pkg/cordis'
@@ -22,6 +25,8 @@ import { LIM_SERVICE_NAME } from '@pkg/models/image/types.ts'
 import type { LIMService } from '@pkg/models/image/types.ts'
 import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { LLMService } from '@pkg/models/language/types.ts'
+import { SESSION_MANAGER_SERVICE_NAME, type SessionManager } from '@pkg/session'
+import { SKILL_CATALOG_SERVICE_NAME, type SkillCatalogService } from '@pkg/skills'
 import { discoverTools } from './discover.ts'
 import { buildFsApi, buildShellApi } from './factory.ts'
 import type {
@@ -35,11 +40,10 @@ import type {
   ToolRunContext,
   ToolSettings,
 } from './types.ts'
-import type { SkillCatalog } from '@pkg/skills'
 import {
-  TOOLS_CATALOG_SERVICE_NAME,
-  TOOLS_MANAGER_SERVICE_NAME,
-  TOOLS_SERVICE_NAME,
+  TOOL_CATALOG_SERVICE_NAME,
+  TOOL_MANAGER_SERVICE_NAME,
+  TOOL_REGISTRY_SERVICE_NAME,
 } from './types.ts'
 
 interface ManagerConfig {
@@ -48,22 +52,23 @@ interface ManagerConfig {
   settings?: ToolSettings
   getModels?: () => Promise<Vendor[]>
   referenceReader?: ReferenceReaderApi
-  /** 覆盖写保护实现，由组合根注入（读会话事件判断是否已读过某文件）。 */
-  hasReadFile?: (absolutePath: string) => Promise<boolean>
   /** 应用自身信息快照，供 get_system_info 使用。 */
   systemInfo?: SystemInfo
-  /** 当前 agent 的技能目录，供 load_skill 展开正文。 */
-  skills?: SkillCatalog
 }
 
 export const toolManagerPlugin: PluginObject = {
   name: 'tool-manager',
-  inject: [LLM_SERVICE_NAME, LIM_SERVICE_NAME],
+  inject: [LLM_SERVICE_NAME, LIM_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, SKILL_CATALOG_SERVICE_NAME],
   async apply(ctx, rawConfig) {
     const config = (rawConfig ?? {}) as ManagerConfig
+    const rootDir = config.rootDir
     const llm = ctx.require<LLMService>(LLM_SERVICE_NAME)
     // 图片模型服务：manifest 中 imagePlugin 与本插件并发加载，inject 等待其 provide 后再取。
     const lim = ctx.require<LIMService>(LIM_SERVICE_NAME)
+    // 会话服务：hasReadFile 从活跃会话事件日志查「是否已读过」，数据源归会话域，工具不持有会话状态。
+    const sessionManager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
+    // 技能目录：与 prompt 构建、HTTP 共用同一份单例；外置技能 reload 后这里即刻可见。
+    const skills = ctx.require<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME)
 
     // 用户配置（可热更新）；框架约束来自 Tool 定义本身，不在此处。
     let currentSettings: ToolSettings = config.settings ?? {}
@@ -77,7 +82,7 @@ export const toolManagerPlugin: PluginObject = {
     // 已发现工具（实例化一次，热更新只改过滤策略）。闭包供 registry/catalog 动态读取。
     const discovered: Tool[] = []
 
-    // 注册表只读视图：仅启用项；供 agent-loop 与 ctx.tools 消费。
+    // 注册表只读视图：仅启用项；供循环与 ctx.tools 消费。
     const registry: ToolRegistry = {
       list: () => discovered.filter((t) => effectiveEnabled(t)),
       get: (name) => {
@@ -94,8 +99,8 @@ export const toolManagerPlugin: PluginObject = {
     const runCtx: ToolRunContext = {
       llm,
       lim,
-      fs: config.rootDir ? buildFsApi(config.rootDir) : undefined,
-      shell: config.enableShell === true && config.rootDir !== undefined ? buildShellApi(config.rootDir) : undefined,
+      fs: rootDir ? buildFsApi(rootDir) : undefined,
+      shell: config.enableShell === true && rootDir !== undefined ? buildShellApi(rootDir) : undefined,
       tools: registry,
       pickModel: async (requirement) => {
         const vendors = (await config.getModels?.()) ?? []
@@ -109,9 +114,11 @@ export const toolManagerPlugin: PluginObject = {
         return undefined
       },
       referenceReader: config.referenceReader,
-      hasReadFile: config.hasReadFile,
+      hasReadFile: rootDir
+        ? (absolutePath) => sessionManager.hasReadFile(rootDir, absolutePath)
+        : undefined,
       systemInfo: config.systemInfo,
-      skills: config.skills,
+      skills,
     }
 
     // 发现 + 实例化。每个工厂拿到同一份 ctx，能力构造时绑定。
@@ -130,10 +137,10 @@ export const toolManagerPlugin: PluginObject = {
       favoriteEditable: t.favoriteEditable !== false,
     })
 
-    ctx.provide<ToolRegistry>(TOOLS_SERVICE_NAME, registry)
+    ctx.provide<ToolRegistry>(TOOL_REGISTRY_SERVICE_NAME, registry)
 
     // catalog 含全部已发现工具（含禁用项），供 UI 查看与重新启用。
-    ctx.provide<ToolCatalog>(TOOLS_CATALOG_SERVICE_NAME, {
+    ctx.provide<ToolCatalog>(TOOL_CATALOG_SERVICE_NAME, {
       list: () => discovered.map(toCatalogItem),
       get: (name) => {
         const t = discovered.find((x) => x.name === name)
@@ -142,7 +149,7 @@ export const toolManagerPlugin: PluginObject = {
     })
 
     // 热更新：替换用户配置即可，生效状态下次读取时自动重算。
-    ctx.provide<ToolManager>(TOOLS_MANAGER_SERVICE_NAME, {
+    ctx.provide<ToolManager>(TOOL_MANAGER_SERVICE_NAME, {
       reload(settings) {
         currentSettings = settings
       },

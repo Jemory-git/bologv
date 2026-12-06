@@ -40,7 +40,7 @@ const NODE_MODULES = [
 await rm(out, { recursive: true, force: true })
 await mkdir(out, { recursive: true })
 
-// 1. 主入口 main.ts（含 boot.ts / settings.ts / service/*）
+// 1. 主入口 main.ts（含 boot/ / settings.ts / service/*）
 await build({
   entryPoints: [join(project, 'main.ts')],
   outfile: join(out, 'main.mjs'),

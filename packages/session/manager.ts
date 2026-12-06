@@ -10,7 +10,7 @@
  */
 
 import { mkdir, readdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import type { PluginObject } from '@pkg/cordis'
 import { jsonlStore } from './stores/jsonl.ts'
 import { readSessionMeta, writeSessionMeta } from './meta.ts'
@@ -32,6 +32,12 @@ function genSessionId(): string {
   const ts = Date.now().toString(36)
   const rand = Math.random().toString(36).slice(2, 8)
   return `conv-${ts}-${rand}`
+}
+
+/** 路径归一：相对路径按工作目录展开；Windows 文件系统忽略大小写，比较时一并小写。 */
+function normalizePath(workingDir: string, input: string): string {
+  const absolute = isAbsolute(input) ? resolve(input) : resolve(workingDir, input)
+  return process.platform === 'win32' ? absolute.toLowerCase() : absolute
 }
 
 export interface SessionManagerConfig {
@@ -119,10 +125,12 @@ export const sessionManagerPlugin: PluginObject = {
 
       async summarize(id): Promise<SessionFacts> {
         assertSessionId(id)
-        const title = await this.getTitle(id)
+        const meta = await readSessionMeta(sessionsRoot, id)
+        const title = typeof meta?.title === 'string' && meta.title.trim() !== '' ? meta.title : null
+        const agentId = meta?.agentId ?? ''
         const entry = entries.get(id)
         // 驻留实例的内存事件比文件更新（可能尚未 flush），优先使用。
-        if (entry !== undefined) return factsFromEvents(id, entry.session.events(), title)
+        if (entry !== undefined) return factsFromEvents(id, entry.session.events(), title, agentId)
         return readSessionFacts(sessionsRoot, id)
       },
 
@@ -133,8 +141,10 @@ export const sessionManagerPlugin: PluginObject = {
         return readLogEvents(sessionsRoot, id)
       },
 
-      create() {
+      async create(agentId: string): Promise<{ id: string; session: Session }> {
         const id = genSessionId()
+        // agentId 是会话身份的一部分：先落 meta，再建实例，保证任何已存在的会话都能解析回 agent。
+        await writeSessionMeta(sessionsRoot, id, { agentId })
         const store = jsonlStore({ root: sessionsRoot, id })
         const session = createSession(store, { sessionId: id, onEvent: emitSessionEvent })
         const ready = awaitSessionReady(session)
@@ -143,6 +153,16 @@ export const sessionManagerPlugin: PluginObject = {
         // 失败由后续 ensureLoaded 统一抛出；这里只避免未处理的 rejection。
         void ready.catch(() => {})
         return { id, session }
+      },
+
+      async getAgentId(id): Promise<string> {
+        assertSessionId(id)
+        const meta = await readSessionMeta(sessionsRoot, id)
+        const agentId = meta?.agentId
+        if (typeof agentId !== 'string' || agentId === '') {
+          throw new Error(`会话「${id}」缺少 agentId`)
+        }
+        return agentId
       },
 
       async getTitle(id): Promise<string | null> {
@@ -154,7 +174,8 @@ export const sessionManagerPlugin: PluginObject = {
 
       async rename(id, title): Promise<void> {
         assertSessionId(id)
-        const meta = (await readSessionMeta(sessionsRoot, id)) ?? {}
+        const meta = await readSessionMeta(sessionsRoot, id)
+        if (meta === null) throw new Error(`会话「${id}」缺少 meta.json`)
         await writeSessionMeta(sessionsRoot, id, { ...meta, title })
       },
 
@@ -198,6 +219,29 @@ export const sessionManagerPlugin: PluginObject = {
 
       isRunning(id): boolean {
         return entries.get(id)?.running ?? false
+      },
+
+      async hasReadFile(workingDir, absolutePath) {
+        const id = activeId
+        if (id === null) return false
+        const entry = entries.get(id)
+        if (entry === undefined) return false
+        let events: readonly SessionEvent[]
+        try {
+          events = entry.session.events()
+        } catch {
+          // 活跃会话实例尚未就绪（理论上不会发生在工具执行期），按未读过处理。
+          return false
+        }
+        const target = normalizePath(workingDir, absolutePath)
+        const callIds = new Set<string>()
+        for (const event of events) {
+          if (event.type !== 'tool/call' || event.name !== 'read_file') continue
+          const path = typeof event.args.path === 'string' ? event.args.path : ''
+          if (path !== '' && normalizePath(workingDir, path) === target) callIds.add(event.callId)
+        }
+        if (callIds.size === 0) return false
+        return events.some((event) => event.type === 'tool/result' && event.ok && callIds.has(event.callId))
       },
     }
 

@@ -14,11 +14,13 @@ import Input from '@ui/components/conversation/Input.vue'
 import Body from '@ui/components/conversation/Body.vue'
 import { chat as httpChat } from '@ui/http/chat.ts'
 import { createSession } from '@ui/http/sessions.ts'
+import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useChatStore } from '@ui/stores/chat.ts'
 import { useModelsStore } from '@ui/stores/models.ts'
 import { useStatusStore } from '@ui/stores/status.ts'
 
 //states
+const agents = useAgentsStore()
 const chat = useChatStore()
 const models = useModelsStore()
 const status = useStatusStore()
@@ -44,23 +46,29 @@ async function send(payload: string | { text: string; referencePaths: string[] }
 
   chat.setPending(true)
 
-  // 草稿态（新建后尚未发送）：首条消息发出前才真正创建会话
+  // 草稿态（新建后尚未发送）：首条消息发出前才真正创建会话，并绑定选定的 agent。
   let sessionId = chat.currentSessionId
   if (sessionId === null) {
-    const [, created] = await createSession()
+    const agentId = chat.draftAgentId ?? agents.defaultAgent?.id
+    if (agentId === undefined) {
+      failSend('没有可用的 agent')
+      chat.setPending(false)
+      return
+    }
+    const [, created] = await createSession(agentId)
     if (created.code !== 0) {
       failSend(`创建会话失败：${created.msg || 'unknown error'}`)
       chat.setPending(false)
       return
     }
-    const id = created.data?.id
-    if (id === undefined) {
-      failSend('创建会话失败：响应缺少会话 id')
+    const data = created.data
+    if (data === undefined) {
+      failSend('创建会话失败：响应缺少会话信息')
       chat.setPending(false)
       return
     }
-    sessionId = id
-    chat.openSession(id)
+    sessionId = data.id
+    chat.openSession(data.id, data.agentId)
   }
 
   const [, body] = await httpChat({ text, referencePaths, sessionId })

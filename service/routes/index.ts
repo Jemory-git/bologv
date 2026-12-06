@@ -6,7 +6,7 @@
  */
 
 import type Router from '@koa/router'
-import type { Booted } from '../../boot.ts'
+import type { Booted } from '../context.ts'
 import { healthRouter } from './health.ts'
 import { modelsRouter } from './models.ts'
 import { externalPluginsRouter } from './external-plugins.ts'
@@ -15,6 +15,7 @@ import { referencesRouter } from './references.ts'
 import { settingsRouter } from './settings.ts'
 import { createChatRouter } from './chat.ts'
 import { createSessionsRouter } from './sessions.ts'
+import { createAgentsRouter } from './agents.ts'
 import { createSkillsRouter } from './skills.ts'
 import { createToolsRouter } from './tools.ts'
 
@@ -27,6 +28,7 @@ export function registerApiRoutes(router: Router, bootedPromise: Promise<Booted>
   router.use('/main-plugins', createMainPluginsRouter(bootedPromise).routes())
   router.use('/settings', settingsRouter.routes())
   router.use('/sessions', createSessionsRouter(bootedPromise).routes())
+  router.use('/agents', createAgentsRouter(bootedPromise).routes())
   router.use('/skills', createSkillsRouter(bootedPromise).routes())
   router.use('/tools', createToolsRouter(bootedPromise).routes())
 }

@@ -1,0 +1,65 @@
+/**
+ * agent 定义契约：一个 agent = persona（prompt）+ 编排策略（loopKind / maxSteps）。
+ *
+ * agent 只描述「是谁、怎么想、用哪种循环」，不关心内核插件如何装配——
+ * 运行期目录由 agent-registry 插件构建，静态定义仅登记进 AGENTS。
+ */
+
+import type { LoopKind } from '@pkg/loop'
+import type { SkillMeta } from '@pkg/skills'
+import type { Tool } from '@pkg/tools'
+
+/** prompt 构建输入：工具两份视图 + 运行期环境（工作目录、技能目录）。 */
+export interface SystemPromptInput {
+  callable: readonly Tool[]
+  catalog: readonly Tool[]
+  workingDir: string
+  skills?: readonly SkillMeta[]
+}
+
+/** prompt 构建产物：静态段与动态段分开，由循环决定摆放位置。 */
+export interface SystemPromptParts {
+  static: string
+  dynamic: string
+}
+
+/** agent 定义：纯数据 + 一个 prompt 构建函数，可被静态登记。 */
+export interface AgentDefinition {
+  /** 稳定标识；会话 meta 记录它，恢复会话时据此找回 agent。 */
+  id: string
+  /** 面向用户的名称。 */
+  name: string
+  /** 一句话说明适用场景，供 UI 选择器展示。 */
+  description: string
+  /** 使用的编排范式。 */
+  loopKind: LoopKind
+  /** 单轮最多推理步数。 */
+  maxSteps: number
+  /** 用本 agent 的 prompt 体系构建 static / dynamic。 */
+  buildPrompt(input: SystemPromptInput): SystemPromptParts
+  /**
+   * 本 agent 私有的内置技能源（.md 文本），仅该 agent 可见。
+   * 公共技能走 shared 目录，不挂在这里；解析与合并归 skills 包，agent 只声明来源。
+   */
+  skillSources?: readonly string[]
+}
+
+/** 运行期视图：定义 + 已绑定环境（workingDir / skills）的 prompt 构建器。 */
+export interface AgentRuntime {
+  definition: AgentDefinition
+  /** 绑定 workingDir / skills 后的构建器；循环每步只提供 callable / catalog。 */
+  buildSystemPrompt: (input: { callable: readonly Tool[]; catalog: readonly Tool[] }) => SystemPromptParts
+}
+
+/** agent 目录：agent-registry 插件构造并作为服务提供，路由与循环消费。 */
+export interface AgentRegistry {
+  /** 全部已登记 agent 的定义（UI 选择器用）。 */
+  list(): AgentDefinition[]
+  /** 按 id 取运行期视图；不存在返回 undefined。 */
+  get(id: string): AgentRuntime | undefined
+  /** 默认 agent；新建会话未指定时使用。 */
+  default(): AgentRuntime
+}
+
+/** agent 注册表服务名；由 agent-registry 插件提供。 */
+export const AGENT_REGISTRY_SERVICE_NAME = 'agentRegistry'

@@ -12,8 +12,8 @@
 
 import Router from '@koa/router'
 import type { Skill, SkillCatalogService } from '@pkg/skills'
-import { SKILL_NAME_PATTERN, SKILLS_CATALOG_SERVICE_NAME } from '@pkg/skills'
-import type { Booted } from '../../boot.ts'
+import { SKILL_NAME_PATTERN, SKILL_CATALOG_SERVICE_NAME } from '@pkg/skills'
+import type { Booted } from '../context.ts'
 import type { SkillCreateRequest, SkillPutRequest } from '../../shared/contracts/dto.ts'
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts'
 import { removeUserSkill, writeUserSkill } from '../storage/skills.ts'
@@ -28,7 +28,7 @@ export function createSkillsRouter(bootedPromise: Promise<Booted>) {
 
   const getService = async (): Promise<SkillCatalogService> => {
     const booted = await bootedPromise
-    return booted.root.require<SkillCatalogService>(SKILLS_CATALOG_SERVICE_NAME)
+    return booted.root.require<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME)
   }
 
   // GET / → 目录

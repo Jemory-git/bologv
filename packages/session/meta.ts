@@ -11,6 +11,8 @@ import { join } from 'node:path'
 export interface SessionMeta {
   /** 用户设置的标题；未重命名时不存在。 */
   title?: string
+  /** 所属 agent id；创建会话时写入，之后不变。 */
+  agentId: string
 }
 
 function metaPath(root: string, id: string): string {

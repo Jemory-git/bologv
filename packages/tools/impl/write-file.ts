@@ -2,7 +2,7 @@
  * write_file —— 在工作目录内新建文件或整体覆盖写入。
  *
  * 覆盖保护：文件已存在时必须先用 read_file 读过它，否则拒绝。
- * 读取记录由组合根注入的 hasReadFile 提供（源自本会话事件日志），工具层不持有会话状态。
+ * 读取记录由 toolManager 从 sessionManager 服务取的 hasReadFile 提供（源自本会话事件日志），工具层不持有会话状态。
  */
 
 import { resolve } from 'node:path'

@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 
 import { run, abortStartup } from './electron/run.ts'
 import { startService } from './service/main.ts'
-import { ensureBooted } from './boot.ts'
+import { ensureBooted } from './boot/index.ts'
 
 import type { Server } from 'node:http'
 

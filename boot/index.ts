@@ -1,38 +1,24 @@
 /**
  * 插件树装配：createRoot + 按插件清单逐个 use。
  *
- * 对外暴露 Booted 结构，供 Koa server 和生命周期层消费。
+ * 返回 service/context.ts 定义的 Booted，供 Koa server 和生命周期层消费。
  */
 
-import { isAbsolute, resolve } from 'node:path'
 import { app } from 'electron'
 import { errorMessage } from '@pkg/errors'
-import { createRoot, type Context, type CordisEvents } from '@pkg/cordis'
-import { SESSION_MANAGER_SERVICE_NAME, type SessionEvent, type SessionEvents, type SessionManager } from '@pkg/session'
-import { AGENT_LOOP_SERVICE_NAME, type AgentLoopService } from '@pkg/loop'
+import { createRoot } from '@pkg/cordis'
+import { SESSION_MANAGER_SERVICE_NAME, type SessionManager } from '@pkg/session'
+import { LOOP_REGISTRY_SERVICE_NAME, type LoopRegistry } from '@pkg/loop'
 import { LOG_SERVICE_NAME, type LogLevel, type LogService } from '@pkg/log'
-import { pluginManifest, builtinSkills } from '@pkg/agent-assistant'
-import { createSkillsManager, SKILLS_CATALOG_SERVICE_NAME, type SkillCatalogService } from '@pkg/skills'
-import { loadModelPreferences, loadModels, loadToolSettings, resolveWorkingDir } from './service/storage/index.ts'
-import { readUserSkills } from './service/storage/skills.ts'
-import { APP_PATHS } from './service/paths.ts'
-import { resolveImageEmbeds } from './service/references/image-embed.ts'
-import { inspectReferencePath, readReferenceBytes, readReferenceText } from './service/references/files.ts'
+import { AGENT_REGISTRY_SERVICE_NAME, type AgentRegistry } from '@pkg/agents'
+import { loadModelPreferences, loadModels, loadToolSettings, resolveWorkingDir } from '../service/storage/index.ts'
+import { readUserSkills } from '../service/storage/skills.ts'
+import { APP_PATHS } from '../service/paths.ts'
+import { kernelManifest } from './kernel-manifest.ts'
+import { resolveImageEmbeds } from '../service/references/image-embed.ts'
+import { inspectReferencePath, readReferenceBytes, readReferenceText } from '../service/references/files.ts'
+import type { AppEvents, Booted } from '../service/context.ts'
 import type { ReferenceReaderApi, SystemInfo } from '@pkg/tools'
-
-/** 主进程事件契约：内核事件 + 会话域事件。createRoot 与 Booted.root 共用，监听方免强转。 */
-export type AppEvents = CordisEvents & SessionEvents
-
-export interface Booted {
-  root: Context<AppEvents>
-  sessionManager: SessionManager
-  loop: AgentLoopService
-  plugins: string[]
-  /** 会话根目录；每个会话一个子目录。 */
-  sessionsRoot: string
-  /** 文件类工具的沙箱根目录；启动时确定，IPC 与工具共用这一份。 */
-  workingDir: string
-}
 
 let booting: Promise<Booted> | undefined
 
@@ -81,12 +67,6 @@ async function doBoot(): Promise<Booted> {
   const workingDir = await resolveWorkingDir()
   const sessionsRoot = APP_PATHS.sessionsDir
 
-  // 技能目录：内置（bundle）+ 外置（用户目录）合并成一份运行时目录。
-  // prompt、load_skill、HTTP 三处消费方共用它；写入外置技能后由 HTTP 层触发 reload。
-  const skillsManager = createSkillsManager({ builtin: builtinSkills, loadUser: readUserSkills })
-  await skillsManager.reload()
-  root.provide<SkillCatalogService>(SKILLS_CATALOG_SERVICE_NAME, skillsManager)
-
   // 并发读取持久化配置（boot 时读一次；models 例外——provider 按请求时点读取）
   const toolSettings = await loadToolSettings()
 
@@ -99,31 +79,6 @@ async function doBoot(): Promise<Booted> {
       const data = await readReferenceBytes(reference)
       return data === null ? null : { mime: reference.mime, data: data.toString('base64') }
     },
-  }
-
-  // 覆盖写保护：从活跃会话的事件日志判断「本会话是否已成功读过该文件」。
-  // 工具是单例、不持有会话状态，因此这份查询由组合根注入。
-  const hasReadFile = async (absolutePath: string): Promise<boolean> => {
-    const sessionManager = root.get<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
-    if (sessionManager === undefined) return false
-
-    let events: readonly SessionEvent[]
-    try {
-      events = sessionManager.active.events()
-    } catch {
-      // 没有活跃会话（理论上不会发生在工具执行期），按未读过处理。
-      return false
-    }
-
-    const target = normalizePath(workingDir, absolutePath)
-    const callIds = new Set<string>()
-    for (const event of events) {
-      if (event.type !== 'tool/call' || event.name !== 'read_file') continue
-      const path = typeof event.args.path === 'string' ? event.args.path : ''
-      if (path !== '' && normalizePath(workingDir, path) === target) callIds.add(event.callId)
-    }
-    if (callIds.size === 0) return false
-    return events.some((event) => event.type === 'tool/result' && event.ok && callIds.has(event.callId))
   }
 
   // 应用自身信息：只读快照，供 get_system_info 工具回答「装在哪、配置在哪」。
@@ -139,9 +94,9 @@ async function doBoot(): Promise<Booted> {
     nodeVersion: process.versions.node,
   }
 
-  // 并发启动：每个插件自行 wait(inject)，顺序与加载结果无关。
+  // 并发装配内核插件：每个插件自行 wait(inject)，顺序与加载结果无关。
   await Promise.all(
-    pluginManifest({
+    kernelManifest({
       sessionsRoot,
       logsDir: APP_PATHS.logsDir,
       workingDir,
@@ -150,28 +105,25 @@ async function doBoot(): Promise<Booted> {
       resolveImageEmbeds,
       toolSettings,
       referenceReader,
-      hasReadFile,
       systemInfo,
-      skills: skillsManager,
+      loadUserSkills: readUserSkills,
     }).map((plugin) => root.use(plugin.plugin, plugin.config)),
   )
 
   const sessionManager = root.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
-  const loop = root.require<AgentLoopService>(AGENT_LOOP_SERVICE_NAME)
+  const loops = root.require<LoopRegistry>(LOOP_REGISTRY_SERVICE_NAME)
+  // agent 注册表由 agent-registry 插件装配并作为服务提供；这里只取用。
+  const agents = root.require<AgentRegistry>(AGENT_REGISTRY_SERVICE_NAME)
+
   return {
     root,
     sessionManager,
-    loop,
+    agents,
+    loops,
     plugins: [...plugins],
     workingDir,
     sessionsRoot,
   }
-}
-
-/** 路径归一：相对路径按工作目录展开；Windows 文件系统忽略大小写，比较时一并小写。 */
-function normalizePath(workingDir: string, input: string): string {
-  const absolute = isAbsolute(input) ? resolve(input) : resolve(workingDir, input)
-  return process.platform === 'win32' ? absolute.toLowerCase() : absolute
 }
 
 /** 同一个插件树只启动一次；窗口重建时复用。 */

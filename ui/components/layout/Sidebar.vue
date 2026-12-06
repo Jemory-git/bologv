@@ -13,6 +13,7 @@
   const emit = defineEmits<{
     (e: 'open-model'): void
     (e: 'open-model-preferences'): void
+    (e: 'open-agents'): void
     (e: 'open-tools'): void
     (e: 'open-skills'): void
     (e: 'open-workspace'): void
@@ -25,7 +26,7 @@
     <PanelList />
     <SessionList />
     <SidebarFooter @open-model="emit('open-model')" @open-model-preferences="emit('open-model-preferences')"
-      @open-tools="emit('open-tools')" @open-skills="emit('open-skills')"
+      @open-agents="emit('open-agents')" @open-tools="emit('open-tools')" @open-skills="emit('open-skills')"
       @open-workspace="emit('open-workspace')" />
   </div>
 </template>

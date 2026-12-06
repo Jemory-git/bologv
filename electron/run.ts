@@ -15,7 +15,8 @@ import { errorMessage } from '@pkg/errors'
 import { createWindow, broadcast } from './main/window.ts'
 import { registerIpc } from './main/ipc.ts'
 import { watchPluginSources } from '../service/external-plugins/watch.ts'
-import { teardown, type Booted } from '../boot.ts'
+import { teardown } from '../boot/index.ts'
+import type { Booted } from '../service/context.ts'
 import { IPC } from './types/ipc.ts'
 import type { Server } from 'node:http'
 
@@ -32,7 +33,7 @@ export function run(options: RunOptions): void {
     registerIpc({ uiUrl })
 
     // Cordis 会话事件 → Electron window broadcast
-    // （插件装配事件不进 UI，由 boot.ts 统一写日志。）
+    // （插件装配事件不进 UI，由 boot 统一写日志。）
     options.booted.root.on('session/event', (event) => broadcast(IPC.sessionEvent, event))
 
     // 开发模式：插件源码变动 → 通知渲染进程自动重扫并重载
