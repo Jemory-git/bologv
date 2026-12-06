@@ -6,7 +6,7 @@
  * （例如 resources/plugins 曾在 catalog 与 plugins-watch 各算一遍）。
  *
  * 边界：只做路径推导，不创建目录、不读文件；目录创建由使用方按需执行。
- * 当前生效的工作目录不在这里——那是配置解析结果（见 service/storage/system.ts）。
+ * 目录归属只属于项目：这里没有「当前生效的工作目录」，那是每个项目自己的 path。
  */
 
 import { join } from 'node:path'
@@ -33,10 +33,10 @@ export const APP_PATHS = {
   /** 随应用分发的示例插件目录；打包后位于 asar 内。 */
   bundledPluginsDir: join(installDir, 'resources', 'plugins'),
   /**
-   * 默认工作目录：无配置时的回退值，不代表当前生效目录。
-   * 生效值由 resolveWorkingDir() 推导（配置优先）。
+   * 默认项目目录：默认项目（「独立会话」）的固定目录，由应用托管、不可配置。
+   * 需要别的目录就新建项目——目录只属于项目，不存在「全局工作目录」这一层。
    */
-  defaultWorkingDir: join(app.getPath('documents'), 'bologv'),
+  defaultProjectDir: join(app.getPath('documents'), 'bologv'),
 } as const
 
 export type AppPaths = typeof APP_PATHS

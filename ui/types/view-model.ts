@@ -28,10 +28,11 @@ export type TranscriptRow =
   | { kind: 'tool-run'; calls: ToolCallPair[]; active: boolean }
   | { kind: 'artifacts'; files: ToolArtifact[] }
 
-/** 侧边栏会话条目：后端给出标题与所属 agent，前端只补展示用时间文案。 */
+/** 侧边栏会话条目：后端给出标题、所属 agent 与项目；前端只补展示用时间文案，按 projectId 分组。 */
 export interface SessionSummary {
   id: string
   agentId: string
+  projectId: string
   title: string
   subtitle?: string
 }
@@ -132,7 +133,7 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
  * 从事件里提取本轮产出的文件：只认 tool/result.data.artifacts。
  *
  * 与具体工具解耦 —— 任何工具都可以按 ARTIFACTS_DATA_KEY 上报产出，UI 不问出处。
- * data 来自磁盘日志（可能是旧版本写入的），形状不符的条目逐条跳过，不抛错、不整体丢弃。
+ * data 是自由形状（Record<string, unknown>），逐条校验形状，非法条目跳过、不抛错、不整体丢弃。
  */
 export function extractArtifacts(event: SessionEvent): ToolArtifact[] {
   if (event.type !== 'tool/result') return []

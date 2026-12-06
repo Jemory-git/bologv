@@ -11,8 +11,10 @@ export function getSessions() {
   return http.get<SessionsListResponse>('/api/sessions')
 }
 
-export function createSession(agentId: string) {
-  return http.post<SessionCreateResponse>('/api/sessions', { agentId })
+export function createSession(agentId: string, projectId?: string) {
+  const body: { agentId: string; projectId?: string } = { agentId }
+  if (projectId !== undefined) body.projectId = projectId
+  return http.post<SessionCreateResponse>('/api/sessions', body)
 }
 
 export function getSessionEvents(id: string) {

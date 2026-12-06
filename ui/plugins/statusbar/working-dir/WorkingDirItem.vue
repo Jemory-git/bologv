@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { BRIDGE_SERVICE, type BridgeService } from '@ui/plugins/core/electron-bridge.ts'
-import { useService } from '@ui/use'
+import { useActiveProject } from '@ui/composables/useActiveProject.ts'
 
-const bridge = useService<BridgeService>(BRIDGE_SERVICE)
-const workingDir = computed(() => bridge.bootInfo.value?.workingDir ?? null)
+//states
+const { projectName, projectPath } = useActiveProject()
 </script>
 
 <template>
-  <span class="item" :title="workingDir ?? undefined">{{ workingDir ?? '—' }}</span>
+  <span class="item" :title="projectPath === '' ? projectName : `${projectName}：${projectPath}`">
+    {{ projectPath === '' ? projectName : projectPath }}
+  </span>
 </template>
 
 <style scoped>

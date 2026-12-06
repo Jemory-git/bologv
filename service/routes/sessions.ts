@@ -13,6 +13,7 @@
 import Router from '@koa/router'
 import { isValidSessionId } from '@pkg/session'
 import { ValidationError } from '../errors.ts'
+import { DEFAULT_PROJECT_ID, getProject } from '../storage/index.ts'
 import type { Booted } from '../context.ts'
 import type { SessionCreateRequest, SessionRenameRequest, SessionSummary } from '../../shared/contracts/dto.ts'
 import type { SessionFacts } from '@pkg/session'
@@ -27,14 +28,17 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
   router.get('/', async (ctx: KoaContext) => {
     const booted = await bootedPromise
     const ids = await booted.sessionManager.list()
-    const facts = await Promise.all(ids.map((id) => booted.sessionManager.summarize(id)))
-    const summaries = facts.map(toSummary)
+    // 单个会话 meta 损坏（无法归属项目）不应拖垮整个列表：跳过它，其余照常展示。
+    const results = await Promise.allSettled(ids.map((id) => booted.sessionManager.summarize(id)))
+    const summaries = results
+      .filter((r): r is PromiseFulfilledResult<SessionFacts> => r.status === 'fulfilled')
+      .map((r) => toSummary(r.value))
     // 最近活跃优先；无事件的会话（lastActive=0）按 id（≈ 创建时间）倒序垫底。
     summaries.sort((a, b) => b.lastActive - a.lastActive || b.id.localeCompare(a.id))
     ctx.apiSuccess({ msg: 'ok', data: summaries })
   })
 
-  // POST / — 创建新空会话，绑定 agent（省略则用默认 agent）。
+  // POST / — 创建新空会话，绑定 agent 与项目（均省略时用默认 agent + 默认项目）。
   router.post('/', async (ctx: KoaContext) => {
     const booted = await bootedPromise
     const body = (ctx.request.body ?? {}) as Partial<SessionCreateRequest>
@@ -42,8 +46,16 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     const agent = requested === '' ? booted.agents.default() : booted.agents.get(requested)
     if (agent === undefined) throw new ValidationError(`未知的 agent：${requested}`)
 
-    const created = await booted.sessionManager.create(agent.definition.id)
-    ctx.apiSuccess({ msg: 'ok', data: { id: created.id, agentId: agent.definition.id } })
+    const requestedProject = typeof body.projectId === 'string' ? body.projectId.trim() : ''
+    let projectId = DEFAULT_PROJECT_ID
+    if (requestedProject !== '') {
+      const project = await getProject(requestedProject)
+      if (project === undefined) throw new ValidationError(`未知的项目：${requestedProject}`)
+      projectId = project.id
+    }
+
+    const created = await booted.sessionManager.create(agent.definition.id, projectId)
+    ctx.apiSuccess({ msg: 'ok', data: { id: created.id, agentId: agent.definition.id, projectId } })
   })
 
   // GET /:id/events — 读取指定会话的完整事件历史（驻留实例优先，其次只读文件）。
@@ -111,6 +123,7 @@ function toSummary(facts: SessionFacts): SessionSummary {
   return {
     id: facts.id,
     agentId: facts.agentId,
+    projectId: facts.projectId,
     title: facts.title ?? fallbackTitle,
     lastActive: facts.lastActive,
     preview: truncate(facts.lastPreview, 80),

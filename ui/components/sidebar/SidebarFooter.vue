@@ -37,7 +37,6 @@ const emit = defineEmits<{
   (e: 'open-agents'): void
   (e: 'open-tools'): void
   (e: 'open-skills'): void
-  (e: 'open-workspace'): void
 }>()
 
 function handleItem(name: string): void {
@@ -47,7 +46,6 @@ function handleItem(name: string): void {
   else if (name === 'agents') emit('open-agents')
   else if (name === 'tools') emit('open-tools')
   else if (name === 'skills') emit('open-skills')
-  else if (name === 'workspace') emit('open-workspace')
   // TODO: system prompt 配置
 }
 </script>
@@ -76,9 +74,6 @@ function handleItem(name: string): void {
       </button>
       <button type="button" class="item" role="menuitem" @click="handleItem('skills')">
         Skills
-      </button>
-      <button type="button" class="item" role="menuitem" @click="handleItem('workspace')">
-        配置工作目录
       </button>
       <button type="button" class="item" role="menuitem" @click="handleItem('system')">
         配置 System Prompt

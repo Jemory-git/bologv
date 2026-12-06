@@ -24,6 +24,7 @@ import { isValidSessionId } from '@pkg/session'
 import type { Booted } from '../context.ts'
 import { ConflictError, ValidationError } from '../errors.ts'
 import { resolveDefaultModelRef } from '../storage/index.ts'
+import { resolveWorkingDirForSession } from '../working-dir.ts'
 import { assertReferencesUsable } from '../references/validate.ts'
 import { snapshotImageReferences } from '../references/snapshot.ts'
 import { MAX_REFERENCE_PATHS } from '../references/files.ts'
@@ -78,10 +79,13 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     }
 
     try {
+      // 按本轮会话解析工作目录：prompt 显示的目录须与工具沙箱根一致；
+      // 上面 switchActive(sessionId) 已确保活跃会话即本会话。
+      const workingDir = await resolveWorkingDirForSession(booted.sessionManager, sessionId)
       await loop.run({ text, references: referencesWithSnapshots }, {
         modelRef,
         maxSteps: agent.definition.maxSteps,
-        buildSystemPrompt: agent.buildSystemPrompt,
+        buildSystemPrompt: (input) => agent.buildSystemPrompt({ ...input, workingDir }),
       })
       ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
     } finally {

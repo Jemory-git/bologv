@@ -12,12 +12,13 @@ import { readSessionMeta } from './meta.ts'
 import { LOG_FILE_NAME, parseLog } from './stores/jsonl.ts'
 import type { SessionEvent, SessionFacts } from './types.ts'
 
-/** 从事件数组推导摘要事实；title 与 agentId 由调用方提供（meta 中的用户标题与所属 agent）。 */
+/** 从事件数组推导摘要事实；title / agentId / projectId 由调用方提供（取自 meta）。 */
 export function factsFromEvents(
   id: string,
   events: readonly SessionEvent[],
   title: string | null,
   agentId: string,
+  projectId: string,
 ): SessionFacts {
   let firstUserText: string | null = null
   let lastPreview = ''
@@ -32,7 +33,7 @@ export function factsFromEvents(
     }
   }
 
-  return { id, title, agentId, firstUserText, lastPreview, lastActive }
+  return { id, title, agentId, projectId, firstUserText, lastPreview, lastActive }
 }
 
 /** 只读读取整个日志；文件不存在时返回空数组。不持锁。 */
@@ -41,12 +42,13 @@ export async function readLogEvents(root: string, id: string): Promise<SessionEv
   return parseLog(text)
 }
 
-/** 直接从磁盘推导摘要：不创建实例、不持锁。 */
+/** 直接从磁盘推导摘要：不创建实例、不持锁。meta.json 缺失/损坏视为数据损坏并抛错。 */
 export async function readSessionFacts(root: string, id: string): Promise<SessionFacts> {
   const [meta, events] = await Promise.all([
     readSessionMeta(root, id),
     readLogEvents(root, id),
   ])
-  const title = typeof meta?.title === 'string' && meta.title.trim() !== '' ? meta.title : null
-  return factsFromEvents(id, events, title, meta?.agentId ?? '')
+  if (meta === null) throw new Error(`会话「${id}」缺少有效的 meta.json`)
+  const title = typeof meta.title === 'string' && meta.title.trim() !== '' ? meta.title : null
+  return factsFromEvents(id, events, title, meta.agentId, meta.projectId)
 }

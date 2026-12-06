@@ -33,13 +33,12 @@ export interface IpcOptions {
 }
 
 export function registerIpc(options: IpcOptions): void {
-  // boot：Electron 相关信息（workingDir、plugins 列表等）
+  // boot：Electron 相关信息（plugins 列表、会话根目录）
   ipcMain.handle(IPC.boot, async (): Promise<BootInfo> => {
     const booted = await ensureBooted()
     return {
       plugins: booted.plugins,
       sessionsRoot: booted.sessionsRoot,
-      workingDir: booted.workingDir,
     }
   })
 

@@ -34,6 +34,9 @@ function genSessionId(): string {
   return `conv-${ts}-${rand}`
 }
 
+/** 会话暂存目录名：与 meta.json、事件日志同处一个会话目录下。 */
+const SCRATCH_DIR_NAME = 'scratch'
+
 /** 路径归一：相对路径按工作目录展开；Windows 文件系统忽略大小写，比较时一并小写。 */
 function normalizePath(workingDir: string, input: string): string {
   const absolute = isAbsolute(input) ? resolve(input) : resolve(workingDir, input)
@@ -96,6 +99,21 @@ export const sessionManagerPlugin: PluginObject = {
       await entry.session.close()
     }
 
+    /** 磁盘与缓存里已知的全部会话 id；新会话在前。 */
+    async function listSessionIds(): Promise<string[]> {
+      const seen = new Set(entries.keys())
+      try {
+        const names = await readdir(sessionsRoot)
+        for (const name of names) {
+          if (isValidSessionId(name)) seen.add(name)
+        }
+      } catch (error) {
+        // 目录读取失败时降级为「仅缓存」，但要留痕，便于排查。
+        console.warn('[session] 读取会话目录失败，回退到缓存：', error)
+      }
+      return [...seen].sort((a, b) => b.localeCompare(a))
+    }
+
     const sessionManager: SessionManager = {
       get activeId(): string {
         if (activeId === null) throw new Error('会话管理器：当前没有活跃会话')
@@ -109,28 +127,22 @@ export const sessionManagerPlugin: PluginObject = {
         return entry.session
       },
 
-      async list(): Promise<string[]> {
-        const seen = new Set(entries.keys())
-        try {
-          const names = await readdir(sessionsRoot)
-          for (const name of names) {
-            if (isValidSessionId(name)) seen.add(name)
-          }
-        } catch (error) {
-          // 目录读取失败时降级为「仅缓存」，但要留痕，便于排查。
-          console.warn('[session] 读取会话目录失败，回退到缓存：', error)
-        }
-        return [...seen].sort((a, b) => b.localeCompare(a))
+      getActiveId(): string | null {
+        return activeId
+      },
+
+      list(): Promise<string[]> {
+        return listSessionIds()
       },
 
       async summarize(id): Promise<SessionFacts> {
         assertSessionId(id)
         const meta = await readSessionMeta(sessionsRoot, id)
-        const title = typeof meta?.title === 'string' && meta.title.trim() !== '' ? meta.title : null
-        const agentId = meta?.agentId ?? ''
+        if (meta === null) throw new Error(`会话「${id}」缺少有效的 meta.json`)
+        const title = typeof meta.title === 'string' && meta.title.trim() !== '' ? meta.title : null
         const entry = entries.get(id)
         // 驻留实例的内存事件比文件更新（可能尚未 flush），优先使用。
-        if (entry !== undefined) return factsFromEvents(id, entry.session.events(), title, agentId)
+        if (entry !== undefined) return factsFromEvents(id, entry.session.events(), title, meta.agentId, meta.projectId)
         return readSessionFacts(sessionsRoot, id)
       },
 
@@ -141,10 +153,10 @@ export const sessionManagerPlugin: PluginObject = {
         return readLogEvents(sessionsRoot, id)
       },
 
-      async create(agentId: string): Promise<{ id: string; session: Session }> {
+      async create(agentId: string, projectId: string): Promise<{ id: string; session: Session }> {
         const id = genSessionId()
-        // agentId 是会话身份的一部分：先落 meta，再建实例，保证任何已存在的会话都能解析回 agent。
-        await writeSessionMeta(sessionsRoot, id, { agentId })
+        // agentId / projectId 是会话身份的一部分：先落 meta，再建实例，保证任何已存在的会话都能解析回去。
+        await writeSessionMeta(sessionsRoot, id, { agentId, projectId })
         const store = jsonlStore({ root: sessionsRoot, id })
         const session = createSession(store, { sessionId: id, onEvent: emitSessionEvent })
         const ready = awaitSessionReady(session)
@@ -163,6 +175,31 @@ export const sessionManagerPlugin: PluginObject = {
           throw new Error(`会话「${id}」缺少 agentId`)
         }
         return agentId
+      },
+
+      async getProjectId(id): Promise<string> {
+        assertSessionId(id)
+        const meta = await readSessionMeta(sessionsRoot, id)
+        if (meta === null) throw new Error(`会话「${id}」缺少有效的 meta.json`)
+        return meta.projectId
+      },
+
+      async listProjectSessions(projectId): Promise<string[]> {
+        const ids: string[] = []
+        for (const id of await listSessionIds()) {
+          const meta = await readSessionMeta(sessionsRoot, id)
+          // meta 不可读（缺失或字段不合法）时无从判定归属，跳过：单条坏数据不应阻断批量操作。
+          if (meta === null || meta.projectId !== projectId) continue
+          ids.push(id)
+        }
+        return ids
+      },
+
+      async ensureScratchDir(id): Promise<string> {
+        assertSessionId(id)
+        const dir = join(sessionsRoot, id, SCRATCH_DIR_NAME)
+        await mkdir(dir, { recursive: true })
+        return dir
       },
 
       async getTitle(id): Promise<string | null> {

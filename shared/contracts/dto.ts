@@ -84,6 +84,8 @@ export interface SessionSummary {
   id: string
   /** 所属 agent id；会话身份的一部分。 */
   agentId: string
+  /** 所属项目 id；会话身份的一部分。 */
+  projectId: string
   /** 展示标题：用户重命名 > 首条用户消息 > 「会话 xxxxxx」。 */
   title: string
   /** 最后一条事件的时间（epoch ms）；0 表示无事件。 */
@@ -92,15 +94,18 @@ export interface SessionSummary {
   preview: string
 }
 
-/** POST /api/sessions 请求体：可选指定 agent，省略时用默认 agent。 */
+/** POST /api/sessions 请求体：可选指定 agent / 项目，省略时用默认 agent 与默认项目。 */
 export interface SessionCreateRequest {
   agentId?: string
+  projectId?: string
 }
 
 export interface SessionCreateResponse {
   id: string
   /** 该会话绑定的 agent；创建时确定，之后不变。 */
   agentId: string
+  /** 该会话绑定的项目；创建时确定，之后不变。 */
+  projectId: string
 }
 
 export interface SessionRenameRequest {
@@ -122,6 +127,57 @@ export interface SessionEventsResponse {
   /** 会话绑定的 agent；切换会话时前端据此展示当前 agent。 */
   agentId: string
   events: SessionEvent[]
+}
+
+// —— Projects ——
+
+/**
+ * 默认项目 id：始终存在、不可删除，未指定项目的会话归它。
+ * 从会话契约透出，UI 不必再认 @pkg 路径（也避免把会话的 node:fs 实现拉进浏览器包）。
+ */
+export { DEFAULT_PROJECT_ID } from '@pkg/session/types.ts'
+
+/**
+ * 默认项目的显示名。
+ *
+ * 默认项目由系统托管（不可删除、不可重命名），其名称因此不是用户数据，
+ * 而与 id 一样属于内置定义：service 创建时写入、加载时同步，UI 在列表未加载时用同一常量兜底。
+ */
+export const DEFAULT_PROJECT_NAME = '独立会话'
+
+/** 项目信息：一个工作目录的命名锚点，会话通过 projectId 绑定。 */
+export interface ProjectInfo {
+  id: string
+  name: string
+  /** 工作目录绝对路径；fs 沙箱根 + shell cwd + prompt 工作目录同源。 */
+  path: string
+  createdAt: number
+}
+
+export type ProjectsListResponse = ProjectInfo[]
+
+/** POST /api/projects 请求体：名称非空、路径必须是已存在的绝对目录。 */
+export interface ProjectCreateRequest {
+  name: string
+  path: string
+}
+
+export interface ProjectCreateResponse {
+  project: ProjectInfo
+}
+
+export interface ProjectRenameRequest {
+  name: string
+}
+
+export interface ProjectRenameResponse {
+  project: ProjectInfo
+}
+
+export interface ProjectDeleteResponse {
+  id: string
+  /** 随项目一并删除的会话 id 列表（删项目即删其下会话，不保留）。 */
+  removedSessionIds: string[]
 }
 
 // —— Agents ——
@@ -195,23 +251,6 @@ export interface PluginSettingsPutRequest {
 
 export interface PluginSettingsPutResponse {
   ok: true
-}
-
-// —— Workspace ——
-
-export interface WorkspaceSettingsResponse {
-  /** 当前生效的工作目录（配置值不可用时为默认目录）。 */
-  workingDir: string
-}
-
-export interface WorkspaceSettingsPutRequest {
-  workingDir: string
-}
-
-export interface WorkspaceSettingsPutResponse {
-  ok: true
-  /** 已保存的规范化绝对路径。 */
-  workingDir: string
 }
 
 // —— Health ——

@@ -10,6 +10,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useChatStore } from '@ui/stores/chat.ts'
 import { useModelsStore } from '@ui/stores/models.ts'
+import { useProjectsStore } from '@ui/stores/projects.ts'
 import { useSessionsStore } from '@ui/stores/sessions.ts'
 import { useToolsStore } from '@ui/stores/tools.ts'
 import { useSessionRestore } from '@ui/use/session-restore.ts'
@@ -26,17 +27,32 @@ import ModelModal from './views/ModelModal.vue'
 import ModelPreferencesModal from './views/ModelPreferencesModal.vue'
 import SkillsModal from './views/SkillsModal.vue'
 import ToolsModal from './views/ToolsModal.vue'
-import WorkspaceModal from './views/WorkspaceModal.vue'
+import ProjectModal from './views/ProjectModal.vue'
 
 //states
 const agents = useAgentsStore()
 const chat = useChatStore()
 const models = useModelsStore()
+const projects = useProjectsStore()
 const sessions = useSessionsStore()
 const tools = useToolsStore()
 
-type ModalKind = 'model' | 'model-preferences' | 'agents' | 'tools' | 'skills' | 'workspace' | null
+type ModalKind =
+  | 'model'
+  | 'model-preferences'
+  | 'agents'
+  | 'tools'
+  | 'skills'
+  | 'project'
+  | null
 const activeModal = ref<ModalKind>(null)
+
+//methods
+/** 新建项目后：把尚未发送的草稿会话锚定到它，再关闭弹窗（已打开的会话不受影响）。 */
+function onProjectCreated(projectId: string): void {
+  chat.anchorDraftProject(projectId)
+  activeModal.value = null
+}
 
 //hooks
 useSessionRestore()
@@ -44,6 +60,7 @@ useSessionRestore()
 onMounted(() => {
   void agents.load()
   void models.load()
+  void projects.load()
   // 对话区展示工具名依赖 catalog 里的 uiName；配置页会再拉一次 settings。
   void tools.loadCatalog()
 })
@@ -71,7 +88,7 @@ watch(
     <template #sidebar>
       <Sidebar @open-model="activeModal = 'model'" @open-model-preferences="activeModal = 'model-preferences'"
         @open-agents="activeModal = 'agents'" @open-tools="activeModal = 'tools'" @open-skills="activeModal = 'skills'"
-        @open-workspace="activeModal = 'workspace'" />
+        @create-project="activeModal = 'project'" />
     </template>
     <Main />
     <template #statusbar>
@@ -101,7 +118,7 @@ watch(
     <SkillsModal />
   </Modal>
 
-  <Modal v-if="activeModal === 'workspace'" title="配置工作目录" @close="activeModal = null">
-    <WorkspaceModal />
+  <Modal v-if="activeModal === 'project'" title="新建项目" @close="activeModal = null">
+    <ProjectModal @close="activeModal = null" @created="onProjectCreated" />
   </Modal>
 </template>

@@ -15,7 +15,7 @@ import environment from './environment.md'
 import toolCatalog from './tool-catalog.md'
 import skillCatalog from './skill-catalog.md'
 
-import { QUERY_CAPABILITIES_TOOL_NAME } from '@pkg/tools'
+import { QUERY_CAPABILITIES_TOOL_NAME, resolveShell } from '@pkg/tools'
 import type { SkillMeta } from '@pkg/skills'
 import type { Tool } from '@pkg/tools'
 import type { SystemPromptInput, SystemPromptParts } from '../../types.ts'
@@ -33,6 +33,7 @@ export function buildSystemPrompt(input: SystemPromptInput): SystemPromptParts {
   const skillCatalogText = renderSkillCatalog(input.skills ?? [])
   const values: Record<string, string> = {
     platform: process.platform,
+    shell: resolveShell().label,
     today: new Date().toISOString().slice(0, 10),
     workingDir: input.workingDir,
     toolCatalog: renderToolCatalog(input),

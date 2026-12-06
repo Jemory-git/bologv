@@ -6,10 +6,12 @@
  *   - shell：以 rootDir 为工作目录执行，默认 30s 超时，输出截断 20KB
  */
 
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { resolve } from 'node:path'
 import { execFile } from 'node:child_process'
 import { readFile, realpath, stat, writeFile, mkdir, readdir } from 'node:fs/promises'
 import { promisify } from 'node:util'
+import { isInside, resolveWithin } from './paths.ts'
+import { resolveShell } from './shell.ts'
 import type { ToolFsApi, ToolShellApi } from './types.ts'
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024     // 2MB
@@ -23,20 +25,8 @@ const execFileAsync = promisify(execFile)
 
 // —— 路径安全检查 ——
 
-/** target 是否位于 root 之内（含 root 自身）。 */
-function isInside(root: string, target: string): boolean {
-  const rel = relative(root, target)
-  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
-}
-
-function resolveSafe(rootDir: string, relPath: string): string {
-  if (typeof relPath !== 'string' || relPath.trim() === '') {
-    throw new Error('路径必须是非空字符串')
-  }
-  const absolute = resolve(rootDir, relPath)
-  if (!isInside(rootDir, absolute)) throw new Error(`路径超出沙箱范围：${relPath}`)
-  return absolute
-}
+/** 沙箱标签，用于越界报错文案。 */
+const SANDBOX_LABEL = '沙箱'
 
 async function verifyRealPath(rootDir: string, absolute: string): Promise<void> {
   // 解析符号链接后再校验一次，防止链接把读取带出沙箱。
@@ -47,14 +37,30 @@ async function verifyRealPath(rootDir: string, absolute: string): Promise<void> 
 
 // —— FS API ——
 
-export function buildFsApi(rootDir: string): ToolFsApi {
-  const resolvedRoot = resolve(rootDir)
+/**
+ * 构造动态沙箱 fs：rootDir 不再焊死在构造时，而是每次操作时解析当前活跃会话的项目目录。
+ *
+ * 设计要点：
+ *   - getRootDir 每次调用返回最新根（切换项目/会话后即刻生效，无需重启）。
+ *   - lastRoot 缓存最近一次解析值，fs.rootDir getter 同步返回它——供 write-file / img-gen
+ *     在调用 fs 方法前算绝对路径用；方法执行时会重新解析并刷新缓存，保证实际操作落在最新根。
+ *   - initialRoot 是构造时的预解析值，确保首次访问 fs.rootDir（方法尚未执行时）非空。
+ */
+export function buildFsApi(getRootDir: () => Promise<string>, initialRoot: string): ToolFsApi {
+  let lastRoot = resolve(initialRoot)
+  const resolveRoot = async (): Promise<string> => {
+    lastRoot = resolve(await getRootDir())
+    return lastRoot
+  }
 
   return {
-    rootDir: resolvedRoot,
+    get rootDir(): string {
+      return lastRoot
+    },
 
     async readText(relPath) {
-      const absolute = resolveSafe(resolvedRoot, relPath)
+      const resolvedRoot = await resolveRoot()
+      const absolute = resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
       await verifyRealPath(resolvedRoot, absolute)
       const info = await stat(absolute)
       if (info.size > MAX_FILE_BYTES) {
@@ -66,7 +72,8 @@ export function buildFsApi(rootDir: string): ToolFsApi {
     },
 
     async readAsBase64(relPath) {
-      const absolute = resolveSafe(resolvedRoot, relPath)
+      const resolvedRoot = await resolveRoot()
+      const absolute = resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
       await verifyRealPath(resolvedRoot, absolute)
       const info = await stat(absolute)
       if (info.size > MAX_FILE_BYTES) {
@@ -78,14 +85,16 @@ export function buildFsApi(rootDir: string): ToolFsApi {
     },
 
     async writeText(relPath, content) {
-      const absolute = resolveSafe(resolvedRoot, relPath)
+      const resolvedRoot = await resolveRoot()
+      const absolute = resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
       const parent = resolve(absolute, '..')
       await mkdir(parent, { recursive: true })
       await writeFile(absolute, content, 'utf-8')
     },
 
     async writeBinary(relPath, base64) {
-      const absolute = resolveSafe(resolvedRoot, relPath)
+      const resolvedRoot = await resolveRoot()
+      const absolute = resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
       const parent = resolve(absolute, '..')
       await mkdir(parent, { recursive: true })
       // base64 入参（不带 data URL 前缀）；非合法 base64 交给 Buffer 抛错，不静默吞掉。
@@ -93,14 +102,18 @@ export function buildFsApi(rootDir: string): ToolFsApi {
     },
 
     async listDir(relPath) {
-      const absolute = resolveSafe(resolvedRoot, relPath)
+      const resolvedRoot = await resolveRoot()
+      // 空串表示根目录：walkFiles 从 '' 起遍历，必须能列出根，否则整个扫描静默返回空。
+      // 不交给 resolveSafe——它对空串抛「路径必须是非空字符串」，那是针对读具体文件的约束。
+      const absolute = relPath.trim() === '' ? resolvedRoot : resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
       await verifyRealPath(resolvedRoot, absolute)
       const entries = await readdir(absolute, { withFileTypes: true })
       return entries.map((e) => ({ name: e.name, isDir: e.isDirectory() }))
     },
 
     async stat(relPath) {
-      const absolute = resolveSafe(resolvedRoot, relPath)
+      const resolvedRoot = await resolveRoot()
+      const absolute = resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
       await verifyRealPath(resolvedRoot, absolute)
       const info = await stat(absolute)
       return { size: info.size, isDir: info.isDirectory(), modified: info.mtimeMs }
@@ -132,12 +145,15 @@ type ExecFailure = NodeJS.ErrnoException & {
   code?: string | number
 }
 
-export function buildShellApi(cwd: string): ToolShellApi {
+export function buildShellApi(getCwd: () => Promise<string>): ToolShellApi {
   return {
     async exec(command, options = {}) {
+      // cwd 每次执行时解析：与 fs 沙箱同根，切换项目后即刻落在新目录，无需重启。
+      const cwd = await getCwd()
       const timeout = options.timeoutMs ?? DEFAULT_SHELL_TIMEOUT
       try {
-        // shell: true —— 命令整体交给系统 shell 解释，支持管道、重定向、&& 与带引号的参数。
+        // shell —— 固定为解析出的 bash / PowerShell（见 shell.ts），不再落到 cmd.exe，
+        // 避免 cmd 与 Unix 同名命令的语义歧义。命令整体交给它解释，支持管道、重定向、&& 与带引号参数。
         // cwd —— 与 fs 沙箱同根，模型在 shell 与 fs 工具中看到的是同一个坐标系。
         // encoding: 'buffer' —— 输出编码由 decodeOutput 判断，不预设 UTF-8。
         const { stdout, stderr } = await execFileAsync(command, {
@@ -145,7 +161,7 @@ export function buildShellApi(cwd: string): ToolShellApi {
           cwd,
           encoding: 'buffer',
           maxBuffer: MAX_SHELL_CAPTURE,
-          shell: true,
+          shell: resolveShell().path,
           windowsHide: true,
         })
         return { stdout: truncate(decodeOutput(stdout)), stderr: truncate(decodeOutput(stderr)), exitCode: 0 }

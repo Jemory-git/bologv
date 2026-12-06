@@ -13,16 +13,25 @@ export interface SessionMeta {
   title?: string
   /** 所属 agent id；创建会话时写入，之后不变。 */
   agentId: string
+  /** 所属项目 id；创建会话时写入，之后不变。必需字段，缺失即视为损坏。 */
+  projectId: string
 }
 
 function metaPath(root: string, id: string): string {
   return join(root, id, 'meta.json')
 }
 
-/** 读取元数据；文件不存在或内容非法时返回 null。 */
+/** 读取元数据；文件不存在、JSON 非法或缺必需字段（agentId / projectId）时返回 null。 */
 export async function readSessionMeta(root: string, id: string): Promise<SessionMeta | null> {
   try {
-    return JSON.parse(await readFile(metaPath(root, id), 'utf8')) as SessionMeta
+    const raw = JSON.parse(await readFile(metaPath(root, id), 'utf8')) as Partial<SessionMeta>
+    if (typeof raw?.agentId !== 'string' || typeof raw.projectId !== 'string' || raw.projectId === '') return null
+    const meta: SessionMeta = {
+      agentId: raw.agentId,
+      projectId: raw.projectId,
+    }
+    if (raw.title !== undefined) meta.title = raw.title
+    return meta
   } catch {
     return null
   }

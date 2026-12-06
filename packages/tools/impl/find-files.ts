@@ -36,20 +36,24 @@ export const findFiles: ToolFactory = (ctx) => ({
     const maxResults = clampMaxResults(Number(args.maxResults ?? DEFAULT_MAX_RESULTS))
 
     const matches = globMatcher(pattern)
-    const results: string[] = []
+    const structured: { path: string; size: number }[] = []
+    const lines: string[] = []
     await walkFiles(fs, scope, async (relPath) => {
       if (matches(relPath)) {
         const info = await fs.stat(relPath).catch(() => null)
-        results.push(info === null ? relPath : `${relPath} (${formatSize(info.size)})`)
+        structured.push({ path: relPath, size: info?.size ?? 0 })
+        lines.push(info === null ? relPath : `${relPath} (${formatSize(info.size)})`)
       }
-      return results.length < maxResults
+      return lines.length < maxResults
     })
 
-    if (results.length === 0) return `工作目录下没有匹配 "${pattern}" 的文件`
-    const body = results.join('\n')
-    return results.length >= maxResults
+    if (lines.length === 0) return `工作目录下没有匹配 "${pattern}" 的文件`
+    const body = lines.join('\n')
+    const content = lines.length >= maxResults
       ? `${body}\n（已达到 ${maxResults} 条上限，可用更精确的 pattern 或 path 缩小范围）`
       : body
+    // content 给普通调用（人类可读）；structured 给 execute_code 沙箱（免解析的数组）。
+    return { content, data: { structured } }
   },
 })
 

@@ -11,8 +11,9 @@ import { SESSION_MANAGER_SERVICE_NAME, type SessionManager } from '@pkg/session'
 import { LOOP_REGISTRY_SERVICE_NAME, type LoopRegistry } from '@pkg/loop'
 import { LOG_SERVICE_NAME, type LogLevel, type LogService } from '@pkg/log'
 import { AGENT_REGISTRY_SERVICE_NAME, type AgentRegistry } from '@pkg/agents'
-import { loadModelPreferences, loadModels, loadToolSettings, resolveWorkingDir } from '../service/storage/index.ts'
+import { defaultProjectDir, loadModelPreferences, loadModels, loadToolSettings } from '../service/storage/index.ts'
 import { readUserSkills } from '../service/storage/skills.ts'
+import { resolveWorkingDirForSession } from '../service/working-dir.ts'
 import { APP_PATHS } from '../service/paths.ts'
 import { kernelManifest } from './kernel-manifest.ts'
 import { resolveImageEmbeds } from '../service/references/image-embed.ts'
@@ -64,8 +65,19 @@ async function doBoot(): Promise<Booted> {
     bootLog('debug', '会话事件已落盘', { reason })
   })
 
-  const workingDir = await resolveWorkingDir()
+  // 默认项目目录：无活跃会话时的回退值。目录只属于项目，不存在全局工作目录配置。
+  const defaultWorkingDir = await defaultProjectDir()
   const sessionsRoot = APP_PATHS.sessionsDir
+  // 间接层：tool-manager 在 root.use 期间（sessionManager 尚未 require）就会预解析初始沙箱根，
+  // 故用 holder 延后绑定 sessionManager；无活跃会话时回退默认项目目录。
+  let sessionManagerRef: SessionManager | null = null
+  const getActiveWorkingDir = async (): Promise<string> => {
+    const sm = sessionManagerRef
+    if (sm === null) return defaultWorkingDir
+    const activeId = sm.getActiveId()
+    if (activeId === null) return defaultWorkingDir
+    return resolveWorkingDirForSession(sm, activeId)
+  }
 
   // 并发读取持久化配置（boot 时读一次；models 例外——provider 按请求时点读取）
   const toolSettings = await loadToolSettings()
@@ -87,7 +99,6 @@ async function doBoot(): Promise<Booted> {
     installDir: APP_PATHS.installDir,
     settingsDir: APP_PATHS.settingsDir,
     sessionsDir: sessionsRoot,
-    workingDir,
     platform: process.platform,
     arch: process.arch,
     electronVersion: process.versions.electron ?? '',
@@ -99,7 +110,7 @@ async function doBoot(): Promise<Booted> {
     kernelManifest({
       sessionsRoot,
       logsDir: APP_PATHS.logsDir,
-      workingDir,
+      getWorkingDir: getActiveWorkingDir,
       getVendors: loadModels,
       getModelPreferences: loadModelPreferences,
       resolveImageEmbeds,
@@ -111,6 +122,8 @@ async function doBoot(): Promise<Booted> {
   )
 
   const sessionManager = root.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
+  // 绑定 holder：此后 getActiveWorkingDir 能解析活跃会话的项目目录。
+  sessionManagerRef = sessionManager
   const loops = root.require<LoopRegistry>(LOOP_REGISTRY_SERVICE_NAME)
   // agent 注册表由 agent-registry 插件装配并作为服务提供；这里只取用。
   const agents = root.require<AgentRegistry>(AGENT_REGISTRY_SERVICE_NAME)
@@ -121,7 +134,6 @@ async function doBoot(): Promise<Booted> {
     agents,
     loops,
     plugins: [...plugins],
-    workingDir,
     sessionsRoot,
   }
 }

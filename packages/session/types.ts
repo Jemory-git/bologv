@@ -8,6 +8,12 @@
  * SessionManager 是唯一挂进 Cordis 的服务，负责按 id 产生 / 缓存 / 切换活跃会话。
  */
 
+/**
+ * 默认项目 id：固定值，不可删除。未选项目就新建的会话归它。
+ * 与 service/storage/projects.ts 同源——这里是唯一常量定义处，storage 从本包引入。
+ */
+export const DEFAULT_PROJECT_ID = 'default'
+
 import type { ProviderState } from '@pkg/models/language/types.ts'
 import type { ReferenceMeta } from './references.ts'
 
@@ -95,6 +101,8 @@ export interface SessionFacts {
   id: string
   /** 所属 agent id；会话身份的一部分。 */
   agentId: string
+  /** 所属项目 id；会话身份的一部分，创建时确定，之后不变。 */
+  projectId: string
   /** meta.json 中的用户标题；未重命名为 null。 */
   title: string | null
   /** 首条用户消息原文；没有用户消息时为 null。 */
@@ -119,16 +127,33 @@ export interface SessionManager {
   readonly activeId: string
   /** 当前活跃会话实例；切换后必然已加载。 */
   readonly active: Session
+  /** 安全读取活跃会话 id；未进入任何会话时返回 null（不抛错，供运行时目录解析等场景使用）。 */
+  getActiveId(): string | null
   /** 磁盘上所有会话 id（扫描 sessions 目录，合并已创建未落盘的实例）。 */
   list(): Promise<string[]>
   /** 只读摘要：有驻留实例时读内存事件，否则直接读日志。 */
   summarize(id: string): Promise<SessionFacts>
   /** 只读事件：有驻留实例时返回内存视图，否则直接读日志（不创建实例、不持锁）。 */
   readEvents(id: string): Promise<readonly SessionEvent[]>
-  /** 创建新会话：生成唯一 id，并绑定所属 agent。 */
-  create(agentId: string): Promise<{ id: string; session: Session }>
-  /** 读取会话所属 agent；缺失视为数据损坏并抛错（开发阶段不保留无 agentId 的会话）。 */
+  /** 创建新会话：生成唯一 id，并绑定所属 agent 与项目。 */
+  create(agentId: string, projectId: string): Promise<{ id: string; session: Session }>
+  /** 读取会话所属 agent；缺失视为数据损坏并抛错。 */
   getAgentId(id: string): Promise<string>
+  /** 读取会话所属项目 id；meta 缺失或损坏视为数据损坏并抛错（与 getAgentId 对称）。 */
+  getProjectId(id: string): Promise<string>
+  /**
+   * 列出属于指定项目的会话 id。
+   *
+   * meta 不可读的会话无法判定归属，跳过而不抛错——单条坏数据不应阻断批量操作。
+   */
+  listProjectSessions(projectId: string): Promise<string[]>
+  /**
+   * 确保会话暂存目录存在，返回其绝对路径（<sessionsRoot>/<id>/scratch）。
+   *
+   * 暂存目录是模型可写、与用户项目目录隔离的区域：中间产物、临时脚本落这里，
+   * 不污染仓库；删除会话时随会话目录一并清理。按需创建，未使用过就没有空目录。
+   */
+  ensureScratchDir(id: string): Promise<string>
   /** 读取用户设置的标题（meta.json）；未重命名时返回 null。 */
   getTitle(id: string): Promise<string | null>
   /** 重命名会话：标题写入 meta.json，不影响事件日志。 */

@@ -10,6 +10,7 @@
  */
 
 import { editFile } from './impl/edit-file.ts'
+import { executeCode } from './impl/execute-code.ts'
 import { findFiles } from './impl/find-files.ts'
 import { generateImage } from './impl/img-gen.ts'
 import { understandImage } from './impl/img-understand.ts'
@@ -32,6 +33,7 @@ export function discoverTools(): ToolFactory[] {
     writeFile,
     editFile,
     shellExec,
+    executeCode,
     understandImage,
     generateImage,
     getSystemInfo,

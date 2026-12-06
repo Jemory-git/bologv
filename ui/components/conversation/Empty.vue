@@ -1,18 +1,22 @@
 <script setup lang="ts">
 /**
- * 空会话引导：先选 agent，再给出可直接点击发送的示例。
+ * 空会话引导：尚无消息时的落地页，也是「这条会话将在哪运行」的唯一提示点。
  *
- * 只在草稿态可见（尚无消息）；选择写入 chat.draftAgentId，首条消息发送时随会话创建。
+ * 三块信息自上而下：当前项目（其目录同时是工具沙箱根与 shell cwd）、
+ * agent 选择（写入 chat.draftAgentId，首条消息发送时随会话创建）、可直接点击发送的示例。
+ * 会话一有消息就不再渲染，所以项目信息不必常驻在输入区。
  */
 import { computed } from 'vue'
 import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useChatStore } from '@ui/stores/chat.ts'
+import { useActiveProject } from '@ui/composables/useActiveProject.ts'
 
 const emit = defineEmits<{ suggest: [text: string] }>()
 
 //states
 const agents = useAgentsStore()
 const chat = useChatStore()
+const { projectName, projectPath, isDefaultProject } = useActiveProject()
 const suggestions = ['现在几点了', '你好', '你能做什么？'] as const
 
 //computed
@@ -32,6 +36,12 @@ function loopLabel(kind: string): string {
   <div class="chat-empty">
     <span class="mark" aria-hidden="true">d</span>
     <h2>开始一段对话</h2>
+
+    <div v-if="!isDefaultProject" class="project" :title="projectPath">
+      <span class="project-label">当前项目</span>
+      <span class="project-name">{{ projectName }}</span>
+      <span v-if="projectPath !== ''" class="project-path">{{ projectPath }}</span>
+    </div>
 
     <div v-if="agents.items.length > 0" class="agents" role="radiogroup" aria-label="选择 agent">
       <button v-for="agent in agents.items" :key="agent.id" type="button" class="agent"
@@ -87,6 +97,38 @@ h2 {
   justify-content: center;
   gap: 0.6rem;
   margin-top: 1rem;
+}
+
+/* 项目行：标签 + 名称 + 路径。路径可能很长，独占一行后省略，不撑破布局。 */
+.project {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.6rem;
+  max-width: 52rem;
+  margin-top: 0.6rem;
+  font-size: 1.1rem;
+}
+
+.project-label {
+  padding: 0.15rem 0.6rem;
+  border: 0.1rem solid var(--line);
+  border-radius: 99.9rem;
+  color: var(--dim);
+}
+
+.project-name {
+  color: var(--text);
+}
+
+.project-path {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dim);
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .agent {

@@ -6,9 +6,6 @@ import type {
   ModelsPutRequest,
   ModelsPutResponse,
   ModelsResponse,
-  WorkspaceSettingsPutRequest,
-  WorkspaceSettingsPutResponse,
-  WorkspaceSettingsResponse,
 } from '../../shared/contracts/dto.ts'
 
 export function getVendors() {
@@ -25,12 +22,4 @@ export function getModelPreferences() {
 
 export function setModelPreferences(body: ModelPreferencesPutRequest) {
   return http.put<ModelPreferencesPutResponse>('/api/models/preferences', body)
-}
-
-export function getWorkspace() {
-  return http.get<WorkspaceSettingsResponse>('/api/settings/workspace')
-}
-
-export function setWorkspace(body: WorkspaceSettingsPutRequest) {
-  return http.put<WorkspaceSettingsPutResponse>('/api/settings/workspace', body)
 }

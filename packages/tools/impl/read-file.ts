@@ -23,13 +23,14 @@ export const readFile: ToolFactory = (ctx) => ({
   name: 'read_file',
   uiName: '读取文件',
   description:
-    '读取文本文件，返回带行号的片段。路径为绝对路径时读取本机任意位置的文档（参考文件用此法）；为相对路径时读取工作目录内的文件（find_files/grep_files 返回的就是相对路径）。默认从第 1 行起返回 400 行；文件更长时按返回末尾提示的 offset 续读。',
+    '读取文本文件。默认返回带行号前缀的片段（方便引用行号）；传 raw:true 返回纯文本（不带行号前缀与续读提示，适合在 execute_code 等代码中程序化处理）。路径为绝对路径时读取本机任意位置的文档（参考文件用此法）；为相对路径时读取工作目录内的文件（find_files/grep_files 返回的就是相对路径）。默认从第 1 行起返回 400 行；文件更长时按返回末尾提示的 offset 续读。',
   parameters: {
     type: 'object',
     properties: {
       path: { type: 'string', description: '文件路径：工作目录内用相对路径，其他位置用绝对路径' },
       offset: { type: 'integer', description: '可选。起始行号，从 1 开始（默认 1）' },
       limit: { type: 'integer', description: `可选。本次最多读取的行数（默认 ${DEFAULT_LIMIT}，上限 ${HARD_LIMIT}）` },
+      raw: { type: 'boolean', description: '可选。true 时返回纯文本（不带行号前缀、不带人类可读续读提示），适合在代码中 split/统计；默认 false' },
     },
     required: ['path'],
   },
@@ -58,29 +59,58 @@ export const readFile: ToolFactory = (ctx) => ({
       ? Math.min(Math.trunc(rawLimit), HARD_LIMIT)
       : DEFAULT_LIMIT
     const slice = lines.slice(offset - 1, offset - 1 + limit)
-    const width = String(offset + slice.length - 1).length
 
-    let body = ''
-    let shown = 0
-    for (const line of slice) {
-      const rendered = `${String(offset + shown).padStart(width)}| ${line}`
-      if (body.length + rendered.length + 1 > MAX_OUTPUT_CHARS) {
-        // 极端情况：首行本身就超过字符预算，至少给出截断后的第一行，避免返回空内容。
-        if (shown === 0) {
-          body = `${rendered.slice(0, MAX_OUTPUT_CHARS)}…\n`
-          shown = 1
-        }
-        break
-      }
-      body += `${rendered}\n`
-      shown += 1
-    }
-
-    const lastShown = offset + shown - 1
-    if (lastShown >= total) return body.trimEnd()
-    return `${body.trimEnd()}\n（文件共 ${total} 行，本次显示第 ${offset}-${lastShown} 行；继续读取请传 offset=${lastShown + 1}）`
+    // content：普通调用按 raw 参数渲染（raw 给代码、默认带行号）。
+    // structured：始终为 raw 原文，execute_code 沙箱优先取它——代码场景里免解析、免记 raw 参数。
+    const raw = renderRaw(slice, offset, total)
+    const content = args.raw === true ? raw : renderNumbered(slice, offset, total)
+    return { content, data: { structured: raw } }
   },
 })
+
+// —— 渲染 ——
+
+/**
+ * raw 模式：原始行直接用换行拼接，无行号前缀、无人类可读提示。
+ * 截断/未读完用哨兵行标记，模型在代码里可检测后处理：
+ *   - 末尾出现 `__TRUNCATED__`：超出字符预算，最后一行可能不完整
+ *   - 末尾出现 `__MORE__ offset=N`：达到行数上限，从 offset 续读
+ * 两者都出现时只标记 TRUNCATED（内容已不完整，续读无意义）。
+ */
+function renderRaw(slice: readonly string[], offset: number, total: number): string {
+  const body = slice.join('\n')
+  if (body.length > MAX_OUTPUT_CHARS) {
+    return `${body.slice(0, MAX_OUTPUT_CHARS)}\n__TRUNCATED__`
+  }
+  const lastShown = offset + slice.length - 1
+  if (lastShown >= total) return body
+  return `${body}\n__MORE__ offset=${lastShown + 1}`
+}
+
+/** 默认模式：每行加行号前缀，超出字符预算时逐行截断；未读完给自然语言续读提示。 */
+function renderNumbered(slice: readonly string[], offset: number, total: number): string {
+  const width = String(offset + slice.length - 1).length
+
+  let body = ''
+  let shown = 0
+  for (const line of slice) {
+    const rendered = `${String(offset + shown).padStart(width)}| ${line}`
+    if (body.length + rendered.length + 1 > MAX_OUTPUT_CHARS) {
+      // 极端情况：首行本身就超过字符预算，至少给出截断后的第一行，避免返回空内容。
+      if (shown === 0) {
+        body = `${rendered.slice(0, MAX_OUTPUT_CHARS)}…\n`
+        shown = 1
+      }
+      break
+    }
+    body += `${rendered}\n`
+    shown += 1
+  }
+
+  const lastShown = offset + shown - 1
+  if (lastShown >= total) return body.trimEnd()
+  return `${body.trimEnd()}\n（文件共 ${total} 行，本次显示第 ${offset}-${lastShown} 行；继续读取请传 offset=${lastShown + 1}）`
+}
 
 /** 按路径形态选择读取能力；错误转成模型可读文案，不向上抛。 */
 async function readByPath(ctx: ToolRunContext, path: string): Promise<ReadOutcome> {

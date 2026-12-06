@@ -6,11 +6,10 @@
  * 通道名仍由 electron/types/ipc.ts 维护 —— 只有主进程与 preload 需要。
  */
 
-/** boot 通道返回：插件列表、会话根目录、工作目录。 */
+/** boot 通道返回：插件列表与会话根目录。目录归属属于项目，不在此返回「工作目录」。 */
 export interface BootInfo {
   plugins: string[]
   sessionsRoot: string
-  workingDir: string
 }
 
 /** 窗口控制动作。 */

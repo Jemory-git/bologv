@@ -34,6 +34,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     items.value = (body.data ?? []).map((item) => ({
       id: item.id,
       agentId: item.agentId,
+      projectId: item.projectId,
       title: item.title,
       subtitle: item.lastActive > 0 ? formatActive(item.lastActive) : '',
     }))
@@ -43,9 +44,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     await useChatStore().switchSession(id)
   }
 
-  /** 新建对话 = 进入草稿态；真实会话在首条消息发送时创建。 */
-  function startNew(): void {
-    useChatStore().startNew()
+  /** 新建对话 = 进入草稿态；真实会话在首条消息发送时创建，归到指定项目（缺省默认项目）。 */
+  function startNew(projectId?: string): void {
+    useChatStore().startNew(projectId)
   }
 
   async function rename(id: string, title: string): Promise<void> {
@@ -65,18 +66,24 @@ export const useSessionsStore = defineStore('sessions', () => {
       return
     }
     error.value = null
-
-    const chat = useChatStore()
-    const removingActive = chat.currentSessionId === id
     await load()
-    if (!removingActive) return
+    await settleActiveSession([id])
+  }
 
+  /**
+   * 当前会话已被删除时回退：优先切到列表首条，否则进入草稿态。
+   * 草稿态（currentSessionId 为 null）与未受影响的会话都不动。
+   */
+  async function settleActiveSession(removedIds: string[]): Promise<void> {
+    const chat = useChatStore()
+    const current = chat.currentSessionId
+    if (current === null || !removedIds.includes(current)) return
     const next = items.value[0]
     if (next === undefined) chat.startNew()
     else await chat.switchSession(next.id)
   }
 
-  return { items, loading, error, load, select, startNew, rename, remove }
+  return { items, loading, error, load, select, startNew, rename, remove, settleActiveSession }
 })
 
 // —— helpers ——

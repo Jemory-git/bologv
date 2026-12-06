@@ -21,6 +21,8 @@ export const useChatStore = defineStore('chat', () => {
   const currentAgentId = ref<string | null>(null)
   /** 草稿态选择的 agent；null 表示跟随默认 agent。 */
   const draftAgentId = ref<string | null>(null)
+  /** 草稿态绑定的项目 id；首条消息发送时传给 createSession。null 表示后端回退默认项目。 */
+  const draftProjectId = ref<string | null>(null)
   const entries = ref<readonly ChatEntry[]>([])
   const pending = ref(false)
   /** 已入列事件的 (sessionId, seq)；内部簿记，不需要响应式。 */
@@ -77,18 +79,30 @@ export const useChatStore = defineStore('chat', () => {
     seen.clear()
   }
 
-  /** 进入新对话草稿态：只清空界面，不创建后端会话；首条消息发送时才创建。 */
-  function startNew(): void {
+  /** 进入新对话草稿态：只清空界面，不创建后端会话；首条消息发送时才创建，并归到指定项目。 */
+  function startNew(projectId?: string): void {
     cancelSwitch()
     clearEntries()
     currentSessionId.value = null
     currentAgentId.value = null
     draftAgentId.value = null
+    draftProjectId.value = projectId ?? null
   }
 
   /** 草稿态选择 agent；只影响接下来新建的会话。 */
   function setDraftAgent(id: string): void {
     draftAgentId.value = id
+  }
+
+  /**
+   * 草稿态改挂到指定项目：新建项目后，把尚未发送的新会话锚定到它。
+   *
+   * 只在草稿态生效——已打开的会话已经绑定项目，不应因为新建项目而改变归属。
+   * 不动对话条目，用户正在写的内容保持原样。
+   */
+  function anchorDraftProject(projectId: string): void {
+    if (currentSessionId.value !== null) return
+    draftProjectId.value = projectId
   }
 
   /** 直接打开一个会话（不拉历史）；用于刚创建、尚无事件的空会话。 */
@@ -97,6 +111,7 @@ export const useChatStore = defineStore('chat', () => {
     clearEntries()
     currentSessionId.value = id
     currentAgentId.value = agentId
+    draftProjectId.value = null
   }
 
   /**
@@ -139,6 +154,7 @@ export const useChatStore = defineStore('chat', () => {
     currentSessionId,
     currentAgentId,
     draftAgentId,
+    draftProjectId,
     entries,
     pending,
     append,
@@ -148,6 +164,7 @@ export const useChatStore = defineStore('chat', () => {
     clearEntries,
     startNew,
     setDraftAgent,
+    anchorDraftProject,
     openSession,
     switchSession,
   }

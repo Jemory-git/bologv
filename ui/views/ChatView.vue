@@ -55,7 +55,7 @@ async function send(payload: string | { text: string; referencePaths: string[] }
       chat.setPending(false)
       return
     }
-    const [, created] = await createSession(agentId)
+    const [, created] = await createSession(agentId, chat.draftProjectId ?? undefined)
     if (created.code !== 0) {
       failSend(`创建会话失败：${created.msg || 'unknown error'}`)
       chat.setPending(false)

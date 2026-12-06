@@ -1,20 +1,19 @@
 /**
- * 系统设置读写。
+ * 设置读写。
  *   GET  /api/settings/plugins    → data: PluginSettingsResponse
  *   PUT  /api/settings/plugins    → data: PluginSettingsPutResponse
- *   GET  /api/settings/workspace  → data: WorkspaceSettingsResponse
- *   PUT  /api/settings/workspace  → data: WorkspaceSettingsPutResponse
  *
- * 插件启用状态与信任记录存放在 userData/settings/plugins.json；
- * 工作目录存放在 userData/settings/system.json。
+ * 插件启用状态与信任记录存放在 userData/settings/plugins.json。
  * 只持久化可切换插件的启用状态；fixed 插件永远启用，不写入。
+ *
+ * 这里没有「工作目录」：目录属于项目（见 storage/projects.ts），全局工作目录这一层已取消。
  */
 
 import Router from '@koa/router'
-import { loadPluginSettings, resolveWorkingDir, savePluginSettings, saveWorkingDir } from '../storage/index.ts'
+import { loadPluginSettings, savePluginSettings } from '../storage/index.ts'
 import { ValidationError } from '../errors.ts'
 import type { PluginSettings } from '../storage/plugins.ts'
-import type { PluginSettingsPutRequest, WorkspaceSettingsPutRequest } from '../../shared/contracts/dto.ts'
+import type { PluginSettingsPutRequest } from '../../shared/contracts/dto.ts'
 
 export const settingsRouter = new Router()
 
@@ -43,16 +42,3 @@ function assertStringArray(value: unknown, field: string): string[] {
   }
   return value as string[]
 }
-
-settingsRouter.get('/workspace', async (ctx: KoaContext) => {
-  ctx.apiSuccess({ msg: 'ok', data: { workingDir: await resolveWorkingDir() } })
-})
-
-settingsRouter.put('/workspace', async (ctx: KoaContext) => {
-  const body = (ctx.request.body ?? {}) as WorkspaceSettingsPutRequest
-  if (typeof body.workingDir !== 'string') {
-    throw new ValidationError('workingDir must be a string')
-  }
-  const workingDir = await saveWorkingDir(body.workingDir)
-  ctx.apiSuccess({ msg: 'ok', data: { ok: true, workingDir } })
-})

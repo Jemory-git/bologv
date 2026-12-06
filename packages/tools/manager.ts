@@ -10,7 +10,8 @@
  *      ToolCatalog（HTTP 只读，含全部项）、ToolManager（HTTP 热更新）。
  *
  * config 由 boot/index.ts 注入（保持 plugin 不直接碰文件系统）：
- *   - rootDir：文件类工具的沙箱根
+ *   - getWorkingDir：返回当前活跃会话项目目录的解析器（优先；切换项目后 fs/shell 即刻落在新目录）
+ *   - rootDir：静态沙箱根（仅当未提供 getWorkingDir 时使用，如测试场景）
  *   - enableShell：是否暴露 shell 能力
  *   - settings：tools.json 的内容（enabled / favorite）
  *   - getModels：模型配置读取器，供 ctx.pickModel 按请求时点取最新配置
@@ -29,6 +30,7 @@ import { SESSION_MANAGER_SERVICE_NAME, type SessionManager } from '@pkg/session'
 import { SKILL_CATALOG_SERVICE_NAME, type SkillCatalogService } from '@pkg/skills'
 import { discoverTools } from './discover.ts'
 import { buildFsApi, buildShellApi } from './factory.ts'
+import { buildScratchApi } from './scratch.ts'
 import type {
   ReferenceReaderApi,
   SystemInfo,
@@ -47,7 +49,10 @@ import {
 } from './types.ts'
 
 interface ManagerConfig {
+  /** 静态沙箱根：仅当未提供 getWorkingDir 时使用（测试场景）。 */
   rootDir?: string
+  /** 动态工作目录解析器：每次返回当前活跃会话的项目目录，切换后即刻生效。优先于 rootDir。 */
+  getWorkingDir?: () => Promise<string>
   enableShell?: boolean
   settings?: ToolSettings
   getModels?: () => Promise<Vendor[]>
@@ -61,7 +66,13 @@ export const toolManagerPlugin: PluginObject = {
   inject: [LLM_SERVICE_NAME, LIM_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, SKILL_CATALOG_SERVICE_NAME],
   async apply(ctx, rawConfig) {
     const config = (rawConfig ?? {}) as ManagerConfig
-    const rootDir = config.rootDir
+    // 优先动态解析器；未提供时回退静态 rootDir（测试）。两者都无则 fs/shell/hasReadFile 全关闭。
+    // staticRoot 提为常量，使闭包内窄化生效（config.rootDir 在闭包中不会被窄化）。
+    const staticRoot = config.rootDir
+    const resolveRoot: (() => Promise<string>) | undefined =
+      config.getWorkingDir ?? (staticRoot !== undefined ? () => Promise.resolve(staticRoot) : undefined)
+    // 预解析一次：作为 fs.rootDir getter 的非空初值，并据此判断 fs/shell 是否启用。
+    const initialRoot = resolveRoot !== undefined ? await resolveRoot() : undefined
     const llm = ctx.require<LLMService>(LLM_SERVICE_NAME)
     // 图片模型服务：manifest 中 imagePlugin 与本插件并发加载，inject 等待其 provide 后再取。
     const lim = ctx.require<LIMService>(LIM_SERVICE_NAME)
@@ -99,8 +110,13 @@ export const toolManagerPlugin: PluginObject = {
     const runCtx: ToolRunContext = {
       llm,
       lim,
-      fs: rootDir ? buildFsApi(rootDir) : undefined,
-      shell: config.enableShell === true && rootDir !== undefined ? buildShellApi(rootDir) : undefined,
+      fs: resolveRoot !== undefined ? buildFsApi(resolveRoot, initialRoot!) : undefined,
+      shell: config.enableShell === true && resolveRoot !== undefined ? buildShellApi(resolveRoot) : undefined,
+      // 会话暂存目录：根按活跃会话动态解析，无活跃会话时返回 null（各操作给出明确错误）。
+      scratch: buildScratchApi(async () => {
+        const id = sessionManager.getActiveId()
+        return id === null ? null : sessionManager.ensureScratchDir(id)
+      }),
       tools: registry,
       pickModel: async (requirement) => {
         const vendors = (await config.getModels?.()) ?? []
@@ -114,10 +130,13 @@ export const toolManagerPlugin: PluginObject = {
         return undefined
       },
       referenceReader: config.referenceReader,
-      hasReadFile: rootDir
-        ? (absolutePath) => sessionManager.hasReadFile(rootDir, absolutePath)
+      // 每次调用解析最新根：切换项目后，写保护检查基于新项目目录。
+      hasReadFile: resolveRoot !== undefined
+        ? (absolutePath) => resolveRoot().then((wd) => sessionManager.hasReadFile(wd, absolutePath))
         : undefined,
       systemInfo: config.systemInfo,
+      // 与 fs / shell 同一个解析器：报告给模型的目录必须就是工具实际生效的目录。
+      workingDir: resolveRoot,
       skills,
     }
 

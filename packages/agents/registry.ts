@@ -1,11 +1,12 @@
 /**
- * agent 注册表插件：把静态定义与运行期环境（workingDir / 技能目录）
+ * agent 注册表插件：把静态定义与运行期环境（技能目录）
  * 绑成运行期视图，作为服务提供给路由与循环消费。
  *
  * 技能目录从 ctx 取（SKILL_CATALOG_SERVICE_NAME）——外置技能写入后由 HTTP 触发
  * reload，下一次构建 prompt 时调用 skills.listFor(agentId) 即拿到「公共 + 本 agent 私有」
  * 的最新目录，与工具热更新同语义。
- * workingDir 是 boot 时确定的沙箱根，经 config 注入（它不是服务，没有第二消费方）。
+ * workingDir 不在此绑定：它随活跃会话的项目变化，由调用方（chat 路由）按当前会话
+ * 解析后通过 buildSystemPrompt 的 input 传入，确保 prompt 显示的工作目录与工具沙箱根一致。
  */
 
 import type { PluginObject } from '@pkg/cordis'
@@ -13,30 +14,23 @@ import { SKILL_CATALOG_SERVICE_NAME, type SkillCatalogService } from '@pkg/skill
 import { AGENTS } from './definitions.ts'
 import { AGENT_REGISTRY_SERVICE_NAME, type AgentRegistry, type AgentRuntime } from './types.ts'
 
-export interface AgentRegistryConfig {
-  /** 文件类工具的沙箱根，同时作为模型可见的「工作目录」；缺失时 apply 内抛错。 */
-  workingDir?: string
-}
+// 预留：未来可注入与会话无关的全局 prompt 环境；当前 workingDir 由调用方按会话传入。
+export type AgentRegistryConfig = Record<never, never>
 
 export const agentRegistryPlugin: PluginObject = {
   name: 'agent-registry',
   inject: [SKILL_CATALOG_SERVICE_NAME],
-  apply(ctx, rawConfig) {
-    const { workingDir } = (rawConfig ?? {}) as AgentRegistryConfig
-    if (typeof workingDir !== 'string' || workingDir === '') {
-      throw new Error('agent-registry: 缺少必需的配置项 workingDir')
-    }
+  apply(ctx) {
     const skills = ctx.require<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME)
 
     const runtimes = new Map<string, AgentRuntime>()
     for (const definition of AGENTS) {
       runtimes.set(definition.id, {
         definition,
-        // 每次构建现取 skills.listFor(id)：公共 + 本 agent 私有，外置 reload 后下一轮即可见。
+        // workingDir 从 promptInput 取（调用方按当前会话解析）；skills 每次现取，reload 后下一轮即见。
         buildSystemPrompt: (promptInput) =>
           definition.buildPrompt({
             ...promptInput,
-            workingDir,
             skills: skills.listFor(definition.id),
           }),
       })

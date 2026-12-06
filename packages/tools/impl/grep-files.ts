@@ -49,7 +49,8 @@ export const grepFiles: ToolFactory = (ctx) => ({
     const scope = typeof args.path === 'string' ? args.path.trim() : ''
     const maxResults = clampMaxResults(Number(args.maxResults ?? DEFAULT_MAX_RESULTS))
 
-    const results: string[] = []
+    const structured: { path: string; line: number; text: string }[] = []
+    const outLines: string[] = []
     await walkFiles(fs, scope, async (relPath) => {
       if (include !== undefined && !include(relPath)) return true
 
@@ -57,21 +58,24 @@ export const grepFiles: ToolFactory = (ctx) => ({
       // 读不动（超限、权限）或二进制（UTF-8 解码后仍含 NUL）直接跳过。
       if (text === null || text.includes('\u0000')) return true
 
-      const lines = text.split(/\r?\n/)
-      for (let i = 0; i < lines.length; i += 1) {
-        const line = lines[i] ?? ''
+      const fileLines = text.split(/\r?\n/)
+      for (let i = 0; i < fileLines.length; i += 1) {
+        const line = fileLines[i] ?? ''
         if (!regex.test(line)) continue
-        results.push(`${relPath}:${i + 1}: ${trimLine(line)}`)
-        if (results.length >= maxResults) return false
+        structured.push({ path: relPath, line: i + 1, text: trimLine(line) })
+        outLines.push(`${relPath}:${i + 1}: ${trimLine(line)}`)
+        if (outLines.length >= maxResults) return false
       }
       return true
     })
 
-    if (results.length === 0) return `工作目录下没有匹配 "${source}" 的内容`
-    const body = results.join('\n')
-    return results.length >= maxResults
+    if (outLines.length === 0) return `工作目录下没有匹配 "${source}" 的内容`
+    const body = outLines.join('\n')
+    const content = outLines.length >= maxResults
       ? `${body}\n（已达到 ${maxResults} 条上限，可用更精确的 pattern 或 path 缩小范围）`
       : body
+    // content 给普通调用（带 路径:行号 前缀）；structured 给 execute_code 沙箱（免解析的对象数组）。
+    return { content, data: { structured } }
   },
 })
 

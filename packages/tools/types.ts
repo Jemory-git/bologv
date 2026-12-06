@@ -15,8 +15,8 @@ import type { SkillCatalog } from '@pkg/skills'
 
 /** 文件系统工具能力（受沙箱约束，只暴露安全操作）。 */
 export interface ToolFsApi {
-  /** 沙箱根目录绝对路径。readText/writeText 等接受相对路径。 */
-  rootDir: string
+  /** 最近一次解析的沙箱根目录绝对路径（随活跃会话的项目动态变化，切换后即刻生效）。readText/writeText 等接受相对路径。 */
+  readonly rootDir: string
   /** 读取完整文本内容；超过大小上限抛错。字符截断由工具按自身展示预算处理，能力层不截断。 */
   readText(relPath: string): Promise<string>
   /** 读取文件为 base64（附带 MIME），用于图片类 tool 喂给多模态模型。 */
@@ -44,6 +44,29 @@ export interface ToolShellApi {
   exec(command: string, options?: { timeoutMs?: number }): Promise<ShellResult>
 }
 
+/**
+ * 会话暂存目录能力：每个会话一个独立的可写目录（<sessionsRoot>/<id>/scratch）。
+ *
+ * 解决「中间产物无处落盘」：PTC 生成的分析结果、临时脚本、抓取数据放这里，
+ * 既不污染用户的项目目录，也不会在切换项目后串到别的会话里。
+ * 根随活跃会话动态解析——切换会话后即刻指向新会话的目录。
+ */
+export interface ToolScratchApi {
+  /** 当前活跃会话的暂存目录绝对路径（按需创建）；无活跃会话时返回 null。 */
+  dir(): Promise<string | null>
+  /** 写入文本（相对路径基于暂存目录，自动创建父目录）；返回写入的绝对路径。 */
+  write(relPath: string, content: string): Promise<string>
+  /** 读取文本（相对路径基于暂存目录）。 */
+  read(relPath: string): Promise<string>
+  /** 列出暂存目录根下的条目。 */
+  list(): Promise<{ name: string; isDir: boolean }[]>
+  /**
+   * 执行暂存目录中的脚本：.js/.cjs/.mjs 用 Electron 内置 Node（ELECTRON_RUN_AS_NODE，零外部依赖），.py 用 PATH 的 python。
+   * 不经过 shell——脚本路径与参数作为独立 argv 传递，天然免疫引号/空格转义问题。工作目录为暂存根。
+   */
+  run(relPath: string, args?: string[], options?: { timeoutMs?: number }): Promise<ShellResult>
+}
+
 // —— 应用自身信息 ——
 
 /**
@@ -58,8 +81,6 @@ export interface SystemInfo {
   settingsDir: string
   /** 会话日志目录。 */
   sessionsDir: string
-  /** 文件工具沙箱根，同时是 shell 的工作目录。 */
-  workingDir: string
   platform: string
   arch: string
   electronVersion: string
@@ -109,6 +130,8 @@ export interface ToolRunContext {
   fs?: ToolFsApi
   /** Shell 能力；未启用时为 undefined。 */
   shell?: ToolShellApi
+  /** 会话暂存目录能力；始终注入（无活跃会话时各方法给出明确错误）。 */
+  scratch?: ToolScratchApi
   /** 工具注册表只读视图 —— 供 query_capabilities 等元工具枚举可用能力。 */
   tools: ToolRegistry
   /** 按需求挑选一个可用模型的配置 id（读取最新模型配置）；无匹配返回 undefined。 */
@@ -122,6 +145,11 @@ export interface ToolRunContext {
   hasReadFile?: (absolutePath: string) => Promise<boolean>
   /** 应用自身信息；未注入时为 undefined。 */
   systemInfo?: SystemInfo
+  /**
+   * 当前会话的工作目录（会话 → 项目 → path），与 fs / shell 同源但按需异步解析。
+   * 供只读工具如实报告目录（见 get_system_info）；未注入时为 undefined。
+   */
+  workingDir?: () => Promise<string>
   /** 技能目录（由当前 agent 提供）；未注入时 load_skill 提示没有可用技能。 */
   skills?: SkillCatalog
 }
@@ -239,6 +267,13 @@ export const DISCOVERED_TOOLS_DATA_KEY = 'discoveredTools'
  * 任何工具都可以用它上报产出；UI 不关心是哪个工具产出的，只按轮收集展示。
  */
 export const ARTIFACTS_DATA_KEY = 'artifacts'
+
+/**
+ * tool/result.data 中「供 execute_code 沙箱消费的结构化结果」的约定键。
+ * 同一工具的两种视图：普通调用看 content（人类可读文本），PTC 调用优先返回 structured（机器可处理的对象/数组，免解析）。
+ * 未提供 structured 的工具，PTC 里仍返回 content 字符串（向后兼容）。
+ */
+export const STRUCTURED_DATA_KEY = 'structured'
 
 // —— tools.json 配置形状 ——
 

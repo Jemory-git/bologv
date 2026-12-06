@@ -44,11 +44,11 @@ export interface AgentDefinition {
   skillSources?: readonly string[]
 }
 
-/** 运行期视图：定义 + 已绑定环境（workingDir / skills）的 prompt 构建器。 */
+/** 运行期视图：定义 + 已绑定 skills 的 prompt 构建器。workingDir 由调用方（chat 路由）按当前会话解析后传入。 */
 export interface AgentRuntime {
   definition: AgentDefinition
-  /** 绑定 workingDir / skills 后的构建器；循环每步只提供 callable / catalog。 */
-  buildSystemPrompt: (input: { callable: readonly Tool[]; catalog: readonly Tool[] }) => SystemPromptParts
+  /** 构建器；调用方提供 callable / catalog / 当前会话的 workingDir，skills 由注册表绑定。 */
+  buildSystemPrompt: (input: { callable: readonly Tool[]; catalog: readonly Tool[]; workingDir: string }) => SystemPromptParts
 }
 
 /** agent 目录：agent-registry 插件构造并作为服务提供，路由与循环消费。 */

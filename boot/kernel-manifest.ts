@@ -29,8 +29,8 @@ export interface KernelManifestOptions {
   sessionsRoot: string
   /** 普通日志目录；日志插件把调用记录写到这里。 */
   logsDir: string
-  /** 文件类工具的沙箱根目录，同时作为模型可见的「工作目录」。 */
-  workingDir: string
+  /** 动态工作目录解析器：每次返回当前活跃会话的项目目录，切换后 fs/shell 即刻落在新目录。 */
+  getWorkingDir: () => Promise<string>
   /** 厂商配置读取器；provider 按请求时点读取最新配置。 */
   getVendors: () => Promise<Vendor[]>
   /** 生效模型偏好读取器；图片分发器用它解析默认模型与默认参数。 */
@@ -52,7 +52,7 @@ export interface KernelManifestOptions {
  * 因此任意排列都不会改变加载结果。
  */
 export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
-  const { sessionsRoot, logsDir, workingDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, systemInfo, loadUserSkills } = options
+  const { sessionsRoot, logsDir, getWorkingDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, systemInfo, loadUserSkills } = options
 
   // 聚合各 agent 声明的私有内置技能源（按 agentId 分组）；公共内置源直接取自 shared。
   // skills 包不能 import agents（会成环），因此由组合根在编译期静态聚合后经 config 注入。
@@ -89,10 +89,10 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
     { plugin: skillsPlugin, config: { sharedSources: sharedSkillSources, agentSources, loadUser: loadUserSkills } },
     {
       plugin: toolManagerPlugin,
-      config: { rootDir: workingDir, enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, systemInfo },
+      config: { getWorkingDir, enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, systemInfo },
     },
-    // agent 注册表：把静态定义与 workingDir / 技能目录绑成运行期视图，作为服务提供。
-    { plugin: agentRegistryPlugin, config: { workingDir } },
+    // agent 注册表：把静态定义与技能目录绑成运行期视图；workingDir 由 chat 路由按会话传入。
+    { plugin: agentRegistryPlugin, config: {} },
     // 已实现的循环全部装入注册表；agent 按 loopKind 取用。
     { plugin: raLoopPlugin, config: { resolveImageEmbeds } },
   ]

@@ -22,6 +22,4 @@ export interface Booted {
   plugins: string[]
   /** 会话根目录；每个会话一个子目录。 */
   sessionsRoot: string
-  /** 文件类工具的沙箱根目录；启动时确定，IPC 与工具共用这一份。 */
-  workingDir: string
 }
