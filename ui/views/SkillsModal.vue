@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 技能面板：内置技能只读查看，外置技能可新建 / 编辑 / 删除。
+ * skill 面板：内置 skill 只读查看，外置 skill 可新建 / 编辑 / 删除。
  *
  * 内容会影响模型行为，因此编辑走结构化表单：名称是目录标识、创建后不可改，
  * frontmatter 由后端生成，UI 只提交 uiName / description / body。
@@ -29,7 +29,7 @@ async function load(): Promise<void> {
   const [err, body] = await getSkills()
   loading.value = false
   if (err || body.code !== 0) {
-    error.value = `加载技能失败：${body.msg || err?.message}`
+    error.value = `加载 skill 失败：${body.msg || err?.message}`
     return
   }
   skills.value = body.data?.skills ?? []
@@ -40,7 +40,7 @@ async function open(name: string): Promise<void> {
   confirmingDelete.value = false
   const [err, body] = await getSkill(name)
   if (err || body.code !== 0 || body.data?.skill === undefined) {
-    error.value = `读取技能失败：${body.msg || err?.message}`
+    error.value = `读取 skill 失败：${body.msg || err?.message}`
     return
   }
   const skill = body.data.skill
@@ -113,9 +113,9 @@ onMounted(() => {
   <div class="skills-modal thin-bar">
     <header class="toolbar">
       <p class="hint">
-        {{ pane.mode === 'list' ? '内置技能随应用发布、只读；自定义技能存在本地，可随时修改。' : '' }}
+        {{ pane.mode === 'list' ? '内置 skill 随应用发布、只读；自定义 skill 存在本地，可随时修改。' : '' }}
       </p>
-      <button v-if="pane.mode === 'list'" class="primary" type="button" @click="openCreate">新建技能</button>
+      <button v-if="pane.mode === 'list'" class="primary" type="button" @click="openCreate">新建 skill</button>
       <button v-else class="ghost" type="button" @click="backToList">← 返回列表</button>
     </header>
 
@@ -134,14 +134,14 @@ onMounted(() => {
       </li>
     </ul>
 
-    <p v-else-if="pane.mode === 'list'" class="hint">还没有自定义技能。</p>
+    <p v-else-if="pane.mode === 'list'" class="hint">还没有自定义 skill。</p>
 
     <form v-else-if="pane.mode === 'create' || pane.mode === 'edit'" class="skill-form" @submit.prevent="save">
       <label class="field">
         <span class="field-label">名称</span>
         <input v-model="draft.name" :disabled="pane.mode === 'edit'" maxlength="64"
           placeholder="kebab-case，如 image-edit" />
-        <span class="field-tip">模型按这个名字引用技能；创建后不可修改。</span>
+        <span class="field-tip">模型按这个名字引用 skill；创建后不可修改。</span>
       </label>
       <label class="field">
         <span class="field-label">展示名</span>
@@ -149,7 +149,7 @@ onMounted(() => {
       </label>
       <label class="field">
         <span class="field-label">适用场景</span>
-        <input v-model="draft.description" maxlength="200" placeholder="一句话说明什么时候该用这个技能" />
+        <input v-model="draft.description" maxlength="200" placeholder="一句话说明什么时候该用这个 skill" />
       </label>
       <label class="field body-field">
         <span class="field-label">流程正文</span>
@@ -157,14 +157,14 @@ onMounted(() => {
       </label>
 
       <p v-if="confirmingDelete" class="delete-tip">
-        删除后，历史对话中已展开的内容仍会保留，但之后无法再次加载该技能。
+        删除后，历史对话中已展开的内容仍会保留，但之后无法再次加载该 skill。
       </p>
 
       <footer class="form-actions">
         <!-- 二次确认时原位换成「取消」，确认按钮另起一位，避免同一位置连点误删。 -->
         <template v-if="pane.mode === 'edit'">
           <button v-if="!confirmingDelete" type="button" class="danger" @click="confirmingDelete = true">
-            删除技能
+            删除 skill
           </button>
           <template v-else>
             <button type="button" class="ghost" @click="confirmingDelete = false">取消</button>
@@ -215,7 +215,7 @@ onMounted(() => {
   .skill-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr));
-    // 列表态的唯一滚动承担者：容器不滚，技能多了在这里滚。
+    // 列表态的唯一滚动承担者：容器不滚，skill 多了在这里滚。
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -280,7 +280,7 @@ onMounted(() => {
     line-height: 1.6;
   }
 
-  // —— 内置技能只读详情 ——
+  // —— 内置 skill 只读详情 ——
   .skill-view {
     display: flex;
     flex-direction: column;

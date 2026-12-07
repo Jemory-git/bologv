@@ -24,7 +24,7 @@ export const APP_PATHS = {
   settingsDir: join(userDataDir, 'settings'),
   /** 会话日志根目录：每个会话一个子目录。 */
   sessionsDir: join(userDataDir, 'sessions'),
-  /** 外置技能目录：每个技能一个子目录（<name>/SKILL.md）。 */
+  /** 外置 skill 目录：每个 skill 一个子目录（<name>/SKILL.md）。 */
   skillsDir: join(userDataDir, 'skills'),
   /** 应用运行日志目录：普通日志落盘位置（与会话事件日志区分开）。 */
   logsDir: join(userDataDir, 'logs'),

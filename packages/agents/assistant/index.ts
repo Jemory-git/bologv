@@ -7,7 +7,7 @@ import { assistantSkillSources } from './skills/index.ts'
 export const assistantAgent: AgentDefinition = {
   id: 'assistant',
   name: '通用助手',
-  description: '默认助手：对话、文件读写与技能调用',
+  description: '默认助手：对话、文件读写与 skill 调用',
   loopKind: RA_LOOP_KIND,
   maxSteps: 20,
   buildPrompt: buildSystemPrompt,

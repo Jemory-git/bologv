@@ -1,11 +1,11 @@
 /**
- * 技能契约：内置（bundle）与外置（用户目录）技能共用一份。
+ * skill 契约：内置（bundle）与外置（用户目录）skill 共用一份。
  *
- * 这里只描述「技能是什么」，不含任何 IO：来源由组合根决定，
- * 消费方（prompt、load_skill、HTTP）只看合并后的目录，不关心技能存在哪。
+ * 这里只描述「skill 是什么」，不含任何 IO：来源由组合根决定，
+ * 消费方（prompt、load_skill、HTTP）只看合并后的目录，不关心 skill 存在哪。
  */
 
-/** 技能来源：随应用分发（只读）或用户目录（可编辑）。 */
+/** skill 来源：随应用分发（只读）或用户目录（可编辑）。 */
 export type SkillScope = 'builtin' | 'user'
 
 export interface SkillMeta {
@@ -17,22 +17,22 @@ export interface SkillMeta {
   description: string
 }
 
-/** 完整技能：body 是 SKILL.md 的方法说明，由 load_skill 原样返回给模型。 */
+/** 完整 skill：body 是 SKILL.md 的方法说明，由 load_skill 原样返回给模型。 */
 export interface Skill extends SkillMeta {
   body: string
 }
 
-/** 技能归属：公共（所有 agent 可见）或指定 agent 私有。 */
+/** skill 归属：公共（所有 agent 可见）或指定 agent 私有。 */
 export type SkillOwner = 'shared' | string
 
 /** 列表项：元信息 + 来源 + 归属，供 UI 区分只读/可编辑与可见范围。 */
 export interface SkillSummary extends SkillMeta {
   scope: SkillScope
-  /** 'shared' 为公共技能；否则为所属 agentId，仅该 agent 可见。 */
+  /** 'shared' 为公共 skill；否则为所属 agentId，仅该 agent 可见。 */
   owner: SkillOwner
 }
 
-/** 技能目录（消费方视角）：prompt 与 load_skill 只需要这两件事。 */
+/** skill 目录（消费方视角）：prompt 与 load_skill 只需要这两件事。 */
 export interface SkillCatalog {
   list(): SkillMeta[]
   get(name: string): Skill | undefined
@@ -41,19 +41,19 @@ export interface SkillCatalog {
 /**
  * 运行时目录服务：在 SkillCatalog 之上多了来源/归属查询、按 agent 视图与热更新。
  *
- * 外置技能写入磁盘后调用 reload()，下一次请求构建 prompt 时即可见；
+ * 外置 skill 写入磁盘后调用 reload()，下一次请求构建 prompt 时即可见；
  * 本轮已构建的 context 不会回溯修改，与工具热更新同一语义。
  */
 export interface SkillCatalogService extends SkillCatalog {
-  /** 全部技能（公共 + 所有 agent 私有），带 owner —— 管理/HTTP 视角。 */
+  /** 全部 skill（公共 + 所有 agent 私有），带 owner —— 管理/HTTP 视角。 */
   list(): SkillSummary[]
-  /** 指定 agent 可见的技能：公共 ∪ 该 agent 私有 —— prompt 构建视角。 */
+  /** 指定 agent 可见的 skill：公共 ∪ 该 agent 私有 —— prompt 构建视角。 */
   listFor(agentId: string): SkillSummary[]
-  /** 技能来源；不存在返回 undefined。 */
+  /** skill 来源；不存在返回 undefined。 */
   scopeOf(name: string): SkillScope | undefined
-  /** 技能归属；不存在返回 undefined。 */
+  /** skill 归属；不存在返回 undefined。 */
   ownerOf(name: string): SkillOwner | undefined
-  /** 重新读取外置技能并与内置合并。 */
+  /** 重新读取外置 skill 并与内置合并。 */
   reload(): Promise<void>
 }
 

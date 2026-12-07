@@ -9,7 +9,7 @@ import type { LoopKind } from '@pkg/loop'
 import type { SkillMeta } from '@pkg/skills'
 import type { Tool } from '@pkg/tools'
 
-/** prompt 构建输入：工具两份视图 + 运行期环境（项目、工作目录、技能目录）。 */
+/** prompt 构建输入：工具两份视图 + 运行期环境（项目、工作目录、skill 目录）。 */
 export interface SystemPromptInput {
   callable: readonly Tool[]
   catalog: readonly Tool[]
@@ -42,8 +42,8 @@ export interface AgentDefinition {
   /** 用本 agent 的 prompt 体系构建 static / dynamic。 */
   buildPrompt(input: SystemPromptInput): SystemPromptParts
   /**
-   * 本 agent 私有的内置技能源（.md 文本），仅该 agent 可见。
-   * 公共技能走 shared 目录，不挂在这里；解析与合并归 skills 包，agent 只声明来源。
+   * 本 agent 私有的内置 skill 源（.md 文本），仅该 agent 可见。
+   * 公共 skill 走 shared 目录，不挂在这里；解析与合并归 skills 包，agent 只声明来源。
    */
   skillSources?: readonly string[]
 }

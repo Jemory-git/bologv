@@ -1,8 +1,8 @@
 /**
- * agent 注册表插件：把静态定义与运行期环境（技能目录）
+ * agent 注册表插件：把静态定义与运行期环境（skill 目录）
  * 绑成运行期视图，作为服务提供给路由与循环消费。
  *
- * 技能目录从 ctx 取（SKILL_CATALOG_SERVICE_NAME）——外置技能写入后由 HTTP 触发
+ * skill 目录从 ctx 取（SKILL_CATALOG_SERVICE_NAME）——外置 skill 写入后由 HTTP 触发
  * reload，下一次构建 prompt 时调用 skills.listFor(agentId) 即拿到「公共 + 本 agent 私有」
  * 的最新目录，与工具热更新同语义。
  * workingDir 不在此绑定：它随活跃会话的项目变化，由调用方（chat 路由）按当前会话

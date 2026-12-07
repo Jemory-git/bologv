@@ -114,7 +114,7 @@ watch(
     <ToolsModal />
   </Modal>
 
-  <Modal v-if="activeModal === 'skills'" title="技能" width="100rem" height="80rem" @close="activeModal = null">
+  <Modal v-if="activeModal === 'skills'" title="skill" width="100rem" height="80rem" @close="activeModal = null">
     <SkillsModal />
   </Modal>
 

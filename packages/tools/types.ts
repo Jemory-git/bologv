@@ -87,9 +87,9 @@ export interface SystemInfo {
   nodeVersion: string
 }
 
-// —— 技能 ——
+// —— skill ——
 
-// 技能契约见 @pkg/skills：内置与外置技能共用一份定义，
+// skill 契约见 @pkg/skills：内置与外置 skill 共用一份定义，
 // 工具侧只消费合并后的目录（load_skill 展开正文）。
 
 // —— Tool 运行时 context ——
@@ -150,7 +150,7 @@ export interface ToolRunContext {
    * 供只读工具如实报告目录（见 get_system_info）；未注入时为 undefined。
    */
   workingDir?: () => Promise<string>
-  /** 技能目录（由当前 agent 提供）；未注入时 load_skill 提示没有可用技能。 */
+  /** skill 目录（由当前 agent 提供）；未注入时 load_skill 提示没有可用 skill。 */
   skills?: SkillCatalog
 }
 
@@ -256,7 +256,7 @@ export const TOOL_MANAGER_SERVICE_NAME = 'toolManager'
 /** 目录浏览元工具名。 */
 export const QUERY_CAPABILITIES_TOOL_NAME = 'query_capabilities'
 
-/** 技能展开元工具名。 */
+/** skill 展开元工具名。 */
 export const LOAD_SKILL_TOOL_NAME = 'load_skill'
 
 /** tool/result.data 中「本会话激活的工具名数组」的约定键；发现投影据此识别。 */

@@ -13,7 +13,7 @@ import type { Skill, SkillScope, SkillSummary } from '@pkg/skills'
 import type { ToolCatalogItem, ToolSettingsEntry } from '@pkg/tools'
 import type { ModelPreferences, Vendor } from '@pkg/models'
 
-/** 技能类型原样透出：UI 消费 DTO 即可，不必再认 @pkg 路径。 */
+/** skill 类型原样透出：UI 消费 DTO 即可，不必再认 @pkg 路径。 */
 export type { Skill, SkillScope, SkillSummary } from '@pkg/skills'
 
 /** 主进程插件信息与状态原样透出：路由与 UI 共用同一份注册表契约。 */
@@ -281,12 +281,12 @@ export interface ToolSettingsPutResponse {
 
 // —— Skills ——
 
-/** GET /api/skills：技能目录（内置只读 + 外置可编辑）。 */
+/** GET /api/skills：skill 目录（内置只读 + 外置可编辑）。 */
 export interface SkillsResponse {
   skills: SkillSummary[]
 }
 
-/** 技能详情：正文 + 来源，内置技能也可查看。 */
+/** skill 详情：正文 + 来源，内置 skill 也可查看。 */
 export interface SkillDetail extends Skill {
   scope: SkillScope
 }

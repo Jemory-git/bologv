@@ -43,7 +43,7 @@ export interface KernelManifestOptions {
   referenceReader: ReferenceReaderApi
   /** 应用自身信息快照，供 get_system_info 工具读取。 */
   systemInfo: SystemInfo
-  /** 外置技能读取器（用户目录）；当前阶段用户自定义全部归公共。 */
+  /** 外置 skill 读取器（用户目录）；当前阶段用户自定义全部归公共。 */
   loadUserSkills: () => Promise<readonly Skill[]>
 }
 
@@ -54,7 +54,7 @@ export interface KernelManifestOptions {
 export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
   const { sessionsRoot, logsDir, getWorkingDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, systemInfo, loadUserSkills } = options
 
-  // 聚合各 agent 声明的私有内置技能源（按 agentId 分组）；公共内置源直接取自 shared。
+  // 聚合各 agent 声明的私有内置 skill 源（按 agentId 分组）；公共内置源直接取自 shared。
   // skills 包不能 import agents（会成环），因此由组合根在编译期静态聚合后经 config 注入。
   const agentSources: Record<string, readonly string[]> = {}
   for (const agent of AGENTS) {
@@ -85,13 +85,13 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
     { plugin: checkpointPlugin },
     { plugin: languagePlugin, config: { getVendors } },
     { plugin: imagePlugin, config: { getVendors, getModelPreferences } },
-    // 技能目录：公共内置 + 各 agent 私有内置 + 外置合并为运行时单例，供 prompt / load_skill / HTTP 共用。
+    // skill 目录：公共内置 + 各 agent 私有内置 + 外置合并为运行时单例，供 prompt / load_skill / HTTP 共用。
     { plugin: skillsPlugin, config: { sharedSources: sharedSkillSources, agentSources, loadUser: loadUserSkills } },
     {
       plugin: toolManagerPlugin,
       config: { getWorkingDir, enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, systemInfo },
     },
-    // agent 注册表：把静态定义与技能目录绑成运行期视图；workingDir 由 chat 路由按会话传入。
+    // agent 注册表：把静态定义与 skill 目录绑成运行期视图；workingDir 由 chat 路由按会话传入。
     { plugin: agentRegistryPlugin, config: {} },
     // 已实现的循环全部装入注册表；agent 按 loopKind 取用。
     { plugin: raLoopPlugin, config: { resolveImageEmbeds } },

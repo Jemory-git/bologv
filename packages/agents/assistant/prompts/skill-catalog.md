@@ -1,3 +1,3 @@
-## 技能目录
+## skill 目录
 
 {{skillCatalog}}

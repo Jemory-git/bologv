@@ -44,7 +44,7 @@ export function buildSystemPrompt(input: SystemPromptInput): SystemPromptParts {
   const render = (sections: readonly string[]): string =>
     sections.map((section) => interpolate(section, values)).join('\n\n')
 
-  // 无技能时整段省略，避免留下空标题。
+  // 无 skill 时整段省略，避免留下空标题。
   const dynamic = [
     environment,
     toolCatalog,
@@ -93,7 +93,7 @@ function renderToolLines(tools: readonly Tool[]): string {
 }
 
 /**
- * 技能目录：只列名字 + 一句话描述，正文由 load_skill 按需展开。
+ * skill 目录：只列名字 + 一句话描述，正文由 load_skill 按需展开。
  * 列在这里的名字必须同时可加载，否则模型会「看得到却用不了」。
  */
 function renderSkillCatalog(skills: readonly SkillMeta[]): string {

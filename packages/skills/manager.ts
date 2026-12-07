@@ -16,11 +16,11 @@ interface Entry {
 }
 
 export function createSkillsManager(options: {
-  /** 公共内置技能源（.md 文本）；所有 agent 可见。 */
+  /** 公共内置 skill 源（.md 文本）；所有 agent 可见。 */
   sharedSources: readonly string[]
-  /** 各 agent 私有内置技能源，按 agentId 分组；仅所属 agent 可见。 */
+  /** 各 agent 私有内置 skill 源，按 agentId 分组；仅所属 agent 可见。 */
   agentSources: Record<string, readonly string[]>
-  /** 读取公共外置技能（用户目录）；当前阶段用户自定义全部归公共。 */
+  /** 读取公共外置 skill（用户目录）；当前阶段用户自定义全部归公共。 */
   loadUser: () => Promise<readonly Skill[]>
 }): SkillCatalogService {
   // 内置源静态不变：解析一次缓存，reload 只重读外置，避免重复解析。
@@ -35,7 +35,7 @@ export function createSkillsManager(options: {
   /** 登记一条；同名已存在则忽略后注册者并留痕（跨池重名兜底）。 */
   function register(skill: Skill, scope: SkillScope, owner: SkillOwner): void {
     if (entries.has(skill.name)) {
-      console.warn(`[skills] 已存在同名skill ${skill.name}，后注册的被忽略`)
+      console.warn(`[skills] 已存在同名 skill ${skill.name}，后注册的被忽略`)
       return
     }
     entries.set(skill.name, { skill, scope, owner })

@@ -1,7 +1,7 @@
 /**
  * 编码助手 prompt：当前为最小实现，先把多 agent 的绑定链路跑通。
  *
- * 与通用助手不同：更强调直接给出可落地的代码改动；技能目录只列名字，正文仍由 load_skill 展开。
+ * 与通用助手不同：更强调直接给出可落地的代码改动；skill 目录只列名字，正文仍由 load_skill 展开。
  */
 
 import { resolveShell } from '@pkg/tools'
@@ -46,7 +46,7 @@ export function buildCoderPrompt(input: SystemPromptInput): SystemPromptParts {
       `工作目录：${input.workingDir}`,
       `Shell：${resolveShell().label}（shell_exec 的命令由此 shell 解释，请使用该 shell 的语法与命令）`,
       `本轮可直接调用：${callableNames.join('、') || '无'}`,
-      `可用技能：${skillNames.join('、') || '无'}`,
+      `可用 skill：${skillNames.join('、') || '无'}`,
       ptcHint,
     ]
       .filter(Boolean)

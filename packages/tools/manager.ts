@@ -78,7 +78,7 @@ export const toolManagerPlugin: PluginObject = {
     const lim = ctx.require<LIMService>(LIM_SERVICE_NAME)
     // 会话服务：hasReadFile 从活跃会话事件日志查「是否已读过」，数据源归会话域，工具不持有会话状态。
     const sessionManager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
-    // 技能目录：与 prompt 构建、HTTP 共用同一份单例；外置技能 reload 后这里即刻可见。
+    // skill 目录：与 prompt 构建、HTTP 共用同一份单例；外置 skill reload 后这里即刻可见。
     const skills = ctx.require<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME)
 
     // 用户配置（可热更新）；框架约束来自 Tool 定义本身，不在此处。
