@@ -15,16 +15,14 @@ defineProps<{ text: string }>()
 <style scoped lang="scss">
 .answer {
   max-width: min(100%, 100rem);
-  padding: 0.8rem 1.2rem;
-  border: 0.1rem solid var(--line);
-  border-radius: 1rem;
-  background: var(--panel);
+  border-top: 0.1rem solid var(--line);
+  padding-top: 1rem;
 }
 
 p {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  color: var(--text);
+  color: var(--text-strong);
 }
 </style>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * 思考行：默认只显示一行摘要（字数 + 首个非空行）。
+ * 思考行：默认只显示一行摘要（「思考」）。
  * 展开时才按事件 seq 读取全文；全文可能很长，限高滚动，不截断。
  */
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { getSessionReasoning } from '@ui/http/sessions.ts'
 
 /** 会话内已取到的思考全文：展开/收起、行重渲染都不重复请求。 */
@@ -13,16 +13,11 @@ const cache = new Map<string, string>()
 const props = defineProps<{
   sessionId: string | null
   seq: number
-  chars: number
-  preview: string
 }>()
 
 const text = ref<string | null>(cache.get(cacheKey()) ?? null)
 const loading = ref(false)
 const failed = ref(false)
-
-//computed
-const formattedChars = computed(() => props.chars.toLocaleString('zh-CN'))
 
 //methods
 function cacheKey(): string {
@@ -57,8 +52,6 @@ function onToggle(event: Event): void {
     <summary>
       <span class="chev" aria-hidden="true">›</span>
       <span class="label">思考</span>
-      <span class="chars">{{ formattedChars }} 字</span>
-      <span v-if="preview !== ''" class="preview">{{ preview }}</span>
     </summary>
     <pre v-if="text !== null" class="full">{{ text }}</pre>
     <p v-else-if="loading" class="hint">读取中…</p>
@@ -75,12 +68,12 @@ function onToggle(event: Event): void {
     padding: 0.2rem 0;
     cursor: pointer;
     list-style: none;
-    color: var(--muted);
+    color: var(--dim);
     font: 1.1rem var(--mono);
 
     &:hover,
     &:focus-visible {
-      color: var(--text);
+      color: var(--muted);
     }
 
     &::-webkit-details-marker {
@@ -90,19 +83,6 @@ function onToggle(event: Event): void {
 
   .label {
     flex: none;
-  }
-
-  .chars {
-    flex: none;
-    opacity: 0.7;
-  }
-
-  .preview {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    opacity: 0.6;
   }
 
   .chev {

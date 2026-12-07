@@ -57,11 +57,11 @@ watch(() => props.active, (active) => {
       <span class="chev" aria-hidden="true">›</span>
       <span class="title">处理过程</span>
       <span class="meta">{{ steps.length }} 步 · {{ callCount }} 次工具</span>
-      <span v-if="statusLabel !== ''" class="state">{{ statusLabel }}</span>
     </summary>
     <div class="steps">
       <ProcessStep v-for="item in steps" :key="item.step" :step="item" :active="active" :session-id="sessionId" />
     </div>
+    <span v-if="statusLabel !== ''" class="state">{{ statusLabel }}</span>
   </details>
 </template>
 
@@ -74,11 +74,11 @@ watch(() => props.active, (active) => {
     padding: 0.4rem 0;
     cursor: pointer;
     list-style: none;
-    color: var(--muted);
+    color: var(--dim);
 
     &:hover,
     &:focus-visible {
-      color: var(--text);
+      color: var(--muted);
     }
 
     &::-webkit-details-marker {
@@ -91,13 +91,14 @@ watch(() => props.active, (active) => {
   }
 
   .meta {
-    color: var(--muted);
+    color: var(--dim);
     font: 1.1rem var(--mono);
   }
 
   .state {
-    margin-left: auto;
-    color: var(--muted);
+    display: block;
+    padding: 0.6rem 0 0 0.4rem;
+    color: var(--dim);
     font: 1.1rem var(--mono);
   }
 

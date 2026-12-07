@@ -10,7 +10,7 @@ import { REFERENCE_KINDS } from '@pkg/session/references.ts'
 import { ARTIFACTS_DATA_KEY } from '@pkg/tools/types.ts'
 
 import type { ReferenceKind, ReferenceMeta } from '@pkg/session/references.ts'
-import type { ReasoningMeta, SessionEvent } from '@pkg/session'
+import type { SessionEvent } from '@pkg/session'
 import type { ToolArtifact } from '@pkg/tools/types.ts'
 import type { ChatEntry } from '@ui/types/view-model.ts'
 
@@ -20,8 +20,8 @@ export interface ToolCallPair {
   result?: Extract<SessionEvent, { type: 'tool/result' }>
 }
 
-/** 思考摘要 + 事件 seq：展开时用它换取全文。 */
-export interface StepReasoning extends ReasoningMeta {
+/** 思考事件 seq：展开时用它换取全文。 */
+export interface StepReasoning {
   seq: number
 }
 
@@ -111,7 +111,7 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
           step.text = step.text === undefined ? event.text : `${step.text}\n\n${event.text}`
         }
         if (event.reasoning !== undefined) {
-          step.reasoning = { seq: event.seq, chars: event.reasoning.chars, preview: event.reasoning.preview }
+          step.reasoning = { seq: event.seq }
         }
         break
       }
