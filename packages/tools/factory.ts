@@ -3,7 +3,8 @@
  *
  * 所有能力都有沙箱/安全约束：
  *   - fs：只允许读写 rootDir 之内，超出路径直接报错
- *   - shell：以 rootDir 为工作目录执行，默认 30s 超时，输出截断 20KB
+ *   - shell：以 rootDir 为工作目录执行，默认 30s 超时，输出截断 20KB；
+ *     进程权限与用户本机一致（可自行 cd），仅通过 BLG_SCRATCH_DIR 告知会话暂存目录
  */
 
 import { resolve } from 'node:path'
@@ -145,12 +146,21 @@ type ExecFailure = NodeJS.ErrnoException & {
   code?: string | number
 }
 
-export function buildShellApi(getCwd: () => Promise<string>): ToolShellApi {
+export function buildShellApi(
+  getCwd: () => Promise<string>,
+  getScratchDir?: () => Promise<string | null>,
+): ToolShellApi {
   return {
     async exec(command, options = {}) {
       // cwd 每次执行时解析：与 fs 沙箱同根，切换项目后即刻落在新目录，无需重启。
       const cwd = await getCwd()
       const timeout = options.timeoutMs ?? DEFAULT_SHELL_TIMEOUT
+      // 暂存目录只通过环境变量告知，不改变 shell 的路径权限；解析失败时退回原始环境，
+      // 不能因为一个辅助路径让整条命令无法执行。
+      const scratchDir = getScratchDir === undefined
+        ? null
+        : await getScratchDir().catch(() => null)
+      const env = scratchDir === null ? process.env : { ...process.env, BLG_SCRATCH_DIR: scratchDir }
       try {
         // shell —— 固定为解析出的 bash / PowerShell（见 shell.ts），不再落到 cmd.exe，
         // 避免 cmd 与 Unix 同名命令的语义歧义。命令整体交给它解释，支持管道、重定向、&& 与带引号参数。
@@ -159,6 +169,7 @@ export function buildShellApi(getCwd: () => Promise<string>): ToolShellApi {
         const { stdout, stderr } = await execFileAsync(command, {
           timeout,
           cwd,
+          env,
           encoding: 'buffer',
           maxBuffer: MAX_SHELL_CAPTURE,
           shell: resolveShell().path,

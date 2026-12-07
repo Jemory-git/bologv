@@ -40,7 +40,7 @@ export const executeCode: ToolFactory = (ctx) => ({
   - 中间结果处理（如解析 JSON、过滤数据）
 
 可用工具已作为 async 函数注入全局作用域，函数名与工具名一致，参数为对象。
-工具返回值：多数工具直接返回结构化结果（对象/数组，如 find_files 返回 [{path,size}]、read_file 返回纯文本原文），可直接用 JS 处理，无需解析带行号/后缀的文本；少数工具仍返回字符串。
+工具返回值：find_files 返回 [{path,size}] 数组，read_file 返回纯文本原文，可直接用 JS 处理；shell_exec 返回包含 exit code、stdout、stderr 的格式化字符串，不要读取 .stdout/.stderr。需要结构化进程输出时，使用 scratch.run，它返回 { stdout, stderr, exitCode }。
 
 代码规范：
   - 用 console.log() 输出中间结果（调试用）
@@ -61,10 +61,9 @@ export const executeCode: ToolFactory = (ctx) => ({
 // 批量读取文件并统计
 const files = await find_files({ pattern: "*.ts", maxResults: 10 });
 const stats = [];
-for (const file of files.split('\\n')) {
-  if (!file.trim()) continue;
-  const content = await read_file({ path: file });
-  stats.push({ file, lines: content.split('\\n').length });
+for (const file of files) {
+  const content = await read_file({ path: file.path });
+  stats.push({ file: file.path, lines: content.split('\\n').length });
 }
 return JSON.stringify(stats, null, 2);
 \`\`\``,

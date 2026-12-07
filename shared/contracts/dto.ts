@@ -129,6 +129,11 @@ export interface SessionEventsResponse {
   events: SessionEvent[]
 }
 
+/** 思考全文：事件里只有摘要，展开时按 seq 单独读取。 */
+export interface SessionReasoningResponse {
+  text: string
+}
+
 // —— Projects ——
 
 /**

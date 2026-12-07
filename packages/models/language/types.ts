@@ -76,7 +76,13 @@ export interface ChatRequest {
 }
 
 export type LLMResult =
-  | { kind: 'text'; text: string; providerState?: ProviderState }
+  | {
+      kind: 'text'
+      text: string
+      /** 可读的思考文本（若厂商暴露）；仅用于展示，不回传给模型。 */
+      reasoning?: string
+      providerState?: ProviderState
+    }
   | {
       kind: 'tool_calls'
       calls: ToolCall[]
@@ -85,6 +91,8 @@ export type LLMResult =
        * 属于同一轮 assistant 消息的一部分，必须与 calls 一起落盘，否则用户看不到「为什么调这个工具」。
        */
       text?: string
+      /** 可读的思考文本（若厂商暴露）；仅用于展示，不回传给模型。 */
+      reasoning?: string
       providerState?: ProviderState
     }
 

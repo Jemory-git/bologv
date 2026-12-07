@@ -13,17 +13,19 @@
  * 不认识任何具体工具；发现等结构化副产物由投影消费。
  *
  * 轮次与步：一次 run 分配一个 turn（接在日志最后一条之后），轮内每次模型请求推进一个 step，
- * 本轮所有事件都带上这两个编号。
+ * 本轮所有事件都带上这两个编号。maxSteps 是「可调用工具的步数」：用尽后本步的工具调用不执行、
+ * 以失败结果回灌，再追加一次无工具请求收尾，保证本轮一定以文本结束。
  *
  * 本插件向 LoopRegistry 注册 'react'，不 provide 同名服务——同一容器可并存多种循环。
  */
 
-import { Http200Error, errorMessage } from '@pkg/errors'
+import { errorMessage } from '@pkg/errors'
 import type { PluginObject } from '@pkg/cordis'
 import {
   CHECKPOINT_SERVICE_NAME,
   SESSION_MANAGER_SERVICE_NAME,
   type CheckpointService,
+  type ReasoningMeta,
   type ReferenceMeta,
   type SessionEvent,
   type SessionManager,
@@ -82,7 +84,24 @@ export const raLoopPlugin: PluginObject = {
         // 引用集合在 run 内恒定（循环只追加 assistant/tool 事件），解析一次即可，避免每步重读磁盘。
         const imageEmbeds = await resolveImageEmbeds?.(collectReferences(session.events()), modelRef) ?? new Map()
 
-        for (let step = 1; step <= maxSteps; step += 1) {
+        /**
+         * 思考全文落会话目录，事件只留摘要。
+         * 写失败不影响本轮：思考是展示信息，不是模型可见历史，缺失时 UI 少一行即可。
+         */
+        const saveReasoning = async (step: number, text: string | undefined): Promise<ReasoningMeta | undefined> => {
+          if (text === undefined || text.trim() === '') return undefined
+          try {
+            return await sessionManager.saveReasoning(session, turn, step, text)
+          } catch (error) {
+            console.warn('[loop] 思考记录保存失败：', error)
+            return undefined
+          }
+        }
+
+        // 不设循环条件：工具步用尽后的收尾请求（step > maxSteps）必然 return。
+        for (let step = 1; ; step += 1) {
+          // 收尾请求不再下发任何工具；catalog 也清空，避免 prompt 出现无法兑现的「需先激活」。
+          const closing = step > maxSteps
           // 安全点：请求模型之前保证历史已落盘。
           await checkpoint.commit(session, 'request-context')
 
@@ -92,12 +111,14 @@ export const raLoopPlugin: PluginObject = {
           const discovered = projectDiscovered(events)
           const favoriteTools = allTools.filter((t) => favoriteToolNames.has(t.name))
           const discoveredTools = allTools.filter((t) => discovered.has(t.name) && !favoriteToolNames.has(t.name))
-          const sendList = [...favoriteTools, ...discoveredTools].slice(0, MAX_SEND_TOOLS)
+          const sendList = closing
+            ? []
+            : [...favoriteTools, ...discoveredTools].slice(0, MAX_SEND_TOOLS)
           const sentNames = new Set(sendList.map((t) => t.name))
 
           // A 方案：static + dynamic 并入一条 system 消息，置于历史之前。
           const history = toChatMessages(events, imageEmbeds)
-          const prompt = buildSystemPrompt?.({ callable: sendList, catalog: allTools })
+          const prompt = buildSystemPrompt?.({ callable: sendList, catalog: closing ? [] : allTools })
           const messages: ChatMessage[] = prompt === undefined
             ? history
             : [{ role: 'system', content: `${prompt.static}\n\n${prompt.dynamic}` }, ...history]
@@ -113,24 +134,36 @@ export const raLoopPlugin: PluginObject = {
           })
 
           if (result.kind === 'text') {
+            const reasoning = await saveReasoning(step, result.reasoning)
             record({
               step,
               type: 'assistant/message',
               text: result.text,
+              ...(reasoning !== undefined ? { reasoning } : {}),
               ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
             })
             await checkpoint.commit(session, 'turn-finished')
             return result.text
           }
 
+          // 收尾请求已无工具可用，模型仍返回调用属于异常：不执行，记一条中止事件（非 assistant 回复）。
+          if (closing) {
+            const text = `已达到最大推理步数（${maxSteps}），本轮中止。可以继续发送消息让我接着处理。`
+            record({ step, type: 'run/aborted', reason: 'max-steps', text })
+            await checkpoint.commit(session, 'turn-finished')
+            return text
+          }
+
           // 推理信封与「调用前的说明文字」同属这一轮 assistant 消息，一起落一条事件；
           // 投影据此把信封、文字与 tool_calls 合并回同一条消息，用户也因此看得到调用原因。
+          const reasoning = await saveReasoning(step, result.reasoning)
           const preamble = result.text ?? ''
-          if (preamble !== '' || result.providerState !== undefined) {
+          if (preamble !== '' || result.providerState !== undefined || reasoning !== undefined) {
             record({
               step,
               type: 'assistant/message',
               text: preamble,
+              ...(reasoning !== undefined ? { reasoning } : {}),
               ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
             })
           }
@@ -140,9 +173,15 @@ export const raLoopPlugin: PluginObject = {
             record({ step, type: 'tool/call', callId: call.id, name: call.name, args: call.args })
           }
 
+          // 工具步用尽：本步调用不执行，以失败结果回灌；下一轮无工具请求据此收尾。
+          const budgetExhausted = step === maxSteps
           for (const call of result.calls) {
-            const tool = allTools.find((t) => t.name === call.name)
-            const outcome = await invokeCall(call, tool, sentNames)
+            const outcome: CallOutcome = budgetExhausted
+              ? {
+                  ok: false,
+                  content: `已达到最大推理步数（${maxSteps}），该工具未执行。请基于已有信息直接给出结论。`,
+                }
+              : await invokeCall(call, allTools.find((t) => t.name === call.name), sentNames)
             record({
               step,
               type: 'tool/result',
@@ -155,8 +194,6 @@ export const raLoopPlugin: PluginObject = {
             await checkpoint.commit(session, 'tool-outcome')
           }
         }
-
-        throw new Http200Error(`已达到最大推理步数（${maxSteps}），本轮中止`, 500)
       },
     }))
   },

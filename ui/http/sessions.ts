@@ -3,6 +3,7 @@ import type {
   SessionCreateResponse,
   SessionDeleteResponse,
   SessionEventsResponse,
+  SessionReasoningResponse,
   SessionRenameResponse,
   SessionsListResponse,
 } from '../../shared/contracts/dto.ts'
@@ -19,6 +20,11 @@ export function createSession(agentId: string, projectId?: string) {
 
 export function getSessionEvents(id: string) {
   return http.get<SessionEventsResponse>(`/api/sessions/${id}/events`)
+}
+
+/** 按事件 seq 读取思考全文；事件里只有摘要，展开时才请求。 */
+export function getSessionReasoning(id: string, seq: number) {
+  return http.get<SessionReasoningResponse>(`/api/sessions/${id}/reasoning?seq=${seq}`)
 }
 
 export function renameSession(id: string, title: string) {

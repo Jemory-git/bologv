@@ -1,28 +1,23 @@
 <script setup lang="ts">
 /**
- * 单条对话消息：用户靠右，助手靠左并带标识。
- * 用户消息可携带参考文件，平铺展示名称与「类别 + 同类序号」徽标。
+ * 用户消息：靠右气泡，可携带参考文件。
+ * 助手姓名不在这里出现，由 AssistantTurn 每轮统一渲染一次。
  */
 import { computed } from 'vue'
 import { referenceLabels } from '@pkg/session/references.ts'
-import ReferenceCard from './reference/ReferenceCard.vue'
+import ReferenceCard from '../reference/ReferenceCard.vue'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 
 //states
-const props = defineProps<{
-  role: 'user' | 'assistant'
-  text: string
-  references?: ReferenceMeta[]
-}>()
+const props = defineProps<{ text: string; references?: ReferenceMeta[] }>()
 
 /** 与投影时模型看到的「图片 1」一一对应。 */
 const labels = computed(() => referenceLabels(props.references ?? []))
 </script>
 
 <template>
-  <div :class="['message', role]">
+  <div class="user-message">
     <div class="bubble">
-      <span v-if="role === 'assistant'" class="who">BLG</span>
       <p v-if="text !== ''">{{ text }}</p>
       <div v-if="references !== undefined && references.length > 0" class="refs">
         <ReferenceCard v-for="(reference, index) in references" :key="reference.path" :reference="reference"
@@ -33,36 +28,17 @@ const labels = computed(() => referenceLabels(props.references ?? []))
 </template>
 
 <style scoped lang="scss">
-.message {
-  max-width: min(86%, 100rem);
-}
-
-.message.user {
+.user-message {
   align-self: flex-end;
-}
-
-.message.assistant {
-  align-self: flex-start;
+  max-width: min(86%, 100rem);
 }
 
 .bubble {
   min-width: 0;
   padding: 0.8rem 1.2rem;
-  border: 0.1rem solid var(--line);
+  border: 0.1rem solid var(--accent-line);
   border-radius: 1rem;
-  background: var(--panel);
-}
-
-.user .bubble {
-  border-color: var(--accent-line);
   background: var(--accent-soft);
-}
-
-.who {
-  display: block;
-  margin-bottom: 0.2rem;
-  color: var(--muted);
-  font: 1.1rem var(--mono);
 }
 
 p {

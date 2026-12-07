@@ -5,6 +5,7 @@
  * 工具调用/结果用 tool_use / tool_result 块；图片用 base64 source 块。
  * max_tokens 为该 API 必填，取协议层常量。
  * thinking 块原样打包信封；encode 时原样置于 assistant content 块最前。
+ * thinking 文本同时提取为 reasoning 供 UI 展示（仅展示，不回传）。
  */
 
 import { ModelResponseError } from '@pkg/models'
@@ -24,6 +25,8 @@ type Block = Record<string, unknown>
 interface AnthropicResponseBlock {
   type?: string
   text?: string
+  /** thinking 块的可读文本。 */
+  thinking?: string
   id?: string
   name?: string
   input?: unknown
@@ -91,6 +94,7 @@ export const anthropic: ProtocolAdapter = {
     const calls: ToolCall[] = []
     const texts: string[] = []
     const thinking: unknown[] = []
+    const thoughts: string[] = []
     for (const block of content) {
       if (block?.type === 'tool_use') {
         if (typeof block.id !== 'string' || typeof block.name !== 'string') {
@@ -104,6 +108,7 @@ export const anthropic: ProtocolAdapter = {
         texts.push(block.text)
       } else if (block?.type === 'thinking') {
         thinking.push(block)
+        if (typeof block.thinking === 'string' && block.thinking.trim() !== '') thoughts.push(block.thinking)
       }
     }
 
@@ -111,6 +116,7 @@ export const anthropic: ProtocolAdapter = {
     const providerState = thinking.length > 0
       ? { vendorId: '', protocol: 'anthropic' as const, data: thinking }
       : undefined
+    const reasoning = thoughts.length > 0 ? thoughts.join('\n\n') : undefined
 
     if (calls.length > 0) {
       const text = texts.join('\n\n')
@@ -119,10 +125,16 @@ export const anthropic: ProtocolAdapter = {
         calls,
         // 调用前的说明文字与 tool_use 同属一条 assistant 消息，不能丢。
         ...(text !== '' ? { text } : {}),
+        ...(reasoning !== undefined ? { reasoning } : {}),
         ...(providerState !== undefined ? { providerState } : {}),
       }
     }
-    return { kind: 'text', text: texts.join('\n\n'), ...(providerState !== undefined ? { providerState } : {}) }
+    return {
+      kind: 'text',
+      text: texts.join('\n\n'),
+      ...(reasoning !== undefined ? { reasoning } : {}),
+      ...(providerState !== undefined ? { providerState } : {}),
+    }
   },
 }
 

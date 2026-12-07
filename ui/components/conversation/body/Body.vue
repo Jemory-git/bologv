@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * 对话记录：唯一滚动容器，把事件行映射成消息、工具运行组或系统提示。
- * 分组由 @ui/types/view-model.ts 的 projectTranscript 负责，组件只负责渲染与滚动。
+ * 对话记录：唯一滚动容器，把事件行映射成用户消息、助手轮次或系统提示。
+ * 分组由同目录 transcript.ts 的 projectTranscript 负责，组件只负责渲染与滚动。
  *
  * 滚动策略：新内容到达后跟到底部，但只在用户仍停在底部时跟随；
  * 图片加载等「渲染后才撑高」的变化由 ResizeObserver 兜底，
@@ -10,20 +10,20 @@
  * 否则贴底逻辑会把刚展开的卡片顶出视野，操作目标在点击瞬间就跑了。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { projectTranscript } from '@ui/types/view-model.ts'
-import Artifacts from './Artifacts.vue'
+import { projectTranscript } from './transcript.ts'
+import AssistantTurn from './AssistantTurn.vue'
 import Empty from './Empty.vue'
-import MessageItem from './MessageItem.vue'
 import SystemNotice from './SystemNotice.vue'
-import ToolRunGroup from './ToolRunGroup.vue'
 import TurnStatus from './TurnStatus.vue'
+import UserMessage from './UserMessage.vue'
+
 import type { ChatEntry } from '@ui/types/view-model.ts'
 
 /** 距底部小于此值（px）视为仍停在底部，继续跟随。 */
 const NEAR_BOTTOM = 32
 
 //states
-const props = defineProps<{ entries: readonly ChatEntry[]; pending: boolean }>()
+const props = defineProps<{ entries: readonly ChatEntry[]; pending: boolean; sessionId: string | null }>()
 const scrollRef = ref<HTMLElement | null>(null)
 const contentRef = ref<HTMLElement | null>(null)
 const rows = computed(() => projectTranscript(props.entries, props.pending))
@@ -31,6 +31,11 @@ const rows = computed(() => projectTranscript(props.entries, props.pending))
 /** 是否跟随到底部：用户主动上翻后停止，发新消息时恢复。 */
 let following = true
 let resizeObserver: ResizeObserver | null = null
+
+//computed
+const hasActiveTurn = computed(() =>
+  rows.value.some((row) => row.kind === 'assistant-turn' && row.active),
+)
 
 //methods
 function scrollToEnd(): void {
@@ -90,14 +95,12 @@ onUnmounted(() => {
   <div ref="scrollRef" class="transcript" aria-live="polite" @scroll.passive="onScroll">
     <div ref="contentRef" class="rows" @click="onRowsClick">
       <Empty v-if="rows.length === 0" @suggest="emit('suggest', $event)" />
-      <template v-for="(row, index) in rows" :key="index">
+      <template v-for="(row, index) in rows" :key="`${sessionId ?? 'draft'}:${index}`">
         <SystemNotice v-if="row.kind === 'notice'" :text="row.text" :tone="row.tone" />
-        <MessageItem v-else-if="row.kind === 'message'" :role="row.role" :text="row.text"
-          :references="row.references" />
-        <Artifacts v-else-if="row.kind === 'artifacts'" :files="row.files" />
-        <ToolRunGroup v-else-if="row.kind === 'tool-run'" :calls="row.calls" :active="row.active" />
+        <UserMessage v-else-if="row.kind === 'user'" :text="row.text" :references="row.references" />
+        <AssistantTurn v-else :row="row" :session-id="sessionId" />
       </template>
-      <TurnStatus v-if="pending" />
+      <TurnStatus v-if="pending && !hasActiveTurn" />
     </div>
   </div>
 </template>

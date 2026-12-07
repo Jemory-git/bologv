@@ -106,17 +106,22 @@ export const toolManagerPlugin: PluginObject = {
       },
     }
 
+    // 会话暂存目录：根按活跃会话动态解析，无活跃会话时返回 null（各操作给出明确错误）。
+    const resolveScratchDir = async (): Promise<string | null> => {
+      const id = sessionManager.getActiveId()
+      return id === null ? null : sessionManager.ensureScratchDir(id)
+    }
+
     // 构造 ctx（boot 时一次）。tools 视图即 registry；pickModel 按请求时点读最新模型配置。
     const runCtx: ToolRunContext = {
       llm,
       lim,
       fs: resolveRoot !== undefined ? buildFsApi(resolveRoot, initialRoot!) : undefined,
-      shell: config.enableShell === true && resolveRoot !== undefined ? buildShellApi(resolveRoot) : undefined,
-      // 会话暂存目录：根按活跃会话动态解析，无活跃会话时返回 null（各操作给出明确错误）。
-      scratch: buildScratchApi(async () => {
-        const id = sessionManager.getActiveId()
-        return id === null ? null : sessionManager.ensureScratchDir(id)
-      }),
+      // shell 与 scratch 共用同一解析器：命令里的 BLG_SCRATCH_DIR 始终指向当前会话暂存目录。
+      shell: config.enableShell === true && resolveRoot !== undefined
+        ? buildShellApi(resolveRoot, resolveScratchDir)
+        : undefined,
+      scratch: buildScratchApi(resolveScratchDir),
       tools: registry,
       pickModel: async (requirement) => {
         const vendors = (await config.getModels?.()) ?? []

@@ -1,0 +1,205 @@
+/**
+ * 对话区投影：把会话事件与 UI 通知归一化为「用户消息 / 助手轮次 / 系统通知」。
+ *
+ * 助手轮次以 step 为最小单位：每步可带思考、调用前说明与 0..N 次工具调用；
+ * 没有工具调用的那一步是答案，渲染在过程块之后。思考全文不在这里，只带摘要与事件 seq，
+ * 由 ReasoningRow 在展开时按需读取。
+ */
+
+import { REFERENCE_KINDS } from '@pkg/session/references.ts'
+import { ARTIFACTS_DATA_KEY } from '@pkg/tools/types.ts'
+
+import type { ReferenceKind, ReferenceMeta } from '@pkg/session/references.ts'
+import type { ReasoningMeta, SessionEvent } from '@pkg/session'
+import type { ToolArtifact } from '@pkg/tools/types.ts'
+import type { ChatEntry } from '@ui/types/view-model.ts'
+
+/** 一次工具调用：call 事件 + 按 callId 配对的 result（尚未回灌时缺省）。 */
+export interface ToolCallPair {
+  call: Extract<SessionEvent, { type: 'tool/call' }>
+  result?: Extract<SessionEvent, { type: 'tool/result' }>
+}
+
+/** 思考摘要 + 事件 seq：展开时用它换取全文。 */
+export interface StepReasoning extends ReasoningMeta {
+  seq: number
+}
+
+/** 轮内一步：思考 → 说明 → 工具调用，缺省部分不渲染。 */
+export interface ProcessStep {
+  step: number
+  reasoning?: StepReasoning
+  text?: string
+  calls: ToolCallPair[]
+}
+
+/** 渲染行：用户消息 / 一轮助手输出 / 系统通知。 */
+export type TranscriptRow =
+  | { kind: 'notice'; text: string; tone: 'notice' | 'error' }
+  | { kind: 'user'; text: string; references?: ReferenceMeta[] }
+  | {
+      kind: 'assistant-turn'
+      steps: ProcessStep[]
+      answer?: string
+      artifacts: ToolArtifact[]
+      /** 本轮仍在运行：过程块保持展开，摘要显示「处理中」。 */
+      active: boolean
+      /** 循环中止的系统通知；与答案互斥。 */
+      aborted?: string
+    }
+
+/**
+ * 把对话条目归一化成渲染行。
+ *
+ * 分组凭据是事件自带的 turn / step：一轮 = 一次 loop.run，一步 = 轮内一次模型请求。
+ * 答案判定：轮内最后一个「没有工具调用且有正文」的 step；它的正文移到轮次末尾，
+ * 该步仍保留思考，供过程块展示「最后一步想了什么」。
+ */
+export function projectTranscript(entries: readonly ChatEntry[], pending: boolean): TranscriptRow[] {
+  const rows: TranscriptRow[] = []
+  let turn: number | null = null
+  let steps: ProcessStep[] = []
+  let artifacts: ToolArtifact[] = []
+  let aborted: string | undefined
+
+  /** 结清当前轮：抽出答案，压入一条 assistant-turn（没有内容时不占位）。 */
+  const flushTurn = (): void => {
+    const answerStep = findAnswerStep(steps)
+    const answer = answerStep?.text
+    if (answerStep !== undefined) answerStep.text = undefined
+
+    const renderedSteps = steps.filter(
+      (step) => step.reasoning !== undefined || step.text !== undefined || step.calls.length > 0,
+    )
+    if (renderedSteps.length > 0 || answer !== undefined || aborted !== undefined) {
+      rows.push({
+        kind: 'assistant-turn',
+        steps: renderedSteps,
+        ...(answer !== undefined ? { answer } : {}),
+        artifacts,
+        active: false,
+        ...(aborted !== undefined ? { aborted } : {}),
+      })
+    }
+
+    steps = []
+    artifacts = []
+    aborted = undefined
+  }
+
+  for (const entry of entries) {
+    if (entry.kind !== 'event') {
+      flushTurn()
+      turn = null
+      rows.push({ kind: 'notice', text: entry.text, tone: entry.kind === 'error' ? 'error' : 'notice' })
+      continue
+    }
+
+    const event = entry.event
+    if (event.turn !== turn) {
+      flushTurn()
+      turn = event.turn
+    }
+
+    switch (event.type) {
+      case 'user/message':
+        rows.push({ kind: 'user', text: event.text, references: event.references })
+        break
+      case 'assistant/message': {
+        const step = ensureStep(steps, event.step)
+        if (event.text !== '') {
+          step.text = step.text === undefined ? event.text : `${step.text}\n\n${event.text}`
+        }
+        if (event.reasoning !== undefined) {
+          step.reasoning = { seq: event.seq, chars: event.reasoning.chars, preview: event.reasoning.preview }
+        }
+        break
+      }
+      case 'tool/call':
+        ensureStep(steps, event.step).calls.push({ call: event })
+        break
+      case 'tool/result': {
+        const step = ensureStep(steps, event.step)
+        const pair = step.calls.find((item) => item.call.callId === event.callId)
+        if (pair !== undefined) pair.result = event
+        artifacts.push(...extractArtifacts(event))
+        break
+      }
+      case 'run/aborted':
+        aborted = event.text
+        break
+    }
+  }
+
+  flushTurn()
+
+  // 收尾：pending 只标记最后一条助手轮次；还没产生助手事件时由 Body 显示独立状态行。
+  const last = rows.at(-1)
+  if (pending && last?.kind === 'assistant-turn') last.active = true
+  return rows
+}
+
+/** 轮内最后一条「无工具调用且有正文」的 step 是答案。 */
+function findAnswerStep(steps: readonly ProcessStep[]): ProcessStep | undefined {
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = steps[index]
+    if (step !== undefined && step.calls.length === 0 && step.text !== undefined) return step
+  }
+  return undefined
+}
+
+/** 同一步的事件可能分散出现（说明、调用、回灌），统一复用同一个 step。 */
+function ensureStep(steps: ProcessStep[], step: number): ProcessStep {
+  const existing = steps.find((item) => item.step === step)
+  if (existing !== undefined) return existing
+  const created: ProcessStep = { step, calls: [] }
+  steps.push(created)
+  return created
+}
+
+/**
+ * 从事件里提取本轮产出的文件：只认 tool/result.data.artifacts。
+ *
+ * 与具体工具解耦 —— 任何工具都可以按 ARTIFACTS_DATA_KEY 上报产出，UI 不问出处。
+ * data 是自由形状（Record<string, unknown>），逐条校验形状，非法条目跳过、不抛错、不整体丢弃。
+ */
+function extractArtifacts(event: SessionEvent): ToolArtifact[] {
+  if (event.type !== 'tool/result') return []
+  const list = event.data?.[ARTIFACTS_DATA_KEY]
+  if (!Array.isArray(list)) return []
+
+  const artifacts: ToolArtifact[] = []
+  for (const raw of list) {
+    if (raw === null || typeof raw !== 'object') continue
+    const record = raw as Record<string, unknown>
+    const path = record.path
+    if (typeof path !== 'string' || path === '') continue
+
+    const artifact: ToolArtifact = {
+      path,
+      kind: isReferenceKind(record.kind) ? record.kind : 'doc',
+      name: nonEmptyString(record.name) ?? basenameOf(path),
+      mime: nonEmptyString(record.mime) ?? 'application/octet-stream',
+      size: typeof record.size === 'number' && record.size >= 0 ? record.size : 0,
+    }
+    const url = nonEmptyString(record.url)
+    if (url !== undefined) artifact.url = url
+    if (typeof record.width === 'number') artifact.width = record.width
+    if (typeof record.height === 'number') artifact.height = record.height
+    artifacts.push(artifact)
+  }
+  return artifacts
+}
+
+function isReferenceKind(value: unknown): value is ReferenceKind {
+  return typeof value === 'string' && (REFERENCE_KINDS as readonly string[]).includes(value)
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined
+}
+
+function basenameOf(path: string): string {
+  const parts = path.split(/[\\/]/)
+  return parts[parts.length - 1] ?? path
+}

@@ -27,10 +27,11 @@ export function factsFromEvents(
   for (const event of events) {
     lastActive = event.ts
     if (firstUserText === null && event.type === 'user/message') firstUserText = event.text
-    // 空文本 assistant 事件仅携带推理信封，不作为列表预览。
+    // 空文本 assistant 事件仅携带推理信封，不作为列表预览；中止通知是用户最后看到的内容，计入预览。
     if (event.type === 'user/message' || (event.type === 'assistant/message' && event.text !== '')) {
       lastPreview = event.text
     }
+    if (event.type === 'run/aborted') lastPreview = event.text
   }
 
   return { id, title, agentId, projectId, firstUserText, lastPreview, lastActive }

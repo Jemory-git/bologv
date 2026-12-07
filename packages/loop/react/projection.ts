@@ -22,6 +22,8 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
         messages.push({ role: 'user', content: toUserContent(event.text, event.references, imageEmbeds) })
         break
       case 'assistant/message':
+        // 仅带思考摘要的事件是 UI 记录，不产生模型消息；工具轮的信封仍照常保留。
+        if (event.text === '' && event.providerState === undefined) break
         messages.push({
           role: 'assistant',
           content: event.text,
@@ -51,6 +53,9 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
           toolName: event.name,
           toolCallId: event.callId,
         })
+        break
+      // 中止通知是界面事实，不进入模型历史：本轮已结束，下一次请求从用户消息重新开始。
+      case 'run/aborted':
         break
       default:
         assertNever(event)

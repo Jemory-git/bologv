@@ -1,7 +1,7 @@
 <template>
   <div class="turn-status">
     <span class="dot" aria-hidden="true" />
-    BLG 正在处理…
+    正在处理…
   </div>
 </template>
 

@@ -11,7 +11,7 @@
 import { ref } from 'vue'
 import Header from '@ui/components/conversation/Header.vue'
 import Input from '@ui/components/conversation/Input.vue'
-import Body from '@ui/components/conversation/Body.vue'
+import Body from '@ui/components/conversation/body/Body.vue'
 import { chat as httpChat } from '@ui/http/chat.ts'
 import { createSession } from '@ui/http/sessions.ts'
 import { useAgentsStore } from '@ui/stores/agents.ts'
@@ -91,7 +91,7 @@ async function send(payload: string | { text: string; referencePaths: string[] }
   <section class="chat-view">
     <!-- <Header title="当前会话" :model="models.selectedModelLabel ?? '未配置模型'" /> -->
 
-    <Body :entries="chat.entries" :pending="chat.pending" @suggest="send($event)" />
+    <Body :entries="chat.entries" :pending="chat.pending" :session-id="chat.currentSessionId" @suggest="send($event)" />
     <Input ref="inputRef" :pending="chat.pending" @send="send($event)" />
   </section>
 </template>

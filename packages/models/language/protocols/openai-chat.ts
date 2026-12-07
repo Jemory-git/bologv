@@ -3,6 +3,7 @@
  *
  * encode：messages/tools 翻译 + model + stream:false；
  * decode：choices[0].message → LLMResult，arguments 必须是 JSON 对象。
+ * DeepSeek 等端点会返回 reasoning_content；只提取给 UI 展示，不回传。
  * 本协议不产生推理信封（providerState）。
  */
 
@@ -34,6 +35,9 @@ interface OpenAIChatResponse {
   choices: Array<{
     message: {
       content: string | null
+      /** DeepSeek 等端点返回的思考文本；部分兼容端点命名为 reasoning。 */
+      reasoning_content?: string | null
+      reasoning?: string | null
       tool_calls?: OpenAIChatToolCall[]
     }
   }>
@@ -59,6 +63,7 @@ export const openaiChat: ProtocolAdapter = {
     const msg = (raw as OpenAIChatResponse | undefined)?.choices?.[0]?.message
     if (msg === undefined) throw new ModelResponseError('openai-chat: 响应缺少 choices[0].message')
 
+    const reasoning = readReasoning(msg)
     if (msg.tool_calls !== undefined && msg.tool_calls.length > 0) {
       return {
         kind: 'tool_calls',
@@ -71,10 +76,15 @@ export const openaiChat: ProtocolAdapter = {
         }),
         // 调用前的说明文字与 calls 同属一条 assistant 消息，不能丢。
         ...(msg.content !== null && msg.content !== '' ? { text: msg.content } : {}),
+        ...(reasoning !== undefined ? { reasoning } : {}),
       }
     }
 
-    return { kind: 'text', text: msg.content ?? '' }
+    return {
+      kind: 'text',
+      text: msg.content ?? '',
+      ...(reasoning !== undefined ? { reasoning } : {}),
+    }
   },
 }
 
@@ -134,6 +144,12 @@ function toContent(content: string | ChatContentPart[]): string | OpenAIChatCont
 }
 
 // —— decode 辅助 ——
+
+/** 提取可读思考文本；空串或缺失都视为没有。 */
+function readReasoning(msg: { reasoning_content?: string | null; reasoning?: string | null }): string | undefined {
+  const raw = msg.reasoning_content ?? msg.reasoning
+  return typeof raw === 'string' && raw.trim() !== '' ? raw : undefined
+}
 
 /** 工具参数必须是 JSON 对象；解析失败或形状不符都转成域错误。 */
 function parseArgs(raw: string, toolName: string): Record<string, unknown> {

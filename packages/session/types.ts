@@ -38,18 +38,44 @@ export type SessionPayload =
       references?: ReferenceMeta[]
     }
   | ModelPayload
+  | RunPayload
+
+/**
+ * 思考摘要：全文单独落在会话目录的 reasoning/ 下，事件里只保留展示所需的最小信息。
+ * 思考是给人看的过程记录，不属于模型可见历史（模型侧由 providerState 负责回传）。
+ */
+export interface ReasoningMeta {
+  /** 全文字符数。 */
+  chars: number
+  /** 首个非空行，截断后用于折叠行摘要。 */
+  preview: string
+}
 
 /** 一次模型请求产生的事件：回复、工具调用与回灌结果，都带该请求的步号（从 1 开始）。 */
 type ModelPayload = { step: number } & (
   | {
       type: 'assistant/message'
       text: string
+      /** 思考摘要；全文按 turn/step 存于 reasoning/ 目录，按需读取。 */
+      reasoning?: ReasoningMeta
       /** 推理信封：原样持久化，投影原样回传；工具轮可为空文本仅携带信封。 */
       providerState?: ProviderState
     }
   | { type: 'tool/call'; callId: string; name: string; args: Record<string, unknown> }
   | { type: 'tool/result'; callId: string; name: string; ok: boolean; content: string; data?: Record<string, unknown> }
 )
+
+/**
+ * 循环主动中止一轮：记录系统通知，不冒充 assistant 回复。
+ * 目前只有一种来源——工具步用尽后的收尾请求仍返回工具调用（异常路径）；
+ * 投影不把它送进模型历史，只用于界面与日志追溯。
+ */
+type RunPayload = {
+  type: 'run/aborted'
+  step: number
+  reason: 'max-steps'
+  text: string
+}
 
 /**
  * append 的输入 = 轮次 + 载荷。
@@ -154,6 +180,14 @@ export interface SessionManager {
    * 不污染仓库；删除会话时随会话目录一并清理。按需创建，未使用过就没有空目录。
    */
   ensureScratchDir(id: string): Promise<string>
+  /**
+   * 保存一步的思考全文（<sessionsRoot>/<id>/reasoning/<turn>-<step>.txt），返回展示摘要。
+   *
+   * 全文可能很长，不能进 JSONL：事件只带 ReasoningMeta，UI 展开时按事件 seq 读取。
+   */
+  saveReasoning(session: Session, turn: number, step: number, text: string): Promise<ReasoningMeta>
+  /** 按事件 seq 读取思考全文；事件不存在、不是带思考的 assistant 消息或文件缺失时返回 null。 */
+  readReasoning(id: string, seq: number): Promise<string | null>
   /** 读取用户设置的标题（meta.json）；未重命名时返回 null。 */
   getTitle(id: string): Promise<string | null>
   /** 重命名会话：标题写入 meta.json，不影响事件日志。 */

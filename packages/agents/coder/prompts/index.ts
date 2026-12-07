@@ -6,6 +6,8 @@
 
 import { resolveShell } from '@pkg/tools'
 
+import { describeProjectScope } from '../../shared/project-scope.ts'
+
 import type { SystemPromptInput, SystemPromptParts } from '../../types.ts'
 
 export function buildCoderPrompt(input: SystemPromptInput): SystemPromptParts {
@@ -40,6 +42,7 @@ export function buildCoderPrompt(input: SystemPromptInput): SystemPromptParts {
       '你是编码助手，专注于读写代码、定位问题与执行命令。回答尽量给出可直接落地的改动。' +
       '\n\n对于复杂任务（需要循环、条件、组合多个工具），优先使用 execute_code 工具生成代码一次完成，而非多轮工具调用。',
     dynamic: [
+      describeProjectScope(input),
       `工作目录：${input.workingDir}`,
       `Shell：${resolveShell().label}（shell_exec 的命令由此 shell 解释，请使用该 shell 的语法与命令）`,
       `本轮可直接调用：${callableNames.join('、') || '无'}`,

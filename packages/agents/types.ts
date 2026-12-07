@@ -9,10 +9,14 @@ import type { LoopKind } from '@pkg/loop'
 import type { SkillMeta } from '@pkg/skills'
 import type { Tool } from '@pkg/tools'
 
-/** prompt 构建输入：工具两份视图 + 运行期环境（工作目录、技能目录）。 */
+/** prompt 构建输入：工具两份视图 + 运行期环境（项目、工作目录、技能目录）。 */
 export interface SystemPromptInput {
   callable: readonly Tool[]
   catalog: readonly Tool[]
+  /** 当前会话所属项目的显示名；工作目录由该项目决定。 */
+  projectName: string
+  /** 是否归属默认项目：默认项目只是托管锚点，UI 与 prompt 都不称其为「项目」。 */
+  isDefaultProject: boolean
   workingDir: string
   skills?: readonly SkillMeta[]
 }
@@ -33,7 +37,7 @@ export interface AgentDefinition {
   description: string
   /** 使用的编排范式。 */
   loopKind: LoopKind
-  /** 单轮最多推理步数。 */
+  /** 单轮最多可调用工具的推理步数；超出的调用被拒绝回灌，并追加一次无工具收尾请求。 */
   maxSteps: number
   /** 用本 agent 的 prompt 体系构建 static / dynamic。 */
   buildPrompt(input: SystemPromptInput): SystemPromptParts
@@ -44,11 +48,17 @@ export interface AgentDefinition {
   skillSources?: readonly string[]
 }
 
-/** 运行期视图：定义 + 已绑定 skills 的 prompt 构建器。workingDir 由调用方（chat 路由）按当前会话解析后传入。 */
+/** 运行期视图：定义 + 已绑定 skills 的 prompt 构建器。项目与工作目录由调用方按本轮上下文传入。 */
 export interface AgentRuntime {
   definition: AgentDefinition
-  /** 构建器；调用方提供 callable / catalog / 当前会话的 workingDir，skills 由注册表绑定。 */
-  buildSystemPrompt: (input: { callable: readonly Tool[]; catalog: readonly Tool[]; workingDir: string }) => SystemPromptParts
+  /** 构建器；调用方提供 callable / catalog / 本轮上下文（项目、工作目录），skills 由注册表绑定。 */
+  buildSystemPrompt: (input: {
+    callable: readonly Tool[]
+    catalog: readonly Tool[]
+    projectName: string
+    isDefaultProject: boolean
+    workingDir: string
+  }) => SystemPromptParts
 }
 
 /** agent 目录：agent-registry 插件构造并作为服务提供，路由与循环消费。 */

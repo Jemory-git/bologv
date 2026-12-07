@@ -16,6 +16,7 @@ import toolCatalog from './tool-catalog.md'
 import skillCatalog from './skill-catalog.md'
 
 import { QUERY_CAPABILITIES_TOOL_NAME, resolveShell } from '@pkg/tools'
+import { describeProjectScope } from '../../shared/project-scope.ts'
 import type { SkillMeta } from '@pkg/skills'
 import type { Tool } from '@pkg/tools'
 import type { SystemPromptInput, SystemPromptParts } from '../../types.ts'
@@ -35,6 +36,7 @@ export function buildSystemPrompt(input: SystemPromptInput): SystemPromptParts {
     platform: process.platform,
     shell: resolveShell().label,
     today: new Date().toISOString().slice(0, 10),
+    projectScope: describeProjectScope(input),
     workingDir: input.workingDir,
     toolCatalog: renderToolCatalog(input),
     skillCatalog: skillCatalogText,
@@ -43,7 +45,11 @@ export function buildSystemPrompt(input: SystemPromptInput): SystemPromptParts {
     sections.map((section) => interpolate(section, values)).join('\n\n')
 
   // 无技能时整段省略，避免留下空标题。
-  const dynamic = skillCatalogText === '' ? [environment, toolCatalog] : [environment, toolCatalog, skillCatalog]
+  const dynamic = [
+    environment,
+    toolCatalog,
+    ...(skillCatalogText === '' ? [] : [skillCatalog]),
+  ]
 
   return {
     static: render([identity, toolPolicy, behavior]),
@@ -73,7 +79,9 @@ function renderToolCatalog(input: SystemPromptInput): string {
   const ready = input.catalog.filter((tool) => callableNames.has(tool.name))
   const pending = input.catalog.filter((tool) => !callableNames.has(tool.name))
 
-  const sections = [`本轮可直接调用：\n${renderToolLines(ready)}`]
+  const sections = [
+    ready.length === 0 ? '本轮可直接调用：无' : `本轮可直接调用：\n${renderToolLines(ready)}`,
+  ]
   if (pending.length > 0) {
     sections.push(`需先调用 ${QUERY_CAPABILITIES_TOOL_NAME} 激活后才能调用：\n${renderToolLines(pending)}`)
   }

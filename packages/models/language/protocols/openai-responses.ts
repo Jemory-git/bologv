@@ -4,6 +4,7 @@
  * 无状态姿态：store:false、每轮全量 input、不用 previous_response_id、不用内置工具。
  * system → 顶层 instructions；tools 平铺 function（strict:false 显式，responses 默认 strict）。
  * reasoning items 原样打包信封；下一轮 encode 时原样展开置于该 assistant items 之前。
+ * 可读的 reasoning 摘要同时提取为 reasoning 供 UI 展示（仅展示，不回传）。
  * 依据：documents/bytedance/response.md。
  */
 
@@ -20,6 +21,8 @@ interface ResponsesOutputItem {
   type?: string
   /** message：内容片段列表。 */
   content?: Array<{ type?: string; text?: string }>
+  /** reasoning：可读摘要片段；只有加密内容时为空。 */
+  summary?: Array<{ type?: string; text?: string }>
   /** function_call：调用标识 / 函数名 / 参数 JSON 字符串。 */
   call_id?: string
   name?: string
@@ -93,6 +96,7 @@ export const openaiResponses: ProtocolAdapter = {
     const calls: ToolCall[] = []
     const texts: string[] = []
     const reasoning: unknown[] = []
+    const thoughts: string[] = []
     for (const item of output) {
       if (item?.type === 'function_call') {
         if (typeof item.call_id !== 'string' || typeof item.name !== 'string') {
@@ -105,6 +109,15 @@ export const openaiResponses: ProtocolAdapter = {
         }
       } else if (item?.type === 'reasoning') {
         reasoning.push(item)
+        // 只有 summary / reasoning_text 是可直接展示的；encrypted_content 无法还原。
+        for (const part of item.summary ?? []) {
+          if (typeof part.text === 'string' && part.text.trim() !== '') thoughts.push(part.text)
+        }
+        for (const part of item.content ?? []) {
+          if (part?.type === 'reasoning_text' && typeof part.text === 'string' && part.text.trim() !== '') {
+            thoughts.push(part.text)
+          }
+        }
       }
     }
 
@@ -112,6 +125,7 @@ export const openaiResponses: ProtocolAdapter = {
     const providerState = reasoning.length > 0
       ? { vendorId: '', protocol: 'openai-responses' as const, data: reasoning }
       : undefined
+    const readableReasoning = thoughts.length > 0 ? thoughts.join('\n\n') : undefined
 
     if (calls.length > 0) {
       const text = texts.join('\n\n')
@@ -120,11 +134,17 @@ export const openaiResponses: ProtocolAdapter = {
         calls,
         // 调用前的说明文字与 function_call 同属一条 assistant 消息，不能丢。
         ...(text !== '' ? { text } : {}),
+        ...(readableReasoning !== undefined ? { reasoning: readableReasoning } : {}),
         ...(providerState !== undefined ? { providerState } : {}),
       }
     }
     if (texts.length === 0) throw new ModelResponseError('openai-responses: 响应没有 message 或 function_call 输出')
-    return { kind: 'text', text: texts.join('\n\n'), ...(providerState !== undefined ? { providerState } : {}) }
+    return {
+      kind: 'text',
+      text: texts.join('\n\n'),
+      ...(readableReasoning !== undefined ? { reasoning: readableReasoning } : {}),
+      ...(providerState !== undefined ? { providerState } : {}),
+    }
   },
 }
 

@@ -5,15 +5,20 @@
  * 参考文件不复制：通过系统文件框取得绝对路径，服务端只读取元信息。
  * 列表平铺展示，不按类型分组；类型只用于服务端处理路径。
  * 徽标显示「类别 + 同类序号」，与模型可见的引用标记同源。
+ *
+ * 选择目录：选目录即创建同名项目并锚定为下一条消息所属项目；仅空会话（尚未创建会话）时显示。
  */
 import { computed, ref } from 'vue'
 import IconArrowUp from '~icons/icon-park-outline/arrow-up'
+import IconFolderPlus from '~icons/icon-park-outline/folder-plus'
 import IconPaperclip from '~icons/icon-park-outline/paperclip'
 import { referenceLabels } from '@pkg/session/references.ts'
 import ListSocket from '@ui/components/sockets/ListSocket.vue'
 import { inspectReferences } from '@ui/http/references.ts'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { chatComposerActions } from '@ui/slots'
+import { useChatStore } from '@ui/stores/chat.ts'
+import { useProjectsStore } from '@ui/stores/projects.ts'
 import { useService } from '@ui/use'
 import ModelPicker from './ModelPicker.vue'
 import ReferenceCard from './reference/ReferenceCard.vue'
@@ -28,16 +33,21 @@ interface ComposerPayload {
 //states
 const props = defineProps<{ pending: boolean }>()
 const bridge = useService<BridgeService>(BRIDGE_SERVICE)
+const chat = useChatStore()
+const projects = useProjectsStore()
 const text = ref('')
 const references = ref<ReferenceMeta[]>([])
 const error = ref('')
 const inspecting = ref(false)
+const creating = ref(false)
 /** 已提交、结果未定的草稿快照：失败时回填，成功则由下一次提交覆盖。 */
 let inflight: { text: string; references: ReferenceMeta[] } | null = null
 
 /** 与投影时模型看到的「图片 1」一一对应。 */
 const labels = computed(() => referenceLabels(references.value))
-const busy = computed(() => props.pending || inspecting.value)
+/** 空会话即尚未创建会话的草稿态：此时才可以指定目录（项目）。 */
+const isDraft = computed(() => chat.currentSessionId === null)
+const busy = computed(() => props.pending || inspecting.value || creating.value)
 const canSend = computed(
   () =>
     !busy.value &&
@@ -64,6 +74,30 @@ async function addReferences(): Promise<void> {
   if (result.errors.length > 0) {
     error.value = result.errors.map((item) => item.message).join('；')
   }
+}
+
+/** 选择目录即创建同名项目；草稿态把它锚定为下一条消息所属项目。 */
+async function pickProjectDirectory(): Promise<void> {
+  error.value = ''
+  const path = await bridge.pickDirectory('选择项目目录')
+  if (path === null) return
+
+  creating.value = true
+  const project = await projects.create(projectNameFromPath(path), path)
+  creating.value = false
+
+  if (project === null) {
+    error.value = projects.error ?? '创建项目失败'
+    return
+  }
+
+  chat.anchorDraftProject(project.id)
+}
+
+/** 项目名默认取目录最后一段；根目录（如 C:\）退化为盘符本身。 */
+function projectNameFromPath(path: string): string {
+  const segments = path.split(/[\\/]+/).filter((segment) => segment !== '')
+  return segments.at(-1) ?? path
 }
 
 function mergeReferences(
@@ -147,6 +181,9 @@ defineExpose({ restoreDraft, discardDraft })
           <button type="button" class="tool" :disabled="busy" title="添加参考文件" aria-label="添加参考文件" @click="addReferences">
             <IconPaperclip class="tool-icon" aria-hidden="true" />
           </button>
+          <button v-if="isDraft" type="button" class="tool" :disabled="busy" title="选择目录" aria-label="选择目录" @click="pickProjectDirectory">
+            <IconFolderPlus class="tool-icon" aria-hidden="true" />
+          </button>
           <ListSocket :slot="chatComposerActions" reverse />
         </div>
 
@@ -160,6 +197,7 @@ defineExpose({ restoreDraft, discardDraft })
     </div>
 
     <p v-if="inspecting" class="composer-note">正在检查参考文件…</p>
+    <p v-else-if="creating" class="composer-note">正在创建项目…</p>
     <p v-else-if="error !== ''" class="composer-note error">{{ error }}</p>
     <p v-else class="composer-note">Enter 发送 · Shift + Enter 换行</p>
   </footer>

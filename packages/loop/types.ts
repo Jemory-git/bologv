@@ -55,6 +55,7 @@ export type SystemPromptBuilder = (input: {
  */
 export interface LoopRunContext {
   modelRef: string
+  /** 可调用工具的推理步数上限；用尽后拒绝工具调用，并追加一次无工具收尾请求。 */
   maxSteps: number
   buildSystemPrompt?: SystemPromptBuilder
 }

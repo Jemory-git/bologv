@@ -9,7 +9,7 @@
  * 运行中的实例保留到本轮结束（finishRun），避免后台任务失去写入通道。
  */
 
-import { mkdir, readdir, rm } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import type { PluginObject } from '@pkg/cordis'
 import { jsonlStore } from './stores/jsonl.ts'
@@ -17,7 +17,7 @@ import { readSessionMeta, writeSessionMeta } from './meta.ts'
 import { factsFromEvents, readLogEvents, readSessionFacts } from './facts.ts'
 import { createSession, awaitSessionReady } from './session.ts'
 import { assertSessionId, isValidSessionId } from './id.ts'
-import type { SessionEvent, SessionFacts, SessionManager, Session } from './types.ts'
+import type { ReasoningMeta, SessionEvent, SessionFacts, SessionManager, Session } from './types.ts'
 import { SESSION_MANAGER_SERVICE_NAME } from './types.ts'
 
 interface InternalEntry {
@@ -36,6 +36,20 @@ function genSessionId(): string {
 
 /** 会话暂存目录名：与 meta.json、事件日志同处一个会话目录下。 */
 const SCRATCH_DIR_NAME = 'scratch'
+
+/** 思考全文目录名：与事件日志并列，事件里只存摘要。 */
+const REASONING_DIR_NAME = 'reasoning'
+
+/** 思考文件名由轮次与步号推导，事件因此不必携带存储路径。 */
+function reasoningFileName(turn: number, step: number): string {
+  return `${turn}-${step}.txt`
+}
+
+/** 折叠行摘要：取首个非空行，超长截断，避免把整段思考塞进 JSONL。 */
+function reasoningPreview(text: string): string {
+  const line = text.split('\n').map((item) => item.trim()).find((item) => item !== '') ?? ''
+  return line.length > 80 ? `${line.slice(0, 80)}…` : line
+}
 
 /** 路径归一：相对路径按工作目录展开；Windows 文件系统忽略大小写，比较时一并小写。 */
 function normalizePath(workingDir: string, input: string): string {
@@ -200,6 +214,30 @@ export const sessionManagerPlugin: PluginObject = {
         const dir = join(sessionsRoot, id, SCRATCH_DIR_NAME)
         await mkdir(dir, { recursive: true })
         return dir
+      },
+
+      async saveReasoning(session, turn, step, text): Promise<ReasoningMeta> {
+        const dir = join(sessionsRoot, session.id, REASONING_DIR_NAME)
+        await mkdir(dir, { recursive: true })
+        await writeFile(join(dir, reasoningFileName(turn, step)), text, 'utf8')
+        return { chars: text.length, preview: reasoningPreview(text) }
+      },
+
+      async readReasoning(id, seq): Promise<string | null> {
+        assertSessionId(id)
+        const entry = entries.get(id)
+        // 驻留实例的内存事件比文件新；只读场景直接读日志，不创建实例、不持锁。
+        const events = entry !== undefined ? entry.session.events() : await readLogEvents(sessionsRoot, id)
+        const event = events.find((item) => item.seq === seq)
+        if (event === undefined || event.type !== 'assistant/message' || event.reasoning === undefined) return null
+
+        const path = join(sessionsRoot, id, REASONING_DIR_NAME, reasoningFileName(event.turn, event.step))
+        try {
+          return await readFile(path, 'utf8')
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+          throw error
+        }
       },
 
       async getTitle(id): Promise<string | null> {
