@@ -137,34 +137,26 @@ export interface SessionReasoningResponse {
 // —— Projects ——
 
 /**
- * 默认项目 id：始终存在、不可删除，未指定项目的会话归它。
- * 从会话契约透出，UI 不必再认 @pkg 路径（也避免把会话的 node:fs 实现拉进浏览器包）。
+ * 默认项目的内置定义：id 与显示名都属于项目契约，UI 直接取用。
+ * 经项目包透出，UI 不必再认 @pkg 路径（types.ts 只有类型与常量，不含 node:fs）。
  */
-export { DEFAULT_PROJECT_ID } from '@pkg/session/types.ts'
-
-/**
- * 默认项目的显示名。
- *
- * 默认项目由系统托管（不可删除、不可重命名），其名称因此不是用户数据，
- * 而与 id 一样属于内置定义：service 创建时写入、加载时同步，UI 在列表未加载时用同一常量兜底。
- */
-export const DEFAULT_PROJECT_NAME = '独立会话'
+export { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from '@pkg/projects/types.ts'
 
 /** 项目信息：一个工作目录的命名锚点，会话通过 projectId 绑定。 */
 export interface ProjectInfo {
   id: string
   name: string
   /** 工作目录绝对路径；fs 沙箱根 + shell cwd + prompt 工作目录同源。 */
-  path: string
+  dir: string
   createdAt: number
 }
 
 export type ProjectsListResponse = ProjectInfo[]
 
-/** POST /api/projects 请求体：名称非空、路径必须是已存在的绝对目录。 */
+/** POST /api/projects 请求体：名称非空、目录必须是已存在的绝对路径。 */
 export interface ProjectCreateRequest {
   name: string
-  path: string
+  dir: string
 }
 
 export interface ProjectCreateResponse {

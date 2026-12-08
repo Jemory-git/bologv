@@ -7,6 +7,12 @@
  *   - 仍在跟随底部时贴底（含输入区撑高、容器变矮导致的底部被挤出）；
  *   - 未跟随但已回到底部时恢复跟随（过程块收起等内容收缩后浏览器会把位置钳到底）。
  * 因此任务结束时「过程块收起 + 答案从块内移到块外」引起的高度骤变不会把视图留在半截。
+ *
+ * 关键约束：贴底是「自己写的 scrollTop」，浏览器补发的 scroll 事件必须与用户滚动区分开。
+ * 该事件是异步到达的，期间内容可能又长高了（流式追加、过程块展开），
+ * 若照常按距底距离判定，就会把刚贴底误读成用户上翻，跟随从此失效、底部永远差一截。
+ * 因此贴底时记下实际写入的位置，scroll 事件落在这个位置上时一律忽略。
+ *
  * 例外：用户点击卡片展开/收起时暂停跟随——高度变化交给浏览器锚定保持位置，
  * 否则贴底逻辑会把刚展开的卡片顶出视野，操作目标在点击瞬间就跑了。
  */
@@ -31,6 +37,8 @@ const rows = computed(() => projectTranscript(props.entries, props.pending))
 
 /** 是否跟随到底部：用户主动上翻后停止，发新消息时恢复。 */
 let following = true
+/** 上一次贴底实际写入的 scrollTop；用来识别并忽略自己引发的 scroll 事件。 */
+let pinnedTop: number | null = null
 let resizeObserver: ResizeObserver | null = null
 
 //computed
@@ -45,12 +53,18 @@ function distanceToBottom(element: HTMLElement): number {
 
 function scrollToEnd(): void {
   const element = scrollRef.value
-  if (element !== null) element.scrollTop = element.scrollHeight
+  if (element === null) return
+  element.scrollTop = element.scrollHeight
+  // 记住实际落点（可能被钳到最大值），供 onScroll 识别这次位移来源。
+  pinnedTop = element.scrollTop
 }
 
 function onScroll(): void {
   const element = scrollRef.value
   if (element === null) return
+  // 自己写入的位移：忽略——事件异步到达时内容可能已经长高，按距离判定会误判成用户上翻。
+  if (pinnedTop !== null && Math.abs(element.scrollTop - pinnedTop) <= 1) return
+  pinnedTop = null
   following = distanceToBottom(element) < NEAR_BOTTOM
 }
 
@@ -70,7 +84,11 @@ function onResize(): void {
 /** 用户主动开合卡片：交出滚动控制权，让浏览器把点击目标固定在原位。 */
 function onRowsClick(event: MouseEvent): void {
   const target = event.target
-  if (target instanceof Element && target.closest('summary') !== null) following = false
+  if (target instanceof Element && target.closest('summary') !== null) {
+    following = false
+    // 丢弃上一次贴底的落点：之后的位置变化都属于用户或浏览器锚定，不再算程序化位移。
+    pinnedTop = null
+  }
 }
 
 //events

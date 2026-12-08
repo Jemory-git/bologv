@@ -79,11 +79,11 @@ async function addReferences(): Promise<void> {
 /** 选择目录即创建同名项目；草稿态把它锚定为下一条消息所属项目。 */
 async function pickProjectDirectory(): Promise<void> {
   error.value = ''
-  const path = await bridge.pickDirectory('选择项目目录')
-  if (path === null) return
+  const dir = await bridge.pickDirectory('选择项目目录')
+  if (dir === null) return
 
   creating.value = true
-  const project = await projects.create(projectNameFromPath(path), path)
+  const project = await projects.create(projectNameFromDir(dir), dir)
   creating.value = false
 
   if (project === null) {
@@ -95,9 +95,9 @@ async function pickProjectDirectory(): Promise<void> {
 }
 
 /** 项目名默认取目录最后一段；根目录（如 C:\）退化为盘符本身。 */
-function projectNameFromPath(path: string): string {
-  const segments = path.split(/[\\/]+/).filter((segment) => segment !== '')
-  return segments.at(-1) ?? path
+function projectNameFromDir(dir: string): string {
+  const segments = dir.split(/[\\/]+/).filter((segment) => segment !== '')
+  return segments.at(-1) ?? dir
 }
 
 function mergeReferences(

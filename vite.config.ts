@@ -28,6 +28,9 @@ const alias: Record<string, string> = {
   '@pkg/session/types.ts': fileURLToPath(new URL('./packages/session/types.ts', import.meta.url)),
   '@pkg/session/references.ts': fileURLToPath(new URL('./packages/session/references.ts', import.meta.url)),
   '@pkg/session': fileURLToPath(new URL('./packages/session/index.ts', import.meta.url)),
+  // 项目包只有类型与常量；UI 经 shared/contracts 直接取默认项目的 id / 名称
+  '@pkg/projects/types.ts': fileURLToPath(new URL('./packages/projects/types.ts', import.meta.url)),
+  '@pkg/projects': fileURLToPath(new URL('./packages/projects/index.ts', import.meta.url)),
   // models 子模块别名按最具体在前排列，避免前缀匹配抢先
   '@pkg/models/language/types.ts': fileURLToPath(new URL('./packages/models/language/types.ts', import.meta.url)),
   '@pkg/models/language': fileURLToPath(new URL('./packages/models/language/plugin.ts', import.meta.url)),

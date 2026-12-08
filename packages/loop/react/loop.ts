@@ -5,7 +5,7 @@
  *   - favorite（用户标记常用，含强制 favorite 的 query_capabilities）每轮必带
  *   - 会话 discovered：从本会话事件投影累积（tool/result.data.discoveredTools），
  *     跨轮持久、会话隔离、重启可恢复——不在单例里持有跨会话状态
- *   - MAX_SEND_TOOLS 暂设极大值，不截断
+ *   - 最后一次请求不提供任何工具（收尾请求），其余请求不截断下发数量
  *   - 执行门禁：只执行本轮已下发的工具，未下发的调用回灌激活指引——
  *     「模型可调用 ⟺ 本轮已下发」，与发现协议保持一致
  *
@@ -13,8 +13,10 @@
  * 不认识任何具体工具；发现等结构化副产物由投影消费。
  *
  * 轮次与步：一次 run 分配一个 turn（接在日志最后一条之后），轮内每次模型请求推进一个 step，
- * 本轮所有事件都带上这两个编号。maxSteps 是「可调用工具的步数」：用尽后本步的工具调用不执行、
- * 以失败结果回灌，再追加一次无工具请求收尾，保证本轮一定以文本结束。
+ * 本轮所有事件都带上这两个编号。maxSteps 是本轮请求次数上限，且最后一次请求不提供工具：
+ * 工具结果必须由下一次请求消费才有意义，所以「执行工具」的前提是「还有一次请求」（step < maxSteps）。
+ * 因此每个已执行的调用都必然有真实结果，不存在「记录了调用却只能伪造结果」的中间态；
+ * 收尾请求是一次纯文字的请求——它拿不到工具，也不会再浪费一次请求去消费被拒的调用。
  *
  * 本插件向 LoopRegistry 注册 'react'，不 provide 同名服务——同一容器可并存多种循环。
  */
@@ -98,27 +100,26 @@ export const raLoopPlugin: PluginObject = {
           }
         }
 
-        // 不设循环条件：工具步用尽后的收尾请求（step > maxSteps）必然 return。
-        for (let step = 1; ; step += 1) {
-          // 收尾请求不再下发任何工具；catalog 也清空，避免 prompt 出现无法兑现的「需先激活」。
-          const closing = step > maxSteps
+        // 预算即边界：每一步要么以文本结束，要么把工具结果回灌后再走下一步。
+        // 最后一次请求不提供工具——结果必须由下一次请求消费，所以本轮不会产生没有结果的调用。
+        for (let step = 1; step <= maxSteps; step += 1) {
           // 安全点：请求模型之前保证历史已落盘。
           await checkpoint.commit(session, 'request-context')
 
           const events = session.events()
+          const remainingSteps = maxSteps - step + 1
+          const isFinalStep = remainingSteps === 1
 
           // 本会话已激活的工具（事件投影，累积）；与启用注册表取交集，排除已在 favorite 的。
           const discovered = projectDiscovered(events)
           const favoriteTools = allTools.filter((t) => favoriteToolNames.has(t.name))
           const discoveredTools = allTools.filter((t) => discovered.has(t.name) && !favoriteToolNames.has(t.name))
-          const sendList = closing
-            ? []
-            : [...favoriteTools, ...discoveredTools].slice(0, MAX_SEND_TOOLS)
+          const sendList = isFinalStep ? [] : [...favoriteTools, ...discoveredTools].slice(0, MAX_SEND_TOOLS)
           const sentNames = new Set(sendList.map((t) => t.name))
 
           // A 方案：static + dynamic 并入一条 system 消息，置于历史之前。
           const history = toChatMessages(events, imageEmbeds)
-          const prompt = buildSystemPrompt?.({ callable: sendList, catalog: closing ? [] : allTools })
+          const prompt = buildSystemPrompt?.({ callable: sendList, catalog: allTools, maxSteps, remainingSteps })
           const messages: ChatMessage[] = prompt === undefined
             ? history
             : [{ role: 'system', content: `${prompt.static}\n\n${prompt.dynamic}` }, ...history]
@@ -146,14 +147,6 @@ export const raLoopPlugin: PluginObject = {
             return result.text
           }
 
-          // 收尾请求已无工具可用，模型仍返回调用属于异常：不执行，记一条中止事件（非 assistant 回复）。
-          if (closing) {
-            const text = `已达到最大推理步数（${maxSteps}），本轮中止。可以继续发送消息让我接着处理。`
-            record({ step, type: 'run/aborted', reason: 'max-steps', text })
-            await checkpoint.commit(session, 'turn-finished')
-            return text
-          }
-
           // 推理信封与「调用前的说明文字」同属这一轮 assistant 消息，一起落一条事件；
           // 投影据此把信封、文字与 tool_calls 合并回同一条消息，用户也因此看得到调用原因。
           const reasoning = await saveReasoning(step, result.reasoning)
@@ -168,20 +161,24 @@ export const raLoopPlugin: PluginObject = {
             })
           }
 
+          // 收尾请求没有工具可调，模型仍返回调用属于违约。这些调用不记录：
+          // 记了就必须配对 tool/result，而伪造一条「未执行」的结果会让模型读到一次并不存在的执行。
+          // 已经记录的前言仍是本轮答复，用户不会只看到一句中止通知。
+          if (isFinalStep) {
+            const text = '本轮请求次数已用尽，本轮已结束。发送新消息可继续处理。'
+            record({ step, type: 'run/aborted', reason: 'max-steps', text })
+            await checkpoint.commit(session, 'turn-finished')
+            return preamble !== '' ? preamble : text
+          }
+
           // 先记录本轮所有调用（投影合并为一条 assistant.tool_calls），再逐个执行回灌结果。
+          // 能走到这里说明还有下一次请求消费结果（step < maxSteps），因此每个调用都必然有真实结果。
           for (const call of result.calls) {
             record({ step, type: 'tool/call', callId: call.id, name: call.name, args: call.args })
           }
 
-          // 工具步用尽：本步调用不执行，以失败结果回灌；下一轮无工具请求据此收尾。
-          const budgetExhausted = step === maxSteps
           for (const call of result.calls) {
-            const outcome: CallOutcome = budgetExhausted
-              ? {
-                  ok: false,
-                  content: `已达到最大推理步数（${maxSteps}），该工具未执行。请基于已有信息直接给出结论。`,
-                }
-              : await invokeCall(call, allTools.find((t) => t.name === call.name), sentNames)
+            const outcome = await invokeCall(call, allTools.find((t) => t.name === call.name), sentNames)
             record({
               step,
               type: 'tool/result',
@@ -194,6 +191,9 @@ export const raLoopPlugin: PluginObject = {
             await checkpoint.commit(session, 'tool-outcome')
           }
         }
+
+        // 预算内每一步都以文本或违约收尾，只可能在 maxSteps < 1 时走到这里（注册表已校验为正整数）。
+        throw new Error('react: maxSteps 必须 >= 1，循环未执行')
       },
     }))
   },

@@ -2,12 +2,12 @@
 import { useActiveProject } from '@ui/composables/useActiveProject.ts'
 
 //states
-const { projectName, projectPath } = useActiveProject()
+const { projectName, projectDir } = useActiveProject()
 </script>
 
 <template>
-  <span class="item" :title="projectPath === '' ? projectName : `${projectName}：${projectPath}`">
-    {{ projectPath === '' ? projectName : projectPath }}
+  <span class="item" :title="projectDir === '' ? projectName : `${projectName}：${projectDir}`">
+    {{ projectDir === '' ? projectName : projectDir }}
   </span>
 </template>
 

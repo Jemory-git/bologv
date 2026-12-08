@@ -8,17 +8,15 @@
  *
  * 删除项目是级联的：项目只是会话的容器，容器消失后其会话的工作目录也随之失去意义，
  * 因此不保留孤儿会话（与「删除文件夹」的直觉一致）。运行中的会话会阻止删除。
+ *
+ * 规则归属：默认项目的保护、名称与目录校验都在项目服务里；路由只做传输与级联。
  */
 
 import Router from '@koa/router'
-import {
-  createProject,
-  DEFAULT_PROJECT_ID,
-  loadProjects,
-  removeProject,
-  renameProject,
-} from '../storage/index.ts'
+import { DefaultProjectProtectedError, ProjectNotFoundError } from '@pkg/projects'
 import { ValidationError } from '../errors.ts'
+
+import type { Project } from '@pkg/projects'
 import type { Booted } from '../context.ts'
 import type { ProjectCreateRequest, ProjectInfo, ProjectRenameRequest } from '../../shared/contracts/dto.ts'
 
@@ -31,34 +29,38 @@ function requireProjectId(raw: unknown): string {
   return id
 }
 
-function toProjectInfo(p: { id: string; name: string; path: string; createdAt: number }): ProjectInfo {
-  return { id: p.id, name: p.name, path: p.path, createdAt: p.createdAt }
+/** 对内视图 → 传输视图：默认项目标记不外泄，UI 用 id 判断即可。 */
+function toProjectInfo(project: Project): ProjectInfo {
+  return { id: project.id, name: project.name, dir: project.dir, createdAt: project.createdAt }
 }
 
 export function createProjectsRouter(bootedPromise: Promise<Booted>) {
   const router = new Router()
 
-  // GET / — 列出全部项目（含默认项目）。
+  // GET / — 列出全部项目（默认项目在首位）。
   router.get('/', async (ctx: KoaContext) => {
-    const projects = await loadProjects()
+    const booted = await bootedPromise
+    const projects = await booted.projects.list()
     ctx.apiSuccess({ msg: 'ok', data: projects.map(toProjectInfo) })
   })
 
   // POST / — 新建项目。
   router.post('/', async (ctx: KoaContext) => {
+    const booted = await bootedPromise
     const body = (ctx.request.body ?? {}) as Partial<ProjectCreateRequest>
-    const project = await createProject({
+    const project = await booted.projects.create({
       name: typeof body.name === 'string' ? body.name : '',
-      path: typeof body.path === 'string' ? body.path : '',
+      dir: typeof body.dir === 'string' ? body.dir : '',
     })
     ctx.apiSuccess({ msg: 'ok', data: { project: toProjectInfo(project) } })
   })
 
-  // PATCH /:id — 重命名项目（默认项目不可重命名，由 storage 层拒绝）。
+  // PATCH /:id — 重命名项目（默认项目由项目服务拒绝）。
   router.patch('/:id', async (ctx: KoaContext) => {
+    const booted = await bootedPromise
     const id = requireProjectId(ctx.params.id)
     const body = (ctx.request.body ?? {}) as Partial<ProjectRenameRequest>
-    const project = await renameProject(id, typeof body.name === 'string' ? body.name : '')
+    const project = await booted.projects.rename(id, typeof body.name === 'string' ? body.name : '')
     ctx.apiSuccess({ msg: 'ok', data: { project: toProjectInfo(project) } })
   })
 
@@ -66,10 +68,11 @@ export function createProjectsRouter(bootedPromise: Promise<Booted>) {
   router.delete('/:id', async (ctx: KoaContext) => {
     const booted = await bootedPromise
     const id = requireProjectId(ctx.params.id)
-    if (id === DEFAULT_PROJECT_ID) {
-      ctx.apiError({ msg: '默认项目不可删除', errCode: 400 })
-      return
-    }
+
+    // 先确认目标：不存在或受保护时不做任何级联删除，避免删了会话却删不掉项目。
+    const project = await booted.projects.get(id)
+    if (project === null) throw new ProjectNotFoundError(id)
+    if (project.isDefault) throw new DefaultProjectProtectedError('删除')
 
     const sessionIds = await booted.sessionManager.listProjectSessions(id)
     // 与单会话删除同一策略：有会话正在运行就不动手，避免运行中的工具操作落到已删目录。
@@ -79,7 +82,7 @@ export function createProjectsRouter(bootedPromise: Promise<Booted>) {
     }
 
     for (const sid of sessionIds) await booted.sessionManager.remove(sid)
-    await removeProject(id)
+    await booted.projects.remove(id)
     ctx.apiSuccess({ msg: 'ok', data: { id, removedSessionIds: sessionIds } })
   })
 

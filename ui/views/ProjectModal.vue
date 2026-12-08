@@ -21,25 +21,25 @@
   const bridge = useService<BridgeService>(BRIDGE_SERVICE)
   const projects = useProjectsStore()
   const name = ref('')
-  const path = ref('')
+  const dir = ref('')
   const creating = ref(false)
   const error = ref<string | null>(null)
 
   // computed
-  const canCreate = computed(() => name.value.trim() !== '' && path.value.trim() !== '' && !creating.value)
+  const canCreate = computed(() => name.value.trim() !== '' && dir.value.trim() !== '' && !creating.value)
 
   // methods
   async function pick(): Promise<void> {
     error.value = null
     const picked = await bridge.pickDirectory('选择项目目录')
-    if (picked !== null) path.value = picked
+    if (picked !== null) dir.value = picked
   }
 
   async function submit(): Promise<void> {
     if (!canCreate.value) return
     creating.value = true
     error.value = null
-    const created = await projects.create(name.value.trim(), path.value.trim())
+    const created = await projects.create(name.value.trim(), dir.value.trim())
     creating.value = false
     if (created === null) {
       error.value = projects.error || '创建失败'
@@ -58,9 +58,9 @@
     </div>
 
     <div class="field">
-      <label class="label" for="project-path">工作目录</label>
-      <div class="path-row">
-        <input id="project-path" v-model="path" class="input" type="text" spellcheck="false"
+      <label class="label" for="project-dir">工作目录</label>
+      <div class="dir-row">
+        <input id="project-dir" v-model="dir" class="input" type="text" spellcheck="false"
           placeholder="选择或输入绝对路径" :disabled="creating" />
         <button type="button" class="btn btn-ghost" :disabled="creating" @click="pick">选择目录</button>
       </div>
@@ -94,7 +94,7 @@
       color: var(--muted);
     }
 
-    .path-row {
+    .dir-row {
       display: flex;
       gap: 0.8rem;
     }

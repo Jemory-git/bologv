@@ -1,22 +1,26 @@
 /**
- * 内核装配清单：会话、模型、工具、日志、循环与 agent 注册表插件，属于应用而非某个 agent。
+ * 内核装配清单：项目、会话、模型、工具、日志、循环与 agent 注册表插件，属于应用而非某个 agent。
  *
  * 所有已实现的 loop 插件都装进来——循环无状态，一个实例可服务同 kind 的所有 agent；
  * agent 只声明 loopKind，由组合根从注册表取用。新增循环 = 这里加一个插件。
  */
 
-import type { Plugin } from '@pkg/cordis'
 import { mainPluginsPlugin } from '@pkg/main-plugins'
 import { logPlugin } from '@pkg/log'
-import type { ModelPreferences, Vendor } from '@pkg/models'
-import type { ReferenceReaderApi, SystemInfo, ToolSettings } from '@pkg/tools'
-import { loopRegistryPlugin, raLoopPlugin, type ImageEmbedResolver } from '@pkg/loop'
+import { loopRegistryPlugin, raLoopPlugin } from '@pkg/loop'
 import { plugin as languagePlugin } from '@pkg/models/language'
 import { plugin as imagePlugin } from '@pkg/models/image'
-import { checkpointPlugin, sessionManagerPlugin } from '@pkg/session'
+import { projectManagerPlugin } from '@pkg/projects'
+import { checkpointPlugin, sessionManagerPlugin, sessionProjectPlugin } from '@pkg/session'
 import { AGENTS, agentRegistryPlugin, sharedSkillSources } from '@pkg/agents'
 import { toolManagerPlugin } from '@pkg/tools'
-import { skillsPlugin, type Skill } from '@pkg/skills'
+import { skillsPlugin } from '@pkg/skills'
+
+import type { Plugin } from '@pkg/cordis'
+import type { ImageEmbedResolver } from '@pkg/loop'
+import type { ModelPreferences, Vendor } from '@pkg/models'
+import type { ReferenceReaderApi, SystemInfo, ToolSettings } from '@pkg/tools'
+import type { Skill } from '@pkg/skills'
 
 export interface PluginEntry {
   plugin: Plugin
@@ -29,8 +33,10 @@ export interface KernelManifestOptions {
   sessionsRoot: string
   /** 普通日志目录；日志插件把调用记录写到这里。 */
   logsDir: string
-  /** 动态工作目录解析器：每次返回当前活跃会话的项目目录，切换后 fs/shell 即刻落在新目录。 */
-  getWorkingDir: () => Promise<string>
+  /** 项目清单文件（projects.json）绝对路径。 */
+  projectsFile: string
+  /** 默认项目的固定目录；由项目服务托管并确保存在。 */
+  defaultProjectDir: string
   /** 厂商配置读取器；provider 按请求时点读取最新配置。 */
   getVendors: () => Promise<Vendor[]>
   /** 生效模型偏好读取器；图片分发器用它解析默认模型与默认参数。 */
@@ -52,7 +58,7 @@ export interface KernelManifestOptions {
  * 因此任意排列都不会改变加载结果。
  */
 export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
-  const { sessionsRoot, logsDir, getWorkingDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, systemInfo, loadUserSkills } = options
+  const { sessionsRoot, logsDir, projectsFile, defaultProjectDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, systemInfo, loadUserSkills } = options
 
   // 聚合各 agent 声明的私有内置 skill 源（按 agentId 分组）；公共内置源直接取自 shared。
   // skills 包不能 import agents（会成环），因此由组合根在编译期静态聚合后经 config 注入。
@@ -81,7 +87,11 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
         ],
       },
     },
+    // 项目域：会话只记 projectId，名称与工作目录都由项目服务给出；默认项目在此建立。
+    { plugin: projectManagerPlugin, config: { file: projectsFile, defaultDir: defaultProjectDir } },
     { plugin: sessionManagerPlugin, config: { sessionsRoot } },
+    // 会话 → 项目：沙箱根、shell cwd、prompt 工作目录都从这里取，避免组合根持有可变绑定。
+    { plugin: sessionProjectPlugin },
     { plugin: checkpointPlugin },
     { plugin: languagePlugin, config: { getVendors } },
     { plugin: imagePlugin, config: { getVendors, getModelPreferences } },
@@ -89,7 +99,7 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
     { plugin: skillsPlugin, config: { sharedSources: sharedSkillSources, agentSources, loadUser: loadUserSkills } },
     {
       plugin: toolManagerPlugin,
-      config: { getWorkingDir, enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, systemInfo },
+      config: { enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, systemInfo },
     },
     // agent 注册表：把静态定义与 skill 目录绑成运行期视图；workingDir 由 chat 路由按会话传入。
     { plugin: agentRegistryPlugin, config: {} },

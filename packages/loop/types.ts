@@ -37,11 +37,15 @@ export type ImageEmbedResolver = (
 /**
  * System prompt 构建器：由组合根注入，返回 static / dynamic 两部分；未注入则不产生 system 消息。
  * 两部分分开返回，为未来调整 dynamic 的摆放位置（如移到历史之后）留接缝。
- * 入参同时给「本轮已下发的工具」与「全部已启用工具」，供 prompt 按可调用边界分组渲染。
+ * 入参同时给「本轮已下发的工具」「全部已启用工具」、请求次数上限与剩余次数，
+ * 供 prompt 声明可调用边界、预算进度与收尾要求——预算状态每请求变化，归 dynamic。
  */
 export type SystemPromptBuilder = (input: {
   callable: readonly Tool[]
   catalog: readonly Tool[]
+  maxSteps: number
+  /** 本轮剩余请求次数（含本次）；1 表示这是最后一次请求，不提供任何工具。 */
+  remainingSteps: number
 }) => {
   static: string
   dynamic: string
@@ -55,7 +59,7 @@ export type SystemPromptBuilder = (input: {
  */
 export interface LoopRunContext {
   modelRef: string
-  /** 可调用工具的推理步数上限；用尽后拒绝工具调用，并追加一次无工具收尾请求。 */
+  /** 单轮请求次数上限；最后一次请求不提供工具，只用来输出答复。 */
   maxSteps: number
   buildSystemPrompt?: SystemPromptBuilder
 }

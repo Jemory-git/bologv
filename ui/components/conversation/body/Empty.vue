@@ -16,7 +16,7 @@ const emit = defineEmits<{ suggest: [text: string] }>()
 //states
 const agents = useAgentsStore()
 const chat = useChatStore()
-const { projectName, projectPath, isDefaultProject } = useActiveProject()
+const { projectName, projectDir, isDefaultProject } = useActiveProject()
 const suggestions = ['现在几点了', '你好', '你能做什么？'] as const
 
 //computed
@@ -37,10 +37,10 @@ function loopLabel(kind: string): string {
     <span class="mark" aria-hidden="true">d</span>
     <h2>开始一段对话</h2>
 
-    <div v-if="!isDefaultProject" class="project" :title="projectPath">
+    <div v-if="!isDefaultProject" class="project" :title="projectDir">
       <span class="project-label">当前项目</span>
       <span class="project-name">{{ projectName }}</span>
-      <span v-if="projectPath !== ''" class="project-path">{{ projectPath }}</span>
+      <span v-if="projectDir !== ''" class="project-dir">{{ projectDir }}</span>
     </div>
 
     <div v-if="agents.items.length > 0" class="agents" role="radiogroup" aria-label="选择 agent">
@@ -99,7 +99,7 @@ h2 {
   margin-top: 1rem;
 }
 
-/* 项目行：标签 + 名称 + 路径。路径可能很长，独占一行后省略，不撑破布局。 */
+/* 项目行：标签 + 名称 + 目录。目录可能很长，独占一行后省略，不撑破布局。 */
 .project {
   display: flex;
   flex-wrap: wrap;
@@ -122,7 +122,7 @@ h2 {
   color: var(--text);
 }
 
-.project-path {
+.project-dir {
   min-width: 0;
   overflow: hidden;
   color: var(--dim);

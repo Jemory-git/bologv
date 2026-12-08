@@ -5,7 +5,7 @@
  * system → 顶层 instructions；tools 平铺 function（strict:false 显式，responses 默认 strict）。
  * reasoning items 原样打包信封；下一轮 encode 时原样展开置于该 assistant items 之前。
  * 可读的 reasoning 摘要同时提取为 reasoning 供 UI 展示（仅展示，不回传）。
- * 依据：documents/bytedance/response.md。
+ * 依据：docs/bytedance/response.md。
  */
 
 import { ModelResponseError } from '@pkg/models'

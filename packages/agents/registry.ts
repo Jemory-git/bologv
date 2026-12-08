@@ -25,6 +25,11 @@ export const agentRegistryPlugin: PluginObject = {
 
     const runtimes = new Map<string, AgentRuntime>()
     for (const definition of AGENTS) {
+      // 预算是循环的硬边界（最后一次请求无工具），非法值会让「最后一次」这一前提失效，
+      // 与其在运行期抛错，不如启动即失败。
+      if (!Number.isInteger(definition.maxSteps) || definition.maxSteps < 1) {
+        throw new Error(`agent「${definition.id}」的 maxSteps 必须是 >= 1 的整数`)
+      }
       runtimes.set(definition.id, {
         definition,
         // workingDir 从 promptInput 取（调用方按当前会话解析）；skills 每次现取，reload 后下一轮即见。

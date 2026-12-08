@@ -1,0 +1,64 @@
+/**
+ * prompt 构建共享工具：从各 agent 的 prompts/index.ts 抽离而来。
+ *
+ * 内容：
+ *   - interpolate：{{marker}} 统一插值 + 未知 marker 抛错（避免静默漏填）
+ *   - render：多段 .md 插值后用 \n\n 拼接
+ *   - renderToolCatalog：按「本轮可直接调用 / 需先激活」分组渲染
+ *   - renderSkillCatalog：skill 目录只列名字 + 一句话描述，正文由 load_skill 展开
+ *
+ * 共享给所有 agent 的 prompts/index.ts 使用。每个 agent 自己拼 static / dynamic，
+ * 但工具目录、skill 目录、marker 插值规则统一在这里，避免每个 agent 各写一份。
+ */
+
+import { QUERY_CAPABILITIES_TOOL_NAME } from '@pkg/tools'
+import type { SkillMeta } from '@pkg/skills'
+import type { Tool } from '@pkg/tools'
+import type { SystemPromptInput } from '../types.ts'
+
+/** 把 {{marker}} 替换为对应值；未知 marker 抛错，避免静默漏填。 */
+export function interpolate(template: string, values: Record<string, string>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => {
+    const value = values[key]
+    if (value === undefined) throw new Error(`unknown system prompt marker: ${key}`)
+    return value
+  })
+}
+
+/** 多段 .md 依次插值后，用 \n\n 拼成一个字符串。 */
+export function renderSections(sections: readonly string[], values: Record<string, string>): string {
+  return sections.map((section) => interpolate(section, values)).join('\n\n')
+}
+
+/**
+ * 工具目录：按「本轮可直接调用」「需先激活」分组渲染，每组只列名称 + 描述。
+ *
+ * 分组就是模型要遵守的可调用边界，让它不必再靠记忆去对齐 tools 参数；
+ * 第二组为空时不输出空标题。所有 agent 共用，因为「query_capabilities 分组下发」是共享机制。
+ */
+export function renderToolCatalog(input: SystemPromptInput): string {
+  const callableNames = new Set(input.callable.map((tool) => tool.name))
+  const ready = input.catalog.filter((tool) => callableNames.has(tool.name))
+  const pending = input.catalog.filter((tool) => !callableNames.has(tool.name))
+
+  const sections = [
+    ready.length === 0 ? '本轮可直接调用：无' : `本轮可直接调用：\n${renderToolLines(ready)}`,
+  ]
+  if (pending.length > 0) {
+    sections.push(`需先调用 ${QUERY_CAPABILITIES_TOOL_NAME} 激活后才能调用：\n${renderToolLines(pending)}`)
+  }
+  return sections.join('\n\n')
+}
+
+function renderToolLines(tools: readonly Tool[]): string {
+  return tools.map((tool) => `- ${tool.name}：${tool.description}`).join('\n')
+}
+
+/**
+ * skill 目录：只列名字 + 一句话描述，正文由 load_skill 按需展开。
+ * 列在这里的名字必须同时可加载，否则模型会「看得到却用不了」。
+ */
+export function renderSkillCatalog(skills: readonly SkillMeta[]): string {
+  if (skills.length === 0) return ''
+  return skills.map((skill) => `- ${skill.name}：${skill.description}`).join('\n')
+}

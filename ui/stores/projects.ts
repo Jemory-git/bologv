@@ -32,8 +32,8 @@ export const useProjectsStore = defineStore('projects', () => {
   }
 
   /** 新建项目：成功后刷新列表并返回新项目，供 UI 选中/展开。 */
-  async function create(name: string, path: string): Promise<ProjectInfo | null> {
-    const [, body] = await createProject(name, path)
+  async function create(name: string, dir: string): Promise<ProjectInfo | null> {
+    const [, body] = await createProject(name, dir)
     if (body.code !== 0) {
       error.value = `创建项目失败：${body.msg || 'api error'}`
       return null

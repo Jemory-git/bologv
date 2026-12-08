@@ -7,19 +7,25 @@
 import { app } from 'electron'
 import { errorMessage } from '@pkg/errors'
 import { createRoot } from '@pkg/cordis'
-import { SESSION_MANAGER_SERVICE_NAME, type SessionManager } from '@pkg/session'
-import { LOOP_REGISTRY_SERVICE_NAME, type LoopRegistry } from '@pkg/loop'
-import { LOG_SERVICE_NAME, type LogLevel, type LogService } from '@pkg/log'
-import { AGENT_REGISTRY_SERVICE_NAME, type AgentRegistry } from '@pkg/agents'
-import { defaultProjectDir, loadModelPreferences, loadModels, loadToolSettings } from '../service/storage/index.ts'
+import { SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME } from '@pkg/session'
+import { PROJECT_SERVICE_NAME } from '@pkg/projects'
+import { LOOP_REGISTRY_SERVICE_NAME } from '@pkg/loop'
+import { LOG_SERVICE_NAME } from '@pkg/log'
+import { AGENT_REGISTRY_SERVICE_NAME } from '@pkg/agents'
+import { loadModelPreferences, loadModels, loadToolSettings } from '../service/storage/index.ts'
 import { readUserSkills } from '../service/storage/skills.ts'
-import { resolveWorkingDirForSession } from '../service/working-dir.ts'
 import { APP_PATHS } from '../service/paths.ts'
-import { kernelManifest } from './kernel-manifest.ts'
 import { resolveImageEmbeds } from '../service/references/image-embed.ts'
 import { inspectReferencePath, readReferenceBytes, readReferenceText } from '../service/references/files.ts'
-import type { AppEvents, Booted } from '../service/context.ts'
+import { kernelManifest } from './kernel-manifest.ts'
+
+import type { SessionManager, SessionProjectService } from '@pkg/session'
+import type { ProjectManager } from '@pkg/projects'
+import type { LoopRegistry } from '@pkg/loop'
+import type { LogLevel, LogService } from '@pkg/log'
+import type { AgentRegistry } from '@pkg/agents'
 import type { ReferenceReaderApi, SystemInfo } from '@pkg/tools'
+import type { AppEvents, Booted } from '../service/context.ts'
 
 let booting: Promise<Booted> | undefined
 
@@ -65,19 +71,8 @@ async function doBoot(): Promise<Booted> {
     bootLog('debug', '会话事件已落盘', { reason })
   })
 
-  // 默认项目目录：无活跃会话时的回退值。目录只属于项目，不存在全局工作目录配置。
-  const defaultWorkingDir = await defaultProjectDir()
+  // 项目清单不在 boot 读取：只注入文件与目录，默认项目由项目服务在首次访问时建立。
   const sessionsRoot = APP_PATHS.sessionsDir
-  // 间接层：tool-manager 在 root.use 期间（sessionManager 尚未 require）就会预解析初始沙箱根，
-  // 故用 holder 延后绑定 sessionManager；无活跃会话时回退默认项目目录。
-  let sessionManagerRef: SessionManager | null = null
-  const getActiveWorkingDir = async (): Promise<string> => {
-    const sm = sessionManagerRef
-    if (sm === null) return defaultWorkingDir
-    const activeId = sm.getActiveId()
-    if (activeId === null) return defaultWorkingDir
-    return resolveWorkingDirForSession(sm, activeId)
-  }
 
   // 并发读取持久化配置（boot 时读一次；models 例外——provider 按请求时点读取）
   const toolSettings = await loadToolSettings()
@@ -110,7 +105,8 @@ async function doBoot(): Promise<Booted> {
     kernelManifest({
       sessionsRoot,
       logsDir: APP_PATHS.logsDir,
-      getWorkingDir: getActiveWorkingDir,
+      projectsFile: APP_PATHS.projectsFile,
+      defaultProjectDir: APP_PATHS.defaultProjectDir,
       getVendors: loadModels,
       getModelPreferences: loadModelPreferences,
       resolveImageEmbeds,
@@ -122,8 +118,10 @@ async function doBoot(): Promise<Booted> {
   )
 
   const sessionManager = root.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
-  // 绑定 holder：此后 getActiveWorkingDir 能解析活跃会话的项目目录。
-  sessionManagerRef = sessionManager
+  // 项目服务：默认项目在装配时已建立，路由与会话服务共用同一实例。
+  const projects = root.require<ProjectManager>(PROJECT_SERVICE_NAME)
+  // 会话 → 项目服务：HTTP 路由与工具共用同一实例，不再由组合根延后绑定。
+  const sessionProjects = root.require<SessionProjectService>(SESSION_PROJECT_SERVICE_NAME)
   const loops = root.require<LoopRegistry>(LOOP_REGISTRY_SERVICE_NAME)
   // agent 注册表由 agent-registry 插件装配并作为服务提供；这里只取用。
   const agents = root.require<AgentRegistry>(AGENT_REGISTRY_SERVICE_NAME)
@@ -131,6 +129,8 @@ async function doBoot(): Promise<Booted> {
   return {
     root,
     sessionManager,
+    projects,
+    sessionProjects,
     agents,
     loops,
     plugins: [...plugins],

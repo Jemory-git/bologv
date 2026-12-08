@@ -10,8 +10,8 @@ export function getProjects() {
   return http.get<ProjectsListResponse>('/api/projects')
 }
 
-export function createProject(name: string, path: string) {
-  return http.post<ProjectCreateResponse>('/api/projects', { name, path })
+export function createProject(name: string, dir: string) {
+  return http.post<ProjectCreateResponse>('/api/projects', { name, dir })
 }
 
 export function renameProject(id: string, name: string) {

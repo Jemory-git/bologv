@@ -24,9 +24,9 @@ export function useActiveProject() {
   const project = computed(() => projects.items.find((item) => item.id === projectId.value) ?? null)
   const projectName = computed(() => project.value?.name ?? DEFAULT_PROJECT_NAME)
   /** 目录同时是 fs 沙箱根、shell cwd 与 prompt 工作目录。 */
-  const projectPath = computed(() => project.value?.path ?? '')
+  const projectDir = computed(() => project.value?.dir ?? '')
   /** 默认项目即「独立会话」，没有可强调的项目身份。 */
   const isDefaultProject = computed(() => projectId.value === DEFAULT_PROJECT_ID)
 
-  return { projectId, projectName, projectPath, isDefaultProject }
+  return { projectId, projectName, projectDir, isDefaultProject }
 }

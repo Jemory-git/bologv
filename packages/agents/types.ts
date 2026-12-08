@@ -9,10 +9,14 @@ import type { LoopKind } from '@pkg/loop'
 import type { SkillMeta } from '@pkg/skills'
 import type { Tool } from '@pkg/tools'
 
-/** prompt 构建输入：工具两份视图 + 运行期环境（项目、工作目录、skill 目录）。 */
+/** prompt 构建输入：工具两份视图 + 运行期环境（项目、工作目录、预算、skill 目录）。 */
 export interface SystemPromptInput {
   callable: readonly Tool[]
   catalog: readonly Tool[]
+  /** 单轮请求次数上限；用同一份事实告诉模型预算，避免它把步数花在探测上。 */
+  maxSteps: number
+  /** 本轮剩余请求次数（含本次）；1 表示这是最后一次请求，不提供任何工具。 */
+  remainingSteps: number
   /** 当前会话所属项目的显示名；工作目录由该项目决定。 */
   projectName: string
   /** 是否归属默认项目：默认项目只是托管锚点，UI 与 prompt 都不称其为「项目」。 */
@@ -37,7 +41,7 @@ export interface AgentDefinition {
   description: string
   /** 使用的编排范式。 */
   loopKind: LoopKind
-  /** 单轮最多可调用工具的推理步数；超出的调用被拒绝回灌，并追加一次无工具收尾请求。 */
+  /** 单轮最多进行的请求次数；最后一次请求不提供工具，只用来输出答复。 */
   maxSteps: number
   /** 用本 agent 的 prompt 体系构建 static / dynamic。 */
   buildPrompt(input: SystemPromptInput): SystemPromptParts
@@ -51,10 +55,12 @@ export interface AgentDefinition {
 /** 运行期视图：定义 + 已绑定 skills 的 prompt 构建器。项目与工作目录由调用方按本轮上下文传入。 */
 export interface AgentRuntime {
   definition: AgentDefinition
-  /** 构建器；调用方提供 callable / catalog / 本轮上下文（项目、工作目录），skills 由注册表绑定。 */
+  /** 构建器；调用方提供 callable / catalog / 请求预算与剩余次数、本轮上下文（项目、工作目录），skills 由注册表绑定。 */
   buildSystemPrompt: (input: {
     callable: readonly Tool[]
     catalog: readonly Tool[]
+    maxSteps: number
+    remainingSteps: number
     projectName: string
     isDefaultProject: boolean
     workingDir: string

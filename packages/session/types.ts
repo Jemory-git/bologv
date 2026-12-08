@@ -8,12 +8,6 @@
  * SessionManager 是唯一挂进 Cordis 的服务，负责按 id 产生 / 缓存 / 切换活跃会话。
  */
 
-/**
- * 默认项目 id：固定值，不可删除。未选项目就新建的会话归它。
- * 与 service/storage/projects.ts 同源——这里是唯一常量定义处，storage 从本包引入。
- */
-export const DEFAULT_PROJECT_ID = 'default'
-
 import type { ProviderState } from '@pkg/models/language/types.ts'
 import type { ReferenceMeta } from './references.ts'
 
@@ -67,7 +61,8 @@ type ModelPayload = { step: number } & (
 
 /**
  * 循环主动中止一轮：记录系统通知，不冒充 assistant 回复。
- * 目前只有一种来源——工具步用尽后的收尾请求仍返回工具调用（异常路径）；
+ * 目前只有一种来源——收尾请求（不提供任何工具）里模型仍发起了工具调用（max-steps）：
+ * 这些调用无法配对结果，因此调用本身不记录，只记这条通知并结束本轮。
  * 投影不把它送进模型历史，只用于界面与日志追溯。
  */
 type RunPayload = {

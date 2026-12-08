@@ -14,6 +14,7 @@ import { app } from 'electron'
 
 const userDataDir = app.getPath('userData')
 const installDir = app.getAppPath()
+const settingsDir = join(userDataDir, 'settings')
 
 export const APP_PATHS = {
   /** 应用安装目录；开发态为项目根。 */
@@ -21,7 +22,9 @@ export const APP_PATHS = {
   /** 用户数据根目录（应用私有，安装目录保持只读）。 */
   userDataDir,
   /** 配置目录：models / tools / plugins / system 等 JSON。 */
-  settingsDir: join(userDataDir, 'settings'),
+  settingsDir,
+  /** 项目清单文件：一份 JSON 描述全部项目（一个项目 = 一个工作目录 + 显示名）。 */
+  projectsFile: join(settingsDir, 'projects.json'),
   /** 会话日志根目录：每个会话一个子目录。 */
   sessionsDir: join(userDataDir, 'sessions'),
   /** 外置 skill 目录：每个 skill 一个子目录（<name>/SKILL.md）。 */

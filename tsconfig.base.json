@@ -24,6 +24,8 @@
       "@pkg/session": ["./packages/session/index.ts"],
       "@pkg/session/types.ts": ["./packages/session/types.ts"],
       "@pkg/session/references.ts": ["./packages/session/references.ts"],
+      "@pkg/projects": ["./packages/projects/index.ts"],
+      "@pkg/projects/types.ts": ["./packages/projects/types.ts"],
       "@pkg/skills": ["./packages/skills/index.ts"],
       "@pkg/skills/types.ts": ["./packages/skills/types.ts"],
       "@pkg/tools/types.ts": ["./packages/tools/types.ts"],

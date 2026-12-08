@@ -12,9 +12,10 @@
  */
 
 import Router from '@koa/router'
+import { DEFAULT_PROJECT_ID } from '@pkg/projects'
 import { isValidSessionId } from '@pkg/session'
 import { ValidationError } from '../errors.ts'
-import { DEFAULT_PROJECT_ID, getProject } from '../storage/index.ts'
+
 import type { Booted } from '../context.ts'
 import type { SessionCreateRequest, SessionRenameRequest, SessionSummary } from '../../shared/contracts/dto.ts'
 import type { SessionFacts } from '@pkg/session'
@@ -50,8 +51,8 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     const requestedProject = typeof body.projectId === 'string' ? body.projectId.trim() : ''
     let projectId = DEFAULT_PROJECT_ID
     if (requestedProject !== '') {
-      const project = await getProject(requestedProject)
-      if (project === undefined) throw new ValidationError(`未知的项目：${requestedProject}`)
+      const project = await booted.projects.get(requestedProject)
+      if (project === null) throw new ValidationError(`未知的项目：${requestedProject}`)
       projectId = project.id
     }
 
