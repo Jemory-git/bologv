@@ -9,7 +9,7 @@ import type { ModelCategory, Modality } from '@pkg/models'
 import type { LIMService } from '@pkg/models/image/types.ts'
 import type { LLMService } from '@pkg/models/language/types.ts'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
-import type { SkillCatalog } from '@pkg/skills'
+import type { Skill, SkillCatalog, SkillOwner } from '@pkg/skills'
 
 // —— 运行时能力接口 ——
 
@@ -81,6 +81,8 @@ export interface SystemInfo {
   settingsDir: string
   /** 会话日志目录。 */
   sessionsDir: string
+  /** 外部二进制缓存目录。 */
+  binariesDir: string
   platform: string
   arch: string
   electronVersion: string
@@ -121,6 +123,17 @@ export interface ModelRequirement {
   inputModality: Modality
 }
 
+/**
+ * skill 能力（工具视角）：读取任意 skill + 新建外置 skill。
+ *
+ * 删除与热更新不暴露给工具——写入的归属由调用方从 ToolExecution.agentId 解析，
+ * 服务层只负责重名校验、落盘与写后刷新。
+ */
+export interface ToolSkillCatalog extends SkillCatalog {
+  /** 新建外置 skill；已存在则抛 SkillExistsError。返回落盘目录。 */
+  create(skill: Skill, owner: SkillOwner): Promise<string>
+}
+
 export interface ToolRunContext {
   /** LLM 服务引用 —— tool 内部需要调模型时直接用。 */
   llm: LLMService
@@ -150,11 +163,59 @@ export interface ToolRunContext {
    * 供只读工具如实报告目录（见 get_system_info）；未注入时为 undefined。
    */
   workingDir?: () => Promise<string>
-  /** skill 目录（由当前 agent 提供）；未注入时 load_skill 提示没有可用 skill。 */
-  skills?: SkillCatalog
+  /** skill 目录（由当前 agent 提供）；未注入时 load_skill / create_skill 提示没有可用 skill。 */
+  skills?: ToolSkillCatalog
 }
 
 // —— Tool 定义 ——
+
+/** 工具内部动作类型。这里只定义动作，中文措辞归 UI（见 run-status-label）。 */
+export type ToolActivity = 'read' | 'write' | 'download' | 'unzip' | 'exec' | 'render' | 'generate'
+
+/**
+ * 进度：量化与展示分离——工具自己决定怎么算，UI 只负责怎么画。
+ *
+ * ratio 只服务进度条；text 保留原始量纲（字节 / 时长 / 帧数），信息量不丢。
+ * 两者都可缺省：完全不可量化的工具（生图、读图）不发 progress；
+ * 总量未知但已做功可量化时只发 text（如转码拿不到总时长）。
+ */
+export interface ToolProgress {
+  /** 完成度 0..1；无法量化时缺省，UI 显示不定态而不是编一个百分比。 */
+  ratio?: number
+  /** 工具自报的量化文本（"22.5 / 90 MB"、"01:23 / 05:00"），UI 原样展示，不写句子。 */
+  text?: string
+}
+
+/** 工具自报的运行状态：动作类型 + 可选细节与进度。 */
+export interface ToolReport {
+  activity: ToolActivity
+  /** 具体对象（文件名、URL、命令摘要等），UI 原样拼接，不写句子。 */
+  detail?: string
+  progress?: ToolProgress
+}
+
+/**
+ * 单次执行的上下文：随每次 run 变化，故不属于 ToolRunContext。
+ * 两者分工：ToolRunContext 回答「工具能用什么能力」（boot 时一次性注入），
+ * ToolExecution 回答「这次执行进行到哪」（report，以及将来的取消信号）。
+ *
+ * 注意它是个纯能力对象：loop 内部的节流、停表等通道细节不通过它暴露。
+ */
+export interface ToolExecution {
+  /**
+   * 本次调用所属会话与 agent：一次 run 的身份在 run 开始时冻结。
+   * 后台运行期间用户可能切走会话，工具不得读「当前活跃会话」推断身份。
+   */
+  sessionId: string
+  agentId: string
+  /** 上报当前动作与可选进度。工具只描述「在做什么」，文案与节流都由调用方负责。 */
+  report(status: ToolReport): void
+  /**
+   * 本轮的取消信号。支持取消的工具应在耗时操作中监听它并在 abort 时抛出；
+   * 循环会把这类抛出识别为「用户取消」而非工具失败。
+   */
+  signal?: AbortSignal
+}
 
 /** 单个工具的完整定义。纯对象，不是 Cordis plugin。 */
 export interface Tool {
@@ -172,12 +233,20 @@ export interface Tool {
   favoriteEditable?: boolean
   /** favoriteEditable=false 时固定的 favorite 值。默认 false。 */
   fixedFavorite?: boolean
-  /** 执行工具逻辑。能力已在工厂构造时注入，run 只收 args。返回纯文本或 {content, data}。 */
-  run(args: Record<string, unknown>): Promise<string | ToolResult> | string | ToolResult
+  /** 执行工具逻辑。能力已在工厂构造时注入，run 收 args 与本次执行的 execution；返回纯文本或 {content, data}。 */
+  run(args: Record<string, unknown>, execution?: ToolExecution): Promise<string | ToolResult> | string | ToolResult
 }
 
 /** 工具结果：模型可见文本 + 可选结构化副产物。 */
 export interface ToolResult {
+  /**
+   * 是否成功。缺省视为成功。
+   *
+   * 与抛错的分工：可预期的否定结果（文件不存在、下载失败、参数写错）用它表达，
+   * 内容是给模型看的结论，仍会回灌；抛错只留给意外故障（IO 崩、依赖缺失），
+   * 由循环兜底成失败并加工错误信息。前者能带 data，后者不能。
+   */
+  ok?: boolean
   /** 模型可见的文本结果。 */
   content: string
   /**
@@ -217,6 +286,13 @@ export interface ToolRegistry {
   get(name: string): Tool | undefined
   /** 查询某个工具是否被用户标记为 favorite。 */
   isFavorite(name: string): boolean
+  /**
+   * 按会话取一套工具实例：会话派生能力（沙箱根、暂存目录、读保护、skill 归属）在构建时绑定。
+   *
+   * 顶层 list/get 返回的是「元信息实例」（无会话派生能力，仅供 catalog 与 prompt 读取名称参数）；
+   * 一次 run 必须走本方法取执行用的实例，否则后台运行会漂移到用户当前切到的会话。
+   */
+  forSession(sessionId: string): Promise<ToolRegistry>
 }
 
 /** ToolManager 提供给 HTTP API 的只读 catalog 视图（含全部已发现工具，不论启用与否）。 */

@@ -2,29 +2,39 @@
 /**
  * 对话视图：自包含发送逻辑，状态从 Pinia store 读。
  *
- * - 历史 entries / pending：useChatStore()
+ * - 历史 entries：useChatStore()
+ * - pending：本地发送锁 + useRunStore() 的服务端运行态（刷新后由历史接口恢复）
  * - 选中模型：useModelsStore()，仅用于前端可读性与前置提示；
  *   实际主模型由服务端读取「模型偏好」中的语言默认模型
  * - 发消息：tuple 返回无 try/catch
  *   （bridge.onSessionEvent 推送会把本轮 events 统一填进 store，这里不关心返回值）
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import Header from '@ui/components/conversation/Header.vue'
 import Input from '@ui/components/conversation/Input.vue'
 import Body from '@ui/components/conversation/body/Body.vue'
-import { chat as httpChat } from '@ui/http/chat.ts'
+import { abortChat, chat as httpChat } from '@ui/http/chat.ts'
 import { createSession } from '@ui/http/sessions.ts'
 import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useChatStore } from '@ui/stores/chat.ts'
 import { useModelsStore } from '@ui/stores/models.ts'
+import { useRunStore } from '@ui/stores/run.ts'
 import { useStatusStore } from '@ui/stores/status.ts'
 
 //states
 const agents = useAgentsStore()
 const chat = useChatStore()
 const models = useModelsStore()
+const run = useRunStore()
 const status = useStatusStore()
 const inputRef = ref<InstanceType<typeof Input> | null>(null)
+
+//computed
+/**
+ * pending = 本地发送锁 + 服务端运行态。
+ * 刷新后本地锁丢失，由历史接口恢复的运行态接管；本轮结束（idle 快照）时自动解除。
+ */
+const pending = computed(() => chat.pending || run.isRunning(chat.currentSessionId))
 
 //methods
 /** 发送失败：记录错误，并把输入框里刚清掉的草稿放回去，避免用户重打一遍。 */
@@ -37,7 +47,7 @@ function failSend(message: string): void {
 async function send(payload: string | { text: string; referencePaths: string[] }): Promise<void> {
   const text = typeof payload === 'string' ? payload.trim() : payload.text.trim()
   const referencePaths = typeof payload === 'string' ? [] : payload.referencePaths
-  if ((text === '' && referencePaths.length === 0) || chat.pending) return
+  if ((text === '' && referencePaths.length === 0) || pending.value) return
 
   if (models.selectedModelRef === null) {
     failSend('没有可用的语言模型，请先在「配置模型」中添加')
@@ -85,14 +95,21 @@ async function send(payload: string | { text: string; referencePaths: string[] }
 
   chat.setPending(false)
 }
+
+/** 停止本轮：只发取消请求，pending 由后端收尾后的 idle 快照解除。 */
+function stop(): void {
+  const id = chat.currentSessionId
+  if (id === null) return
+  void abortChat(id)
+}
 </script>
 
 <template>
   <section class="chat-view">
     <!-- <Header title="当前会话" :model="models.selectedModelLabel ?? '未配置模型'" /> -->
 
-    <Body :entries="chat.entries" :pending="chat.pending" :session-id="chat.currentSessionId" @suggest="send($event)" />
-    <Input ref="inputRef" :pending="chat.pending" @send="send($event)" />
+    <Body :entries="chat.entries" :pending="pending" :session-id="chat.currentSessionId" @suggest="send($event)" />
+    <Input ref="inputRef" :pending="pending" @send="send($event)" @stop="stop" />
   </section>
 </template>
 

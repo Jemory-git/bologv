@@ -1,7 +1,24 @@
+<script setup lang="ts">
+/**
+ * 本轮尚无任何助手事件时的状态行。
+ * 文案来自运行态快照，而不是固定的一句「正在处理」——等待模型、跑工具都可区分。
+ */
+import { computed } from 'vue'
+import { useRunStore } from '@ui/stores/run.ts'
+import { RUN_STATUS_FALLBACK, runStatusLabel } from './run-status-label.ts'
+
+//states
+const props = defineProps<{ sessionId: string | null }>()
+const run = useRunStore()
+
+//computed
+const label = computed(() => runStatusLabel(run.statusOf(props.sessionId)) ?? RUN_STATUS_FALLBACK)
+</script>
+
 <template>
   <div class="turn-status">
     <span class="dot" aria-hidden="true" />
-    正在处理…
+    {{ label }}
   </div>
 </template>
 

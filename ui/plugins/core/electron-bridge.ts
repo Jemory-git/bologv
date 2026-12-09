@@ -14,6 +14,7 @@ import { shallowRef } from 'vue'
 
 import type { ShallowRef } from 'vue'
 import type { Plugin } from '@pkg/cordis'
+import type { RunStatus } from '@pkg/loop'
 import type { BootInfo, WindowControlAction } from '@ui/types/ipc.ts'
 import type { ReferenceMeta, SessionEvent } from '@pkg/session'
 
@@ -35,6 +36,8 @@ export interface BridgeService {
   previewReference(reference: ReferenceMeta): Promise<void>
   /** 订阅会话事件（SessionEvent：对话消息 / 工具调用等）；返回退订函数。 */
   onSessionEvent(listener: (event: SessionEvent) => void): () => void
+  /** 订阅运行态快照；返回退订函数。 */
+  onRunStatus(listener: (status: RunStatus) => void): () => void
   /** 订阅插件源码变化（仅开发模式产生）；返回退订函数。 */
   onPluginsChanged(listener: () => void): () => void
   /** 启动信息；拉取完成前为 null。 */
@@ -67,6 +70,7 @@ export const electronBridge: Plugin = {
       pickDirectory: (title) => api.pickDirectory(title),
       previewReference: (reference) => api.previewReference(reference),
       onSessionEvent: (listener) => api.onSessionEvent(listener),
+      onRunStatus: (listener) => api.onRunStatus(listener),
       onPluginsChanged: (listener) => api.onPluginsChanged(listener),
       bootInfo,
     }

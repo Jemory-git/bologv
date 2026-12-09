@@ -129,20 +129,10 @@ export const sessionManagerPlugin: PluginObject = {
     }
 
     const sessionManager: SessionManager = {
-      get activeId(): string {
-        if (activeId === null) throw new Error('会话管理器：当前没有活跃会话')
-        return activeId
-      },
-
-      get active(): Session {
-        const id = this.activeId
+      sessionOf(id): Session {
         const entry = entries.get(id)
         if (entry === undefined) throw new Error(`会话管理器：会话「${id}」尚未加载`)
         return entry.session
-      },
-
-      getActiveId(): string | null {
-        return activeId
       },
 
       list(): Promise<string[]> {
@@ -296,10 +286,8 @@ export const sessionManagerPlugin: PluginObject = {
         return entries.get(id)?.running ?? false
       },
 
-      async hasReadFile(workingDir, absolutePath) {
-        const id = activeId
-        if (id === null) return false
-        const entry = entries.get(id)
+      async hasReadFile(sessionId, workingDir, absolutePath) {
+        const entry = entries.get(sessionId)
         if (entry === undefined) return false
         let events: readonly SessionEvent[]
         try {

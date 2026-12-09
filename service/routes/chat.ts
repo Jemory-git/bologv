@@ -1,10 +1,11 @@
 /**
  * 对话发起。
- *   POST /api/chat  → data: { ok: true }
+ *   POST /api/chat              → data: { ok: true }
+ *   POST /api/chat/:id/abort    → data: { ok: true }（请求取消本轮；未在运行则 409）
  *
- * body 必须带 sessionId：路由层先 manager.switchActive(sessionId)，
- * 再 loop.run() — 循环插件里会往 manager.active 会话写事件。
- * per-session 单飞锁防止同一会话并发 run 交错写日志。
+ * body 必须带 sessionId：路由层先 manager.switchActive(sessionId) 加载实例，
+ * 再把 sessionId 显式传给 loop.run()——循环以它为本次运行的会话身份，
+ * 后台继续跑时不受用户后续切换会话影响。per-session 单飞锁防止同一会话并发 run 交错写日志。
  *
  * 参考文件只传路径：元信息与内容由服务端读取，发送前先校验模型能力，
  * 避免带着发不出去的消息进入运行态。
@@ -82,6 +83,7 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
       // 上面 switchActive(sessionId) 已确保活跃会话即本会话。
       const project = await booted.sessionProjects.projectOf(sessionId)
       await loop.run({ text, references: referencesWithSnapshots }, {
+        sessionId,
         modelRef,
         maxSteps: agent.definition.maxSteps,
         buildSystemPrompt: (input) =>
@@ -98,11 +100,20 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     }
   })
 
+  // POST /:sessionId/abort — 请求取消本轮：只触发信号，循环在安全点收尾并记 run/aborted。
+  // 不在此处清状态：pending 由 idle 快照解除，HTTP 返回只表示「取消请求已受理」。
+  router.post('/:sessionId/abort', async (ctx: KoaContext) => {
+    const booted = await bootedPromise
+    const sessionId = String(ctx.params.sessionId ?? '').trim()
+    if (!isValidSessionId(sessionId)) throw new ValidationError('无效的会话标识')
+    if (!booted.runs.abort(sessionId)) throw new ConflictError('当前会话没有在运行的任务')
+    ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
+  })
+
   return router
 }
 
-/** 只接受非空字符串路径；去重并保持顺序。 */
-function readReferencePaths(value: unknown): string[] {
+/** 只接受非空字符串路径；去重并保持顺序。 */function readReferencePaths(value: unknown): string[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new ValidationError('referencePaths 必须是数组')
 

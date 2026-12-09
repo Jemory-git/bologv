@@ -61,14 +61,14 @@ type ModelPayload = { step: number } & (
 
 /**
  * 循环主动中止一轮：记录系统通知，不冒充 assistant 回复。
- * 目前只有一种来源——收尾请求（不提供任何工具）里模型仍发起了工具调用（max-steps）：
- * 这些调用无法配对结果，因此调用本身不记录，只记这条通知并结束本轮。
+ * 两种来源：收尾请求里模型仍发起工具调用（max-steps，这些调用无法配对结果，只记通知）；
+ * 或用户点击停止（user-abort，循环在安全点感知取消信号）。
  * 投影不把它送进模型历史，只用于界面与日志追溯。
  */
 type RunPayload = {
   type: 'run/aborted'
   step: number
-  reason: 'max-steps'
+  reason: 'max-steps' | 'user-abort'
   text: string
 }
 
@@ -144,12 +144,12 @@ export interface SessionFacts {
  * 空闲实例会被回收（flush + close），运行中的实例保留到本轮结束。
  */
 export interface SessionManager {
-  /** 当前活跃会话 id；未进入任何会话时访问会抛错。 */
-  readonly activeId: string
-  /** 当前活跃会话实例；切换后必然已加载。 */
-  readonly active: Session
-  /** 安全读取活跃会话 id；未进入任何会话时返回 null（不抛错，供运行时目录解析等场景使用）。 */
-  getActiveId(): string | null
+  /**
+   * 按 id 取已加载的会话实例；未加载时抛错。
+   *
+   * 会话身份一律按 id 传递：后台运行期间用户可能切走，不存在「读当前会话」的入口。
+   */
+  sessionOf(id: string): Session
   /** 磁盘上所有会话 id（扫描 sessions 目录，合并已创建未落盘的实例）。 */
   list(): Promise<string[]>
   /** 只读摘要：有驻留实例时读内存事件，否则直接读日志。 */
@@ -202,7 +202,11 @@ export interface SessionManager {
    * workingDir 用于把事件里记录的相对路径展开成绝对路径再比较（Windows 忽略大小写一并归一）；
    * 没有活跃会话时返回 false。数据源是会话事件日志，归会话域，工具层不持有会话状态。
    */
-  hasReadFile(workingDir: string, absolutePath: string): Promise<boolean>
+  /**
+   * 指定会话是否已通过 read_file 成功读过该绝对路径。
+   * 必须传 sessionId：后台运行中的会话可能与「当前活跃会话」不同。
+   */
+  hasReadFile(sessionId: string, workingDir: string, absolutePath: string): Promise<boolean>
 }
 
 /**

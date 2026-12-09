@@ -137,7 +137,7 @@ onUnmounted(() => {
         <UserMessage v-else-if="row.kind === 'user'" :text="row.text" :references="row.references" />
         <AssistantTurn v-else :row="row" :session-id="sessionId" />
       </template>
-      <TurnStatus v-if="pending && !hasActiveTurn" />
+      <TurnStatus v-if="pending && !hasActiveTurn" :session-id="sessionId" />
     </div>
   </div>
 </template>

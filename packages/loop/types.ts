@@ -12,7 +12,7 @@
 import type { Disposer } from '@pkg/cordis'
 import type { ChatContentPart } from '@pkg/models/language/types.ts'
 import type { ReferenceMeta } from '@pkg/session'
-import type { Tool } from '@pkg/tools'
+import type { Tool, ToolActivity, ToolProgress } from '@pkg/tools/types.ts'
 
 // —— 输入与注入 ——
 
@@ -58,6 +58,11 @@ export type SystemPromptBuilder = (input: {
  * 循环实例按 kind 单例，因此随 agent 变化的东西必须逐次传入，不能绑在插件上。
  */
 export interface LoopRunContext {
+  /**
+   * 本轮的会话 id。循环与工具都以此为准，不得再读「当前活跃会话」——
+   * 后台运行期间用户可能已切到别的会话。
+   */
+  sessionId: string
   modelRef: string
   /** 单轮请求次数上限；最后一次请求不提供工具，只用来输出答复。 */
   maxSteps: number
@@ -89,3 +94,75 @@ export interface LoopRegistry {
 }
 
 export const LOOP_REGISTRY_SERVICE_NAME = 'loopRegistry'
+
+// —— 运行态（瞬时状态，不进会话日志） ——
+
+/**
+ * 框架级阶段：只有循环知道自己在等谁。
+ * 「在下载 / 在解压」这类细分动作由工具自报——循环不认识具体工具，
+ * 一旦由循环判断工具内部在做什么，它立刻退化成认识所有工具的上帝对象。
+ *
+ * 动作与进度的词汇（ToolActivity / ToolProgress）定义在 tools 域：
+ * 那是 ToolExecution 契约的一部分，而本包依赖 tools，反向引用会成环。
+ */
+export type RunPhase = 'idle' | 'thinking' | 'tool'
+
+/**
+ * 一次运行的状态快照。
+ *
+ * 广播的是全量快照而非增量：IPC 广播无队列无确认、多窗口、刷新即丢，
+ * 增量流会让 UI 卡在中间态；快照覆盖天然幂等，重复收到也无副作用。
+ */
+export interface RunStatus {
+  sessionId: string
+  turn: number
+  /** 工具执行期沿用发起该工具的那一步。 */
+  step: number
+  phase: RunPhase
+  /** phase === 'tool' 时填充；activity 缺省表示工具尚未自报细分动作。 */
+  tool?: {
+    callId: string
+    name: string
+    /** 面向用户的短名，由循环从 Tool 上取，UI 不再回查工具表。 */
+    uiName: string
+    activity?: ToolActivity
+    detail?: string
+  }
+  /**
+   * 当前动作的进度。ratio 只在同一 activity 内有意义：多阶段工具（下载→解压→校验）
+   * 每阶段各自从 0 开始，UI 不得假设全程单调递增；完成与否以工具返回为准，不看 ratio。
+   */
+  progress?: ToolProgress
+  /** 当前阶段的起始时间，UI 用来显示已耗时。 */
+  since: number
+}
+
+/** 生产端补丁：会话、轮次、步号与阶段起点由运行态服务补全。 */
+export interface RunStatusPatch {
+  phase: RunPhase
+  tool?: RunStatus['tool']
+  progress?: ToolProgress
+}
+
+/** 一次运行的句柄：状态更新与收尾都收敛在这里，调用方不自己拼快照。 */
+export interface RunHandle {
+  /** 本轮的取消信号：abort() 触发；循环、LLM 请求与工具共用同一个信号。 */
+  readonly signal: AbortSignal
+  /** 覆盖当前状态并广播；与上一状态同阶段同动作时沿用原 since，阶段或动作切换即重新计时。 */
+  update(step: number, patch: RunStatusPatch): void
+  /** 收尾：广播 idle 快照并释放该会话的运行态。幂等。 */
+  end(): void
+}
+
+/** 运行态服务：持有每个会话「此刻在做什么」，是状态快照的唯一来源。 */
+export interface Runs {
+  begin(input: { sessionId: string; turn: number }): RunHandle
+  /** 该会话正在运行时的快照；空闲、或刚 begin 尚未发出首个快照时为 undefined。 */
+  current(sessionId: string): RunStatus | undefined
+  /** 该会话是否有一轮在跑（begin 到 end 之间，与是否已发出快照无关）。 */
+  isRunning(sessionId: string): boolean
+  /** 请求取消该会话本轮；没有在跑返回 false。循环在安全点感知并记 run/aborted。 */
+  abort(sessionId: string): boolean
+}
+
+export const RUNS_SERVICE_NAME = 'runs'

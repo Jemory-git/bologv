@@ -5,6 +5,7 @@
  * 与主进程、preload 共用同一份定义；这里只描述窗口对象本身的形状。
  * 业务数据（含会话历史）走 HTTP，不走 IPC。
  */
+import type { RunStatus } from '@pkg/loop'
 import type { ReferenceMeta, SessionEvent } from '@pkg/session'
 import type { BootInfo, WindowControlAction } from '../../shared/contracts/ipc.ts'
 
@@ -23,6 +24,8 @@ export interface BologvApi {
   previewReference(reference: ReferenceMeta): Promise<void>
   onWindowMaximizedChanged(callback: (isMaximized: boolean) => void): () => void
   onSessionEvent(callback: (event: SessionEvent) => void): () => void
+  /** 订阅运行态快照（「正在思考 / 正在调用某工具」等）；返回退订函数。 */
+  onRunStatus(callback: (status: RunStatus) => void): () => void
   /** 开发模式下插件源码变化时触发；返回退订函数。 */
   onPluginsChanged(callback: () => void): () => void
 }

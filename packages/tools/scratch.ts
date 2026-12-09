@@ -12,6 +12,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, resolve } from 'node:path'
 import { resolveWithin } from './paths.ts'
+import { decodeOutput } from './shell.ts'
 import type { ShellResult, ToolScratchApi } from './types.ts'
 
 /** 越界报错文案中的边界名。 */
@@ -56,16 +57,24 @@ export function buildScratchApi(resolveDir: () => Promise<string | null>): ToolS
       const root = await requireDir()
       const absolute = resolveWithin(root, relPath, LABEL)
       const timeoutMs = options?.timeoutMs ?? DEFAULT_RUN_TIMEOUT
+      // 暂存目录同时是 cwd 与 BLG_SCRATCH_DIR：与 shell_exec 同一语义，脚本内可直接取该变量
+      // 定位中间产物，不必自己猜路径。
+      const env = { ...process.env, BLG_SCRATCH_DIR: root }
 
       // .py 走 PATH 的 python；JS 系用 Electron 内置 Node（ELECTRON_RUN_AS_NODE），零外部依赖。
       // 不经过 shell：脚本路径与参数作为独立 argv 传递，天然免疫引号/空格转义问题。
       if (extname(absolute).toLowerCase() === '.py') {
-        return spawnCollect('python', [absolute, ...args], { cwd: root, timeoutMs, env: process.env })
+        // 强制 UTF-8 stdio：中文 Windows 下 python 默认按 GBK 输出，与 decodeOutput 的首选编码不一致。
+        return spawnCollect('python', [absolute, ...args], {
+          cwd: root,
+          timeoutMs,
+          env: { ...env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' },
+        })
       }
       return spawnCollect(process.execPath, [absolute, ...args], {
         cwd: root,
         timeoutMs,
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
       })
     },
   }
@@ -81,12 +90,13 @@ function spawnCollect(
 ): Promise<ShellResult> {
   return new Promise((resolvePromise) => {
     const child = spawn(command, args, { cwd: opts.cwd, env: opts.env, windowsHide: true })
-    let stdout = ''
-    let stderr = ''
+    // 先攒 Buffer、结束后整段解码：逐 chunk 按 UTF-8 解码会把被 chunk 边界劈开的多字节字符解坏。
+    const stdout: Buffer[] = []
+    const stderr: Buffer[] = []
     let settled = false
 
     const timer = setTimeout(() => {
-      stderr += `\n执行超时（${opts.timeoutMs}ms），已终止`
+      stderr.push(Buffer.from(`\n执行超时（${opts.timeoutMs}ms），已终止`))
       child.kill()
       finish(124)
     }, opts.timeoutMs)
@@ -95,12 +105,16 @@ function spawnCollect(
       if (settled) return
       settled = true
       clearTimeout(timer)
-      resolvePromise({ stdout: truncate(stdout), stderr: truncate(stderr), exitCode })
+      resolvePromise({
+        stdout: truncate(decodeOutput(Buffer.concat(stdout))),
+        stderr: truncate(decodeOutput(Buffer.concat(stderr))),
+        exitCode,
+      })
     }
 
-    child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
-    child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
-    child.on('error', (error) => { stderr += `\n${error.message}`; finish(1) })
+    child.stdout.on('data', (chunk: Buffer) => { stdout.push(chunk) })
+    child.stderr.on('data', (chunk: Buffer) => { stderr.push(chunk) })
+    child.on('error', (error) => { stderr.push(Buffer.from(`\n${error.message}`)); finish(1) })
     child.on('close', (code) => finish(code ?? 0))
   })
 }

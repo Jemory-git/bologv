@@ -3,7 +3,7 @@
  *
  *   GET    /api/sessions            → data: SessionSummary[]（按最近活跃倒序）
  *   POST   /api/sessions            → data: { id }（新建空会话，返回 id）
- *   GET    /api/sessions/:id/events → data: { events: SessionEvent[] }
+ *   GET    /api/sessions/:id/events → data: { agentId, events, running, runStatus? }
  *   GET    /api/sessions/:id/reasoning?seq=N → data: { text }（思考全文，按事件 seq 定位）
  *   PATCH  /api/sessions/:id        → data: { id, title }（重命名，写 meta.json）
  *   DELETE /api/sessions/:id        → data: { id }（删除目录；运行中的会话拒绝删除）
@@ -68,7 +68,17 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
       booted.sessionManager.getAgentId(id),
       booted.sessionManager.readEvents(id),
     ])
-    ctx.apiSuccess({ msg: 'ok', data: { agentId, events: [...events] } })
+    // 运行态随历史一起返回：刷新/切换后 UI 据此恢复 pending 与「正在下载」等状态文案。
+    const runStatus = booted.runs.current(id)
+    ctx.apiSuccess({
+      msg: 'ok',
+      data: {
+        agentId,
+        events: [...events],
+        running: booted.runs.isRunning(id),
+        ...(runStatus !== undefined ? { runStatus } : {}),
+      },
+    })
   })
 
   // GET /:id/reasoning?seq=N — 按事件 seq 读取思考全文；路径由服务端从事件推导，不接受任意路径。

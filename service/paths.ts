@@ -15,6 +15,7 @@ import { app } from 'electron'
 const userDataDir = app.getPath('userData')
 const installDir = app.getAppPath()
 const settingsDir = join(userDataDir, 'settings')
+const skillsDir = join(userDataDir, 'skills')
 
 export const APP_PATHS = {
   /** 应用安装目录；开发态为项目根。 */
@@ -27,12 +28,18 @@ export const APP_PATHS = {
   projectsFile: join(settingsDir, 'projects.json'),
   /** 会话日志根目录：每个会话一个子目录。 */
   sessionsDir: join(userDataDir, 'sessions'),
-  /** 外置 skill 目录：每个 skill 一个子目录（<name>/SKILL.md）。 */
-  skillsDir: join(userDataDir, 'skills'),
+  /** 外置 skill 根目录：按归属分区存放（shared/ 与 agents/<agentId>/）。 */
+  skillsDir,
+  /** 外置 skill 的共享区：<skillsDir>/shared/<name>/SKILL.md，所有 agent 可见。 */
+  sharedSkillsDir: join(skillsDir, 'shared'),
+  /** 外置 skill 的 agent 私有区：<skillsDir>/agents/<agentId>/<name>/SKILL.md。 */
+  agentSkillsDir: join(skillsDir, 'agents'),
   /** 应用运行日志目录：普通日志落盘位置（与会话事件日志区分开）。 */
   logsDir: join(userDataDir, 'logs'),
   /** 用户自行安装的外置插件目录。 */
   userPluginsDir: join(userDataDir, 'plugins'),
+  /** 外部二进制缓存目录（ffmpeg / chrome headless 等）。首次使用时由 ensure_binary 下载解压，跨会话复用。 */
+  binariesDir: join(userDataDir, 'binaries'),
   /** 随应用分发的示例插件目录；打包后位于 asar 内。 */
   bundledPluginsDir: join(installDir, 'resources', 'plugins'),
   /**

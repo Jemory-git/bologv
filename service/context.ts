@@ -6,12 +6,12 @@
 
 import type { AgentRegistry } from '@pkg/agents'
 import type { Context, CordisEvents } from '@pkg/cordis'
-import type { LoopRegistry } from '@pkg/loop'
+import type { LoopRegistry, RunEvents, Runs } from '@pkg/loop'
 import type { ProjectManager } from '@pkg/projects'
 import type { SessionEvents, SessionManager, SessionProjectService } from '@pkg/session'
 
-/** 主进程事件契约：内核事件 + 会话域事件。 */
-export type AppEvents = CordisEvents & SessionEvents
+/** 主进程事件契约：内核事件 + 会话域事件（落盘事实） + 循环域事件（瞬时运行态）。 */
+export type AppEvents = CordisEvents & SessionEvents & RunEvents
 
 export interface Booted {
   root: Context<AppEvents>
@@ -24,6 +24,8 @@ export interface Booted {
   agents: AgentRegistry
   /** 已注册的循环实现；按 agent 的 loopKind 取用。 */
   loops: LoopRegistry
+  /** 运行态：历史接口据此恢复刷新后的 pending 与状态快照。 */
+  runs: Runs
   plugins: string[]
   /** 会话根目录；每个会话一个子目录。 */
   sessionsRoot: string

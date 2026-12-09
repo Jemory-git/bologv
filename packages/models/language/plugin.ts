@@ -80,7 +80,7 @@ export const plugin: PluginObject = {
         const body = adapter.encode({ ...request, messages }, target.model.modelId)
         // 日志按需取：日志插件缺失时行为不变；取用点放在调用期，避免并发启动的竞态。
         const log = ctx.get<LogService>(LOG_SERVICE_NAME)?.logger('language')
-        const raw = await fetchModel(modelConfig, { body, headers: adapter.headers(apiKey), log })
+        const raw = await fetchModel(modelConfig, { body, headers: adapter.headers(apiKey), log, signal: request.signal })
           .catch(throwTranslated)
         const result = adapter.decode(raw)
 

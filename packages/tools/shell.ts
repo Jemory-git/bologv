@@ -1,5 +1,5 @@
 /**
- * Shell 解析：固定应用执行命令时使用的 shell，避免 Windows 上默认落到 cmd.exe。
+ * Shell 语义：固定执行命令时使用的 shell，并解码它的输出。
  *
  * 背景：cmd 与 Git Bash 的同名命令（find / sort / pwd）语义不同，模型在 cmd 里
  * 看到 `/c/...` 风格的 pwd 输出会误判自己在 bash 里，写出 `cd /c/...` 这类必然失败的命令。
@@ -85,4 +85,24 @@ let cached: ShellInfo | null = null
 export function resolveShell(): ShellInfo {
   cached ??= detect()
   return cached
+}
+
+/**
+ * 解码命令输出：先按 UTF-8 严格解码，失败则按 GBK 解码。
+ *
+ * Windows 控制台命令按本地代码页输出（中文系统为 GBK），而跨平台工具（git、python）通常输出 UTF-8；
+ * 预设任一种都会让另一类变成乱码。严格 UTF-8 失败即回退，覆盖两种现实。
+ * 必须整段解码：逐 chunk 解码会在多字节字符被 chunk 边界劈开时产生乱码。
+ */
+export function decodeOutput(buffer: Buffer): string {
+  if (buffer.length === 0) return ''
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+  } catch {
+    try {
+      return new TextDecoder('gbk').decode(buffer)
+    } catch {
+      return buffer.toString('utf-8')
+    }
+  }
 }

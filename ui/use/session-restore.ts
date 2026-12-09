@@ -13,6 +13,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { useChatStore } from '@ui/stores/chat.ts'
+import { useRunStore } from '@ui/stores/run.ts'
 import { useSessionsStore } from '@ui/stores/sessions.ts'
 import { useService } from './ctx-service.ts'
 import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
@@ -23,6 +24,7 @@ export function useSessionRestore(): void {
   const bridge = useService<BridgeService>(BRIDGE_SERVICE)
   const chat = useChatStore()
   const sessions = useSessionsStore()
+  const run = useRunStore()
 
   const buffered: SessionEvent[] = [] // 如果有对话在跑，重载页面可能会丢事件，需要接住
   let restoring = true
@@ -33,7 +35,11 @@ export function useSessionRestore(): void {
     else chat.appendEvent(event)
   })
 
+  // 运行态是快照，无需缓冲：任何时刻到达都直接覆盖，晚到的快照本身就是更新的事实。
+  const offRun = bridge.onRunStatus((status) => run.apply(status))
+
   onUnmounted(off)
+  onUnmounted(offRun)
 
   onMounted(async () => {
     try {

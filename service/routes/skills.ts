@@ -1,34 +1,37 @@
 /**
  * skill API：内置 skill 只读，外置 skill 可增删改。
  *
- * GET    /            → 目录（含 scope）
+ * GET    /            → 目录（含 scope 与 owner）
  * GET    /:name       → 详情（含正文；内置也可查看）
- * POST   /            → 新建外置 skill；与已有 skill（含内置）同名则拒绝
- * PUT    /:name       → 修改外置 skill
+ * POST   /            → 新建外置 skill；归属由请求指定（shared 或 agentId），与已有 skill 同名则拒绝
+ * PUT    /:name       → 修改外置 skill；归属不可改（目录位置就是归属）
  * DELETE /:name       → 删除外置 skill
  *
- * 写操作落盘后立即 reload 运行时目录，下一轮请求的 prompt 与 load_skill 即可见。
+ * 写入语义（重名校验、落盘、写后 reload）归 skill 目录服务，本层只做参数校验与状态码映射，
+ * 与 create_skill 工具调用同一套方法，不存在两份「写盘 + 刷新」实现。
  */
 
 import Router from '@koa/router'
-import type { Skill, SkillCatalogService } from '@pkg/skills'
-import { SKILL_NAME_PATTERN, SKILL_CATALOG_SERVICE_NAME } from '@pkg/skills'
+import type { Skill, SkillCatalogService, SkillOwner } from '@pkg/skills'
+import {
+  SKILL_CATALOG_SERVICE_NAME,
+  SKILL_LIMITS,
+  SKILL_NAME_PATTERN,
+  SkillExistsError,
+  SkillNotFoundError,
+  SkillReadonlyError,
+} from '@pkg/skills'
 import type { Booted } from '../context.ts'
 import type { SkillCreateRequest, SkillPutRequest } from '../../shared/contracts/dto.ts'
 import { ConflictError, NotFoundError, ValidationError } from '../errors.ts'
-import { removeUserSkill, writeUserSkill } from '../storage/skills.ts'
-
-/** 字段上限：skill 目录每轮进 prompt，过长会挤占 context。 */
-const UI_NAME_MAX = 40
-const DESCRIPTION_MAX = 200
-const BODY_MAX = 20_000
 
 export function createSkillsRouter(bootedPromise: Promise<Booted>) {
   const router = new Router()
 
+  const booted = (): Promise<Booted> => bootedPromise
   const getService = async (): Promise<SkillCatalogService> => {
-    const booted = await bootedPromise
-    return booted.root.require<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME)
+    const ready = await bootedPromise
+    return ready.root.require<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME)
   }
 
   // GET / → 目录
@@ -37,14 +40,17 @@ export function createSkillsRouter(bootedPromise: Promise<Booted>) {
     ctx.apiSuccess({ msg: 'ok', data: { skills: skillsCatalog.list() } })
   })
 
-  // GET /:name → 详情（正文 + 来源）
+  // GET /:name → 详情（正文 + 来源 + 归属）
   router.get('/:name', async (ctx: KoaContext) => {
     const skillsCatalog = await getService()
     const name = requireName(ctx.params.name)
     const skill = skillsCatalog.get(name)
     const scope = skillsCatalog.scopeOf(name)
-    if (skill === undefined || scope === undefined) throw new NotFoundError(`skill 不存在：${name}`)
-    ctx.apiSuccess({ msg: 'ok', data: { skill: { ...skill, scope } } })
+    const owner = skillsCatalog.ownerOf(name)
+    if (skill === undefined || scope === undefined || owner === undefined) {
+      throw new NotFoundError(`skill 不存在：${name}`)
+    }
+    ctx.apiSuccess({ msg: 'ok', data: { skill: { ...skill, scope, owner } } })
   })
 
   // POST / → 新建外置 skill
@@ -52,23 +58,20 @@ export function createSkillsRouter(bootedPromise: Promise<Booted>) {
     const skillsCatalog = await getService()
     const body = ctx.request.body as Partial<SkillCreateRequest> | undefined
     const name = requireName(body?.name)
+    const owner = requireOwner(body?.owner, await booted())
 
-    // 内置与外置都不能重名：模型侧必须「一个名字对应一份 skill」。
-    if (skillsCatalog.scopeOf(name) !== undefined) throw new ConflictError(`已存在同名 skill：${name}`)
-
-    await writeUserSkill({ name, ...readDraft(body) })
-    await skillsCatalog.reload()
+    await mapSkillError(() => skillsCatalog.create({ name, ...readDraft(body) }, owner))
     ctx.apiSuccess({ msg: 'ok', data: { skill: summarize(skillsCatalog, name) } })
   })
 
-  // PUT /:name → 修改外置 skill
+  // PUT /:name → 修改外置 skill（归属不变）
   router.put('/:name', async (ctx: KoaContext) => {
     const skillsCatalog = await getService()
     const name = requireName(ctx.params.name)
-    requireEditable(skillsCatalog, name)
 
-    await writeUserSkill({ name, ...readDraft(ctx.request.body as Partial<SkillPutRequest> | undefined) })
-    await skillsCatalog.reload()
+    await mapSkillError(() =>
+      skillsCatalog.update({ name, ...readDraft(ctx.request.body as Partial<SkillPutRequest> | undefined) }),
+    )
     ctx.apiSuccess({ msg: 'ok', data: { skill: summarize(skillsCatalog, name) } })
   })
 
@@ -76,10 +79,8 @@ export function createSkillsRouter(bootedPromise: Promise<Booted>) {
   router.delete('/:name', async (ctx: KoaContext) => {
     const skillsCatalog = await getService()
     const name = requireName(ctx.params.name)
-    requireEditable(skillsCatalog, name)
 
-    await removeUserSkill(name)
-    await skillsCatalog.reload()
+    await mapSkillError(() => skillsCatalog.remove(name))
     ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
   })
 
@@ -88,27 +89,43 @@ export function createSkillsRouter(bootedPromise: Promise<Booted>) {
 
 // —— helpers ——
 
+/** skill 域错误 → HTTP 语义；其余异常原样上抛，交给统一错误处理。 */
+async function mapSkillError(action: () => Promise<unknown>): Promise<void> {
+  try {
+    await action()
+  } catch (error) {
+    if (error instanceof SkillExistsError || error instanceof SkillReadonlyError) throw new ConflictError(error.message)
+    if (error instanceof SkillNotFoundError) throw new NotFoundError(error.message)
+    throw error
+  }
+}
+
 /** 信任边界：路由参数 / 请求体里的 skill 名必须格式合法，杜绝路径穿越。 */
 function requireName(raw: unknown): string {
   const name = String(raw ?? '').trim()
-  if (!SKILL_NAME_PATTERN.test(name) || name.length > 64) {
+  if (!SKILL_NAME_PATTERN.test(name) || name.length > SKILL_LIMITS.name) {
     throw new ValidationError('skill 名只能是 kebab-case（小写字母、数字与连字符）')
   }
   return name
 }
 
-/** 只有外置 skill 可以修改；内置 skill 返回明确冲突而不是 404，便于 UI 提示。 */
-function requireEditable(skillsCatalog: SkillCatalogService, name: string): void {
-  const scope = skillsCatalog.scopeOf(name)
-  if (scope === undefined) throw new NotFoundError(`skill 不存在：${name}`)
-  if (scope === 'builtin') throw new ConflictError(`内置 skill 不可修改：${name}`)
+/**
+ * 归属校验：只接受 'shared' 或已登记的 agentId。
+ * agentId 不能来自任意字符串——它直接成为目录名，未校验会导致路径穿越与孤儿目录。
+ */
+function requireOwner(raw: unknown, ready: Booted): SkillOwner {
+  const owner = typeof raw === 'string' ? raw.trim() : ''
+  if (owner === '') throw new ValidationError('缺少归属：请指定 shared 或 agentId')
+  if (owner === 'shared') return owner
+  if (ready.agents.get(owner) === undefined) throw new ValidationError(`未知的 agent：${owner}`)
+  return owner
 }
 
 /** 读取并校验可编辑字段；所有值都是单行文本，frontmatter 才能稳定生成。 */
 function readDraft(body: Partial<SkillPutRequest> | undefined): Omit<Skill, 'name'> {
-  const uiName = requireText(body?.uiName, '展示名', UI_NAME_MAX)
-  const description = requireText(body?.description, '适用场景', DESCRIPTION_MAX)
-  const bodyText = requireText(body?.body, 'skill 正文', BODY_MAX)
+  const uiName = requireText(body?.uiName, '展示名', SKILL_LIMITS.uiName)
+  const description = requireText(body?.description, '适用场景', SKILL_LIMITS.description)
+  const bodyText = requireText(body?.body, 'skill 正文', SKILL_LIMITS.body)
   return { uiName, description, body: bodyText }
 }
 

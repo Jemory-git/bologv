@@ -7,7 +7,7 @@
 
 import { mainPluginsPlugin } from '@pkg/main-plugins'
 import { logPlugin } from '@pkg/log'
-import { loopRegistryPlugin, raLoopPlugin } from '@pkg/loop'
+import { loopRegistryPlugin, raLoopPlugin, runsPlugin } from '@pkg/loop'
 import { plugin as languagePlugin } from '@pkg/models/language'
 import { plugin as imagePlugin } from '@pkg/models/image'
 import { projectManagerPlugin } from '@pkg/projects'
@@ -20,7 +20,7 @@ import type { Plugin } from '@pkg/cordis'
 import type { ImageEmbedResolver } from '@pkg/loop'
 import type { ModelPreferences, Vendor } from '@pkg/models'
 import type { ReferenceReaderApi, SystemInfo, ToolSettings } from '@pkg/tools'
-import type { Skill } from '@pkg/skills'
+import type { OwnedSkill, Skill, SkillOwner } from '@pkg/skills'
 
 export interface PluginEntry {
   plugin: Plugin
@@ -49,8 +49,12 @@ export interface KernelManifestOptions {
   referenceReader: ReferenceReaderApi
   /** 应用自身信息快照，供 get_system_info 工具读取。 */
   systemInfo: SystemInfo
-  /** 外置 skill 读取器（用户目录）；当前阶段用户自定义全部归公共。 */
-  loadUserSkills: () => Promise<readonly Skill[]>
+  /** 外置 skill 读取器（用户目录）；每项自带归属（shared 或某 agentId）。 */
+  readUserSkills: () => Promise<readonly OwnedSkill[]>
+  /** 外置 skill 写入器：只负责落盘并返回目录，重名校验与写后刷新归 skill 目录服务。 */
+  saveUserSkill: (skill: Skill, owner: SkillOwner) => Promise<string>
+  /** 外置 skill 删除器。 */
+  removeUserSkill: (name: string, owner: SkillOwner) => Promise<void>
 }
 
 /**
@@ -58,7 +62,7 @@ export interface KernelManifestOptions {
  * 因此任意排列都不会改变加载结果。
  */
 export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
-  const { sessionsRoot, logsDir, projectsFile, defaultProjectDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, systemInfo, loadUserSkills } = options
+  const { sessionsRoot, logsDir, projectsFile, defaultProjectDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, systemInfo, readUserSkills, saveUserSkill, removeUserSkill } = options
 
   // 聚合各 agent 声明的私有内置 skill 源（按 agentId 分组）；公共内置源直接取自 shared。
   // skills 包不能 import agents（会成环），因此由组合根在编译期静态聚合后经 config 注入。
@@ -72,6 +76,8 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
   return [
     // 循环注册表：各 loop 插件向它注册自己，必须先于任何 loop 插件可用。
     { plugin: loopRegistryPlugin },
+    // 运行态：所有循环共用的状态出口，UI 的状态显示与刷新恢复都从这里取。
+    { plugin: runsPlugin },
     // 主进程插件注册表：日志是第一个可运行时启停的插件示例。
     {
       plugin: mainPluginsPlugin,
@@ -96,7 +102,7 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
     { plugin: languagePlugin, config: { getVendors } },
     { plugin: imagePlugin, config: { getVendors, getModelPreferences } },
     // skill 目录：公共内置 + 各 agent 私有内置 + 外置合并为运行时单例，供 prompt / load_skill / HTTP 共用。
-    { plugin: skillsPlugin, config: { sharedSources: sharedSkillSources, agentSources, loadUser: loadUserSkills } },
+    { plugin: skillsPlugin, config: { sharedSources: sharedSkillSources, agentSources, loadUser: readUserSkills, saveUser: saveUserSkill, removeUser: removeUserSkill } },
     {
       plugin: toolManagerPlugin,
       config: { enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, systemInfo },

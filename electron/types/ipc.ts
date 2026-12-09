@@ -15,6 +15,8 @@ export type { BootInfo, WindowControlAction } from '../../shared/contracts/ipc.t
 export const IPC = {
   boot: 'blg:boot',
   sessionEvent: 'blg:session-event',
+  /** 运行态快照：只在运行期间推送，phase 为 idle 表示本轮收尾。 */
+  runStatus: 'blg:run-status',
   pluginsChanged: 'blg:plugins-changed',
   windowControl: 'blg:window-control',
   windowIsMaximized: 'blg:window-is-maximized',

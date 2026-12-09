@@ -1,13 +1,19 @@
 <script setup lang="ts">
 /**
- * skill 面板：内置 skill 只读查看，外置 skill 可新建 / 编辑 / 删除。
+ * skill 面板：按归属分 tab 浏览；内置 skill 只读，外置 skill 可新建 / 编辑 / 删除。
  *
- * 内容会影响模型行为，因此编辑走结构化表单：名称是目录标识、创建后不可改，
+ * 同时存在两个维度：来源（内置 / 自定义）与归属（公共 / 指定 agent）。
+ * tab 以归属为主视角，「自定义」是来源视角，因此一条自定义 skill 会同时出现在
+ * 自己归属的 tab 与「自定义」tab 下。
+ *
+ * 新建的归属随 tab 决定：agent tab 下建私有 skill，其余 tab 下建共享 skill。
+ * 内容会影响模型行为，因此编辑走结构化表单：名称与归属创建后不可改，
  * frontmatter 由后端生成，UI 只提交 uiName / description / body。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { createSkill, deleteSkill, getSkill, getSkills, updateSkill } from '@ui/http'
-import type { SkillDetail, SkillSummary } from '../../shared/contracts/dto.ts'
+import { useAgentsStore } from '@ui/stores/agents.ts'
+import type { SkillDetail, SkillOwner, SkillSummary } from '../../shared/contracts/dto.ts'
 
 //states
 const skills = ref<readonly SkillSummary[]>([])
@@ -16,15 +22,93 @@ const error = ref<string | null>(null)
 const saving = ref(false)
 const deleting = ref(false)
 const confirmingDelete = ref(false)
+const agents = useAgentsStore()
 
-/** 面板形态：列表 / 查看内置 / 编辑外置 / 新建。 */
-type Pane = { mode: 'list' } | { mode: 'view' | 'edit'; skill: SkillDetail } | { mode: 'create' }
+/** agent tab 的 key 前缀；判断与截取共用同一常量。 */
+const AGENT_TAB_PREFIX = 'agent:'
+
+/** 分类 tab：'all' 全部 / 'shared' 公共 / 'user' 自定义 / `agent:<id>` 某 agent 私有。 */
+const tab = ref<string>('all')
+
+/** 面板形态：列表 / 查看内置 / 编辑外置 / 新建（携带目标归属）。 */
+type Pane =
+  | { mode: 'list' }
+  | { mode: 'view' | 'edit'; skill: SkillDetail }
+  | { mode: 'create'; owner: SkillOwner }
 const pane = ref<Pane>({ mode: 'list' })
 
 const draft = reactive({ name: '', uiName: '', description: '', body: '' })
+
 const viewed = computed(() => (pane.value.mode === 'view' ? pane.value.skill : null))
 
+interface SkillTab {
+  key: string
+  label: string
+  count: number
+}
+
+/** tab 顺序即架构顺序：全部 → 公共 → 各 agent（按注册顺序）→ 自定义。 */
+const tabs = computed<SkillTab[]>(() => [
+  { key: 'all', label: '全部', count: skills.value.length },
+  { key: 'shared', label: '公共', count: skills.value.filter((skill) => skill.owner === 'shared').length },
+  ...agents.items.map((agent) => ({
+    key: `${AGENT_TAB_PREFIX}${agent.id}`,
+    label: agent.name,
+    count: skills.value.filter((skill) => skill.owner === agent.id).length,
+  })),
+  { key: 'user', label: '自定义', count: skills.value.filter((skill) => skill.scope === 'user').length },
+])
+
+const visibleSkills = computed<readonly SkillSummary[]>(() =>
+  skills.value.filter((skill) => inTab(skill, tab.value)),
+)
+
+/** 新建归属：agent tab 归该 agent，其余 tab 一律共享。 */
+const createOwner = computed<SkillOwner>(() =>
+  tab.value.startsWith(AGENT_TAB_PREFIX) ? tab.value.slice(AGENT_TAB_PREFIX.length) : 'shared',
+)
+
+/** 新建按钮随 tab 变，说清楚这次建出来的 skill 归谁。 */
+const createLabel = computed(() =>
+  createOwner.value === 'shared' ? '添加共享 skill' : `给${agents.nameOf(createOwner.value)}新增 skill`,
+)
+
+const listHint = computed(() => {
+  if (tab.value === 'all') return '内置 skill 随应用发布、只读；自定义 skill 存在本地，可随时修改。'
+  if (tab.value === 'shared') return '公共 skill 对所有 agent 可见。'
+  if (tab.value === 'user') return '自定义 skill 存在本机，归属决定哪些 agent 能看到它。'
+  return `${agents.nameOf(createOwner.value)} 可见 = 公共 skill + 它自己的私有 skill。`
+})
+
+const emptyText = computed(() => {
+  if (tab.value === 'all') return '还没有任何 skill。'
+  if (tab.value === 'shared') return '还没有公共 skill。'
+  if (tab.value === 'user') return '还没有自定义 skill。'
+  return `${agents.nameOf(createOwner.value)} 还没有私有 skill。`
+})
+
+/** 表单里的归属只读展示：新建看 tab，编辑看原归属（两者都不可改）。 */
+const formOwnerLabel = computed(() => {
+  const owner = pane.value.mode === 'create' ? pane.value.owner : pane.value.mode === 'edit' ? pane.value.skill.owner : null
+  if (owner === null) return ''
+  return owner === 'shared' ? '公共 · 所有 agent 可见' : `${agents.nameOf(owner)} · 仅该 agent 可见`
+})
+
 //methods
+/** tab 过滤：'shared' 与 agent tab 按归属，'user' 按来源（自定义 skill 无论归属都算）。 */
+function inTab(skill: SkillSummary, key: string): boolean {
+  if (key === 'all') return true
+  if (key === 'shared') return skill.owner === 'shared'
+  if (key === 'user') return skill.scope === 'user'
+  return skill.owner === key.slice(AGENT_TAB_PREFIX.length)
+}
+
+/** 卡片徽标：来源 + 归属合成一枚，避免两个徽标抢视线。 */
+function badgeOf(skill: SkillSummary | SkillDetail): string {
+  const source = skill.scope === 'builtin' ? '内置' : '自定义'
+  return `${source} · ${skill.owner === 'shared' ? '公共' : agents.nameOf(skill.owner)}`
+}
+
 async function load(): Promise<void> {
   const [err, body] = await getSkills()
   loading.value = false
@@ -56,7 +140,8 @@ function openCreate(): void {
   error.value = null
   confirmingDelete.value = false
   Object.assign(draft, { name: '', uiName: '', description: '', body: '' })
-  pane.value = { mode: 'create' }
+  // 归属在打开表单时定格：中途切 tab 不会改变这次要建到哪里。
+  pane.value = { mode: 'create', owner: createOwner.value }
 }
 
 function backToList(): void {
@@ -75,9 +160,10 @@ async function save(): Promise<void> {
     description: draft.description.trim(),
     body: draft.body.trim(),
   }
+  const current = pane.value
   const [err, body] =
-    pane.value.mode === 'create'
-      ? await createSkill({ name: draft.name.trim(), ...payload })
+    current.mode === 'create'
+      ? await createSkill({ name: draft.name.trim(), owner: current.owner, ...payload })
       : await updateSkill(draft.name, payload)
 
   saving.value = false
@@ -112,31 +198,39 @@ onMounted(() => {
 <template>
   <div class="skills-modal thin-bar">
     <header class="toolbar">
-      <p class="hint">
-        {{ pane.mode === 'list' ? '内置 skill 随应用发布、只读；自定义 skill 存在本地，可随时修改。' : '' }}
-      </p>
-      <button v-if="pane.mode === 'list'" class="primary" type="button" @click="openCreate">新建 skill</button>
+      <p class="hint">{{ pane.mode === 'list' ? listHint : '' }}</p>
+      <button v-if="pane.mode === 'list'" class="primary" type="button" @click="openCreate">{{ createLabel }}</button>
       <button v-else class="ghost" type="button" @click="backToList">← 返回列表</button>
     </header>
+
+    <!-- 分类：内置按归属分，自定义按来源单独成 tab -->
+    <nav v-if="pane.mode === 'list'" class="tabs">
+      <button v-for="item in tabs" :key="item.key" type="button" class="tab"
+        :class="{ active: item.key === tab }" @click="tab = item.key">
+        {{ item.label }}<span class="count">{{ item.count }}</span>
+      </button>
+    </nav>
 
     <p v-if="error !== null" class="error">{{ error }}</p>
 
     <p v-if="loading" class="hint">加载中…</p>
 
-    <ul v-else-if="pane.mode === 'list' && skills.length > 0" class="skill-grid">
-      <li v-for="skill in skills" :key="skill.name" class="skill-card" @click="open(skill.name)">
+    <ul v-else-if="pane.mode === 'list' && visibleSkills.length > 0" class="skill-grid">
+      <li v-for="skill in visibleSkills" :key="skill.name" class="skill-card" @click="open(skill.name)">
         <header class="skill-head">
           <span class="skill-title">{{ skill.uiName }}</span>
-          <span class="badge" :class="skill.scope">{{ skill.scope === 'builtin' ? '内置' : '自定义' }}</span>
+          <span class="badge" :class="skill.scope">{{ badgeOf(skill) }}</span>
         </header>
         <span class="skill-name">{{ skill.name }}</span>
         <p class="skill-desc">{{ skill.description }}</p>
       </li>
     </ul>
 
-    <p v-else-if="pane.mode === 'list'" class="hint">还没有自定义 skill。</p>
+    <p v-else-if="pane.mode === 'list'" class="hint">{{ emptyText }}</p>
 
     <form v-else-if="pane.mode === 'create' || pane.mode === 'edit'" class="skill-form" @submit.prevent="save">
+      <p class="owner-line">归属：{{ formOwnerLabel }}</p>
+
       <label class="field">
         <span class="field-label">名称</span>
         <input v-model="draft.name" :disabled="pane.mode === 'edit'" maxlength="64"
@@ -181,7 +275,7 @@ onMounted(() => {
     <article v-else-if="viewed !== null" class="skill-view">
       <header class="skill-head">
         <span class="skill-title">{{ viewed.uiName }}</span>
-        <span class="badge builtin">内置</span>
+        <span class="badge" :class="viewed.scope">{{ badgeOf(viewed) }}</span>
       </header>
       <span class="skill-name">{{ viewed.name }}</span>
       <p class="skill-desc">{{ viewed.description }}</p>
@@ -208,6 +302,43 @@ onMounted(() => {
     .hint {
       flex: 1;
       min-width: 0;
+    }
+  }
+
+  // —— 分类 tab ——
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    flex-shrink: 0;
+
+    .tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 1.1rem;
+      border: 0.1rem solid var(--line);
+      border-radius: 99.9rem;
+      background: transparent;
+      color: var(--muted);
+      font-size: 1.2rem;
+      cursor: pointer;
+
+      &:hover {
+        border-color: var(--accent-line);
+        color: var(--text);
+      }
+
+      &.active {
+        border-color: var(--accent-line);
+        background: var(--accent-soft);
+        color: var(--text);
+      }
+
+      .count {
+        color: var(--muted);
+        font: 1.1rem var(--mono);
+      }
     }
   }
 
@@ -260,6 +391,7 @@ onMounted(() => {
       border-radius: 99.9rem;
       color: var(--muted);
       font-size: 1rem;
+      white-space: nowrap;
 
       &.builtin {
         border-color: var(--accent-line);
@@ -310,6 +442,14 @@ onMounted(() => {
     // 填满列表之外的剩余高度，由 textarea 承担内部滚动。
     flex: 1 1 0;
     min-height: 0;
+
+    // 归属是创建时定格的事实，只读展示，不给输入框。
+    .owner-line {
+      flex-shrink: 0;
+      margin: 0;
+      color: var(--muted);
+      font-size: 1.2rem;
+    }
 
     .field {
       display: flex;

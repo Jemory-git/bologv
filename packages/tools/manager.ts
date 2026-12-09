@@ -2,12 +2,18 @@
  * ToolManager Plugin：统一管理全部工具的生命周期。
  *
  * 职责：
- *   1. 构造 ToolRunContext（llm/lim/fs/shell/tools/pickModel 均 boot 时确定，不随对话变化）。
- *   2. 发现 + 实例化：discoverTools() 返回 ToolFactory 清单，逐个传入 ctx 实例化一次。
+ *   1. 构造 ToolRunContext：模型/图片模型、pickModel 等 boot 时确定；
+ *      会话派生能力（沙箱根、暂存目录、读保护、skill 归属）**按会话**构建，见 forSession。
+ *   2. 发现 + 实例化：discoverTools() 返回 ToolFactory 清单。顶层只实例化一份「元信息」
+ *      （catalog 与 prompt 只读名称与参数），每次 run 再按会话实例化一套执行用实例。
  *   3. 动态计算生效状态：enabled/favorite 由「框架约束 + 用户配置」合并，每次读取时计算，
  *      因此 reload(settings) 即可热更新，无需重建工具实例。
  *   4. 对外暴露三个 Service：ToolRegistry（循环消费，仅启用项）、
  *      ToolCatalog（HTTP 只读，含全部项）、ToolManager（HTTP 热更新）。
+ *
+ * 为什么执行实例要按会话构建：一次 run 的会话身份在 run 开始时冻结，但后台运行期间
+ * 用户可能切走会话。任何「读当前活跃会话」的能力解析都会让工具把文件写进别的项目、
+ * 把 skill 写到别的 agent 名下。按会话绑定后，工具实现里不再有可漂移的全局态。
  *
  * config 由 boot/index.ts 注入（保持 plugin 不直接碰文件系统）：
  *   - enableShell：是否暴露 shell 能力
@@ -30,6 +36,7 @@ import { discoverTools } from './discover.ts'
 import { buildFsApi, buildShellApi } from './factory.ts'
 import { buildScratchApi } from './scratch.ts'
 import type {
+  ModelRequirement,
   ReferenceReaderApi,
   SystemInfo,
   Tool,
@@ -63,16 +70,17 @@ export const toolManagerPlugin: PluginObject = {
     const llm = ctx.require<LLMService>(LLM_SERVICE_NAME)
     // 图片模型服务：manifest 中 imagePlugin 与本插件并发加载，inject 等待其 provide 后再取。
     const lim = ctx.require<LIMService>(LIM_SERVICE_NAME)
-    // 会话服务：hasReadFile 从活跃会话事件日志查「是否已读过」，数据源归会话域，工具不持有会话状态。
+    // 会话服务：hasReadFile 从指定会话的事件日志查「是否已读过」，数据源归会话域，工具不持有会话状态。
     const sessionManager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
-    // 会话项目服务：沙箱根 = 活跃会话所属项目的目录；无活跃会话时回退默认项目，因此始终可解析。
+    // 会话项目服务：沙箱根 = 该 run 所属会话的项目目录；项目被删时回退默认项目，因此始终可解析。
     const sessionProject = ctx.require<SessionProjectService>(SESSION_PROJECT_SERVICE_NAME)
     // skill 目录：与 prompt 构建、HTTP 共用同一份单例；外置 skill reload 后这里即刻可见。
     const skills = ctx.require<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME)
 
-    const resolveProjectDir = (): Promise<string> => sessionProject.currentProject().then((project) => project.dir)
-    // 预解析一次：作为 fs.rootDir getter 的非空初值（方法尚未执行时也要有值）。
-    const initialProjectDir = await resolveProjectDir()
+    // 会话派生能力的解析器：一律按 sessionId，绝不读「当前活跃会话」。
+    const resolveProjectDir = (sessionId: string): Promise<string> =>
+      sessionProject.projectOf(sessionId).then((project) => project.dir)
+    const resolveScratchDir = (sessionId: string): Promise<string> => sessionManager.ensureScratchDir(sessionId)
 
     // 用户配置（可热更新）；框架约束来自 Tool 定义本身，不在此处。
     let currentSettings: ToolSettings = config.settings ?? {}
@@ -83,10 +91,25 @@ export const toolManagerPlugin: PluginObject = {
     const effectiveFavorite = (t: Tool): boolean =>
       t.favoriteEditable === false ? (t.fixedFavorite ?? false) : (currentSettings[t.name]?.favorite ?? false)
 
-    // 已发现工具（实例化一次，热更新只改过滤策略）。闭包供 registry/catalog 动态读取。
+    const pickModel = async (requirement: ModelRequirement): Promise<string | undefined> => {
+      const vendors = (await config.getModels?.()) ?? []
+      for (const v of vendors) {
+        for (const m of v.models) {
+          if (m.category === requirement.category && m.inputModalities.includes(requirement.inputModality)) {
+            return m.id
+          }
+        }
+      }
+      return undefined
+    }
+
+    /** 工具清单只发现一次；实例化按需进行（元信息一份 + 每次 run 每会话一套）。 */
+    const factories = discoverTools()
+
+    // 元信息实例：catalog 与 prompt 只看名称 / 参数，不执行；会话派生能力在这里缺席。
     const discovered: Tool[] = []
 
-    // 注册表只读视图：仅启用项；供循环与 ctx.tools 消费。
+    // 顶层注册表：仅供只读枚举；执行必须走 forSession，否则会话身份无处冻结。
     const registry: ToolRegistry = {
       list: () => discovered.filter((t) => effectiveEnabled(t)),
       get: (name) => {
@@ -97,47 +120,66 @@ export const toolManagerPlugin: PluginObject = {
         const t = discovered.find((x) => x.name === name)
         return t ? effectiveFavorite(t) : false
       },
+      forSession: (sessionId) => buildSessionTools(sessionId),
     }
 
-    // 会话暂存目录：根按活跃会话动态解析，无活跃会话时返回 null（各操作给出明确错误）。
-    const resolveScratchDir = async (): Promise<string | null> => {
-      const id = sessionManager.getActiveId()
-      return id === null ? null : sessionManager.ensureScratchDir(id)
+    /**
+     * 按会话构建一套执行用工具实例：沙箱根、暂存目录、读保护与 skill 归属都在构造时绑定该会话。
+     * 按 run 构建、run 结束即弃，不做跨会话缓存，避免长期驻留。
+     */
+    async function buildSessionTools(sessionId: string): Promise<ToolRegistry> {
+      const projectDir = await resolveProjectDir(sessionId)
+      const sessionTools: Tool[] = []
+      const scoped: ToolRegistry = {
+        list: () => sessionTools.filter((t) => effectiveEnabled(t)),
+        get: (name) => {
+          const t = sessionTools.find((x) => x.name === name)
+          return t && effectiveEnabled(t) ? t : undefined
+        },
+        isFavorite: (name) => {
+          const t = sessionTools.find((x) => x.name === name)
+          return t ? effectiveFavorite(t) : false
+        },
+        // 同会话直接复用；不同会话回落到重建，保证嵌套调用也不会拿错身份。
+        forSession: (id) => (id === sessionId ? Promise.resolve(scoped) : buildSessionTools(id)),
+      }
+
+      const runCtx: ToolRunContext = {
+        llm,
+        lim,
+        fs: buildFsApi(() => resolveProjectDir(sessionId), projectDir),
+        // shell 与 scratch 共用同一解析器：命令里的 BLG_SCRATCH_DIR 始终指向本 run 的会话暂存目录。
+        shell: config.enableShell === true
+          ? buildShellApi(() => resolveProjectDir(sessionId), () => resolveScratchDir(sessionId))
+          : undefined,
+        scratch: buildScratchApi(() => resolveScratchDir(sessionId)),
+        tools: scoped,
+        pickModel,
+        referenceReader: config.referenceReader,
+        hasReadFile: (absolutePath) =>
+          resolveProjectDir(sessionId).then((dir) => sessionManager.hasReadFile(sessionId, dir, absolutePath)),
+        systemInfo: config.systemInfo,
+        // 与 fs / shell 同一个解析器：报告给模型的目录必须就是工具实际生效的目录。
+        workingDir: () => resolveProjectDir(sessionId),
+        skills,
+      }
+
+      for (const factory of factories) sessionTools.push(factory(runCtx))
+      return scoped
     }
 
-    // 构造 ctx（boot 时一次）。tools 视图即 registry；pickModel 按请求时点读最新模型配置。
-    const runCtx: ToolRunContext = {
+    // 元信息 ctx：只给「构造时不执行」的工具定义用；误在元信息实例上执行会得到能力缺失的明确报错。
+    const metaCtx: ToolRunContext = {
       llm,
       lim,
-      fs: buildFsApi(resolveProjectDir, initialProjectDir),
-      // shell 与 scratch 共用同一解析器：命令里的 BLG_SCRATCH_DIR 始终指向当前会话暂存目录。
-      shell: config.enableShell === true ? buildShellApi(resolveProjectDir, resolveScratchDir) : undefined,
-      scratch: buildScratchApi(resolveScratchDir),
       tools: registry,
-      pickModel: async (requirement) => {
-        const vendors = (await config.getModels?.()) ?? []
-        for (const v of vendors) {
-          for (const m of v.models) {
-            if (m.category === requirement.category && m.inputModalities.includes(requirement.inputModality)) {
-              return m.id
-            }
-          }
-        }
-        return undefined
-      },
+      pickModel,
       referenceReader: config.referenceReader,
-      // 每次调用解析最新根：切换项目后，写保护检查基于新项目目录。
-      hasReadFile: (absolutePath) => resolveProjectDir().then((dir) => sessionManager.hasReadFile(dir, absolutePath)),
       systemInfo: config.systemInfo,
-      // 与 fs / shell 同一个解析器：报告给模型的目录必须就是工具实际生效的目录。
-      workingDir: resolveProjectDir,
       skills,
     }
 
-    // 发现 + 实例化。每个工厂拿到同一份 ctx，能力构造时绑定。
-    for (const factory of discoverTools()) {
-      discovered.push(factory(runCtx))
-    }
+    for (const factory of factories) discovered.push(factory(metaCtx))
 
     const toCatalogItem = (t: Tool): ToolCatalogItem => ({
       name: t.name,

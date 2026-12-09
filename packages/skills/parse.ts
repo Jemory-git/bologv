@@ -10,6 +10,17 @@ import type { Skill } from './types.ts'
 /** skill 名格式：kebab-case，与目录名一致，便于模型原样引用。 */
 export const SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
+/**
+ * 字段上限：skill 目录每轮进 prompt，过长会挤占 context。
+ * 写入侧（HTTP / create_skill 工具）共用同一组数字，避免两条入口各自设限。
+ */
+export const SKILL_LIMITS = {
+  name: 64,
+  uiName: 40,
+  description: 200,
+  body: 20_000,
+} as const
+
 /** frontmatter 界定：首行 --- 到下一处 --- 之间为元信息，其余为正文。 */
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/
 

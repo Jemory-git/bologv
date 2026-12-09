@@ -25,6 +25,12 @@ export interface Skill extends SkillMeta {
 /** skill 归属：公共（所有 agent 可见）或指定 agent 私有。 */
 export type SkillOwner = 'shared' | string
 
+/** 带归属的 skill：外置 skill 的来源在存储层就要带上归属，合并时才知道注册到谁的目录。 */
+export interface OwnedSkill {
+  skill: Skill
+  owner: SkillOwner
+}
+
 /** 列表项：元信息 + 来源 + 归属，供 UI 区分只读/可编辑与可见范围。 */
 export interface SkillSummary extends SkillMeta {
   scope: SkillScope
@@ -39,10 +45,11 @@ export interface SkillCatalog {
 }
 
 /**
- * 运行时目录服务：在 SkillCatalog 之上多了来源/归属查询、按 agent 视图与热更新。
+ * 运行时目录服务：在 SkillCatalog 之上多了来源/归属查询、按 agent 视图、写入与热更新。
  *
- * 外置 skill 写入磁盘后调用 reload()，下一次请求构建 prompt 时即可见；
- * 本轮已构建的 context 不会回溯修改，与工具热更新同一语义。
+ * 写入是目录的一部分而不是 HTTP 或工具各自的附加逻辑：重名校验、落盘、reload 必须原子地
+ * 发生在同一处，否则两条写入口会各自实现一遍「写后刷新」的语义。
+ * 三个写方法都自带校验与 reload，失败时抛 errors.ts 里的专用错误。
  */
 export interface SkillCatalogService extends SkillCatalog {
   /** 全部 skill（公共 + 所有 agent 私有），带 owner —— 管理/HTTP 视角。 */
@@ -53,6 +60,12 @@ export interface SkillCatalogService extends SkillCatalog {
   scopeOf(name: string): SkillScope | undefined
   /** skill 归属；不存在返回 undefined。 */
   ownerOf(name: string): SkillOwner | undefined
+  /** 新建外置 skill（已存在则抛 SkillExistsError）；返回落盘目录，写完自动 reload。 */
+  create(skill: Skill, owner: SkillOwner): Promise<string>
+  /** 覆盖已有的外置 skill（不存在 / 内置分别抛 SkillNotFoundError / SkillReadonlyError）；写完自动 reload。 */
+  update(skill: Skill): Promise<string>
+  /** 删除外置 skill（不存在 / 内置分别抛错）；删完自动 reload。 */
+  remove(name: string): Promise<void>
   /** 重新读取外置 skill 并与内置合并。 */
   reload(): Promise<void>
 }

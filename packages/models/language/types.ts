@@ -73,6 +73,8 @@ export interface ChatRequest {
    * 主对话链路由服务端解析语言默认模型后填入；工具等内部调用可自行指定。
    */
   modelRef: ModelRef
+  /** 本轮的取消信号：用户取消时中止 HTTP 请求，而不是继续等模型响应。 */
+  signal?: AbortSignal
 }
 
 export type LLMResult =

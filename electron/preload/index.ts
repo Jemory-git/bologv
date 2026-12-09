@@ -10,6 +10,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '../types/ipc.ts'
 
+import type { RunStatus } from '@pkg/loop'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { WindowControlAction } from '../types/ipc.ts'
 
@@ -36,6 +37,11 @@ contextBridge.exposeInMainWorld('bologv', {
     const listener = (_event: unknown, payload: unknown) => callback(payload)
     ipcRenderer.on(IPC.sessionEvent, listener)
     return () => ipcRenderer.removeListener(IPC.sessionEvent, listener)
+  },
+  onRunStatus: (callback: (status: RunStatus) => void) => {
+    const listener = (_event: unknown, payload: RunStatus) => callback(payload)
+    ipcRenderer.on(IPC.runStatus, listener)
+    return () => ipcRenderer.removeListener(IPC.runStatus, listener)
   },
   onPluginsChanged: (callback: () => void) => {
     const listener = () => callback()

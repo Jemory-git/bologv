@@ -12,6 +12,7 @@ import { computed, ref } from 'vue'
 import IconArrowUp from '~icons/icon-park-outline/arrow-up'
 import IconFolderPlus from '~icons/icon-park-outline/folder-plus'
 import IconPaperclip from '~icons/icon-park-outline/paperclip'
+import IconSquare from '~icons/icon-park-outline/square'
 import { referenceLabels } from '@pkg/session/references.ts'
 import ListSocket from '@ui/components/sockets/ListSocket.vue'
 import { inspectReferences } from '@ui/http/references.ts'
@@ -157,8 +158,13 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
+/** 停止本轮：只发取消请求，pending 由后端收尾后的 idle 快照解除。 */
+function onStop(): void {
+  emit('stop')
+}
+
 //events
-const emit = defineEmits<{ send: [payload: ComposerPayload] }>()
+const emit = defineEmits<{ send: [payload: ComposerPayload]; stop: [] }>()
 
 //expose
 /** 由父级在发送结束后调用：失败回填草稿，成功丢弃快照。 */
@@ -189,7 +195,11 @@ defineExpose({ restoreDraft, discardDraft })
 
         <div class="composer-actions">
           <ModelPicker />
-          <button type="button" class="send" :disabled="!canSend" title="发送" aria-label="发送" @click="onSubmit">
+          <!-- 运行中发送按钮换成停止：本轮只能等它收尾或主动取消。 -->
+          <button v-if="pending" type="button" class="send" title="停止" aria-label="停止" @click="onStop">
+            <IconSquare class="send-icon" aria-hidden="true" />
+          </button>
+          <button v-else type="button" class="send" :disabled="!canSend" title="发送" aria-label="发送" @click="onSubmit">
             <IconArrowUp class="send-icon" aria-hidden="true" />
           </button>
         </div>

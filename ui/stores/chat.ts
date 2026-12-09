@@ -11,6 +11,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { getSessionEvents } from '@ui/http/sessions.ts'
+import { useRunStore } from '@ui/stores/run.ts'
 import type { ChatEntry } from '@ui/types/view-model.ts'
 import type { SessionEvent } from '@pkg/session'
 
@@ -147,6 +148,11 @@ export const useChatStore = defineStore('chat', () => {
     for (const event of body.data?.events ?? []) appendEvent(event)
     for (const event of switchBuffer) appendEvent(event)
     switchBuffer = []
+
+    // 运行态随历史一起恢复：刷新后本地发送锁已丢，
+    // 正在跑的会话要继续显示 pending 与「正在下载」等状态，而不是看起来空闲。
+    const data = body.data
+    if (data !== undefined) useRunStore().restore(id, data.running, data.runStatus)
   }
 
   //expose

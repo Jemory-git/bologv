@@ -36,6 +36,9 @@ export function run(options: RunOptions): void {
     // （插件装配事件不进 UI，由 boot 统一写日志。）
     options.booted.root.on('session/event', (event) => broadcast(IPC.sessionEvent, event))
 
+    // 运行态是瞬时快照，不进会话日志，走独立通道——UI 不必解析事件去猜「现在在做什么」。
+    options.booted.root.on('run/status', (status) => broadcast(IPC.runStatus, status))
+
     // 开发模式：插件源码变动 → 通知渲染进程自动重扫并重载
     const stopWatching = process.env.NODE_ENV === 'production'
       ? undefined

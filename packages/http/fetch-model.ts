@@ -32,6 +32,7 @@ export async function fetchModel<T = unknown>(
     body: JSON.stringify(options.body),
     headers: options.headers,
     timeoutMs: options.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS,
+    signal: options.signal,
     log: options.log,
   })
 }

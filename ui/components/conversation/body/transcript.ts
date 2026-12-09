@@ -44,8 +44,6 @@ export type TranscriptRow =
       artifacts: ToolArtifact[]
       /** 本轮仍在运行：过程块保持展开，摘要显示「处理中」。 */
       active: boolean
-      /** 循环中止的系统通知；与答案互斥。 */
-      aborted?: string
     }
 
 /**
@@ -60,7 +58,6 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
   let turn: number | null = null
   let steps: ProcessStep[] = []
   let artifacts: ToolArtifact[] = []
-  let aborted: string | undefined
 
   /** 结清当前轮：抽出答案，压入一条 assistant-turn（没有内容时不占位）。 */
   const flushTurn = (): void => {
@@ -71,20 +68,18 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
     const renderedSteps = steps.filter(
       (step) => step.reasoning !== undefined || step.text !== undefined || step.calls.length > 0,
     )
-    if (renderedSteps.length > 0 || answer !== undefined || aborted !== undefined) {
+    if (renderedSteps.length > 0 || answer !== undefined) {
       rows.push({
         kind: 'assistant-turn',
         steps: renderedSteps,
         ...(answer !== undefined ? { answer } : {}),
         artifacts,
         active: false,
-        ...(aborted !== undefined ? { aborted } : {}),
       })
     }
 
     steps = []
     artifacts = []
-    aborted = undefined
   }
 
   for (const entry of entries) {
@@ -125,8 +120,8 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
         artifacts.push(...extractArtifacts(event))
         break
       }
+      // 中止事件已落盘（排查用），但界面暂不展示：既不出通知行，也不出「已中止」徽标。
       case 'run/aborted':
-        aborted = event.text
         break
     }
   }

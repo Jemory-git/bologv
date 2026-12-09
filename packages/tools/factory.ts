@@ -12,7 +12,7 @@ import { execFile } from 'node:child_process'
 import { readFile, realpath, stat, writeFile, mkdir, readdir } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { isInside, resolveWithin } from './paths.ts'
-import { resolveShell } from './shell.ts'
+import { decodeOutput, resolveShell } from './shell.ts'
 import type { ToolFsApi, ToolShellApi } from './types.ts'
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024     // 2MB
@@ -208,25 +208,6 @@ export function buildShellApi(
         }
       }
     },
-  }
-}
-
-/**
- * 解码命令输出：先按 UTF-8 严格解码，失败则按 GBK 解码。
- *
- * Windows 控制台命令按本地代码页输出（中文系统为 GBK），而跨平台工具（git 等）通常输出 UTF-8；
- * 预设任一种都会让另一类变成乱码。严格 UTF-8 失败即回退，覆盖两种现实。
- */
-function decodeOutput(buffer: Buffer): string {
-  if (buffer.length === 0) return ''
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer)
-  } catch {
-    try {
-      return new TextDecoder('gbk').decode(buffer)
-    } catch {
-      return buffer.toString('utf-8')
-    }
   }
 }
 

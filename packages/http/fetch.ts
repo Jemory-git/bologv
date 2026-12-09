@@ -21,6 +21,8 @@ export interface FetchOptions {
   headers?: Record<string, string>
   /** 超时毫秒数；超时抛 TimeoutError。不设则永不超时。 */
   timeoutMs?: number
+  /** 外部取消信号（如用户取消本轮）；与 timeoutMs 合成一个信号，取消时原样抛 AbortError。 */
+  signal?: AbortSignal
   /**
    * 调用记录：传入后每次请求结束写一条（成功 info / 失败 error）。
    * 只记 method、URL、耗时、状态与请求/响应预览；headers 一并不记，避免密钥进日志。
@@ -29,12 +31,14 @@ export interface FetchOptions {
 }
 
 export async function fetchWithError(url: string, options: FetchOptions = {}): Promise<Response> {
-  const controller = options.timeoutMs !== undefined ? new AbortController() : undefined
-
-  let timer: NodeJS.Timeout | undefined
-  if (controller !== undefined && options.timeoutMs !== undefined) {
-    timer = setTimeout(() => controller.abort(), options.timeoutMs)
-  }
+  // 超时与外部取消共用 fetch 的 signal：任一触发都中止请求。
+  // 区分方式看 deadline 是否已 abort——它的 reason 是 TimeoutError，而用户取消不是超时。
+  const deadline = options.timeoutMs === undefined ? undefined : AbortSignal.timeout(options.timeoutMs)
+  const signal = options.signal === undefined
+    ? deadline
+    : deadline === undefined
+      ? options.signal
+      : AbortSignal.any([options.signal, deadline])
 
   const call: CallLog = {
     log: options.log,
@@ -52,7 +56,7 @@ export async function fetchWithError(url: string, options: FetchOptions = {}): P
         ...options.headers,
       },
       body: options.body,
-      signal: controller?.signal,
+      signal,
     })
 
     if (!resp.ok) {
@@ -63,13 +67,9 @@ export async function fetchWithError(url: string, options: FetchOptions = {}): P
     await logSuccess(call, resp)
     return resp
   } catch (error) {
-    const normalized = (error as { name?: string })?.name === 'AbortError' && timer !== undefined
-      ? new TimeoutError(options.timeoutMs!)
-      : error
+    const normalized = deadline?.aborted === true ? new TimeoutError(options.timeoutMs!) : error
     logFailure(call, normalized)
     throw normalized
-  } finally {
-    if (timer !== undefined) clearTimeout(timer)
   }
 }
 

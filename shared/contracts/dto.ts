@@ -6,15 +6,15 @@
  */
 
 import type { MainPluginInfo, MainPluginStatus } from '@pkg/main-plugins'
-import type { LoopKind } from '@pkg/loop'
+import type { LoopKind, RunStatus } from '@pkg/loop'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { SessionEvent } from '@pkg/session/types.ts'
-import type { Skill, SkillScope, SkillSummary } from '@pkg/skills'
+import type { Skill, SkillOwner, SkillScope, SkillSummary } from '@pkg/skills'
 import type { ToolCatalogItem, ToolSettingsEntry } from '@pkg/tools'
 import type { ModelPreferences, Vendor } from '@pkg/models'
 
 /** skill 类型原样透出：UI 消费 DTO 即可，不必再认 @pkg 路径。 */
-export type { Skill, SkillScope, SkillSummary } from '@pkg/skills'
+export type { Skill, SkillOwner, SkillScope, SkillSummary } from '@pkg/skills'
 
 /** 主进程插件信息与状态原样透出：路由与 UI 共用同一份注册表契约。 */
 export type { MainPluginInfo, MainPluginStatus } from '@pkg/main-plugins'
@@ -127,6 +127,10 @@ export interface SessionEventsResponse {
   /** 会话绑定的 agent；切换会话时前端据此展示当前 agent。 */
   agentId: string
   events: SessionEvent[]
+  /** 该会话是否有一轮在跑：刷新/切换后前端据此恢复 pending。 */
+  running: boolean
+  /** 当前运行态快照（「正在下载 …」）；运行中但尚未发出首个快照时缺省。 */
+  runStatus?: RunStatus
 }
 
 /** 思考全文：事件里只有摘要，展开时按 seq 单独读取。 */
@@ -278,9 +282,11 @@ export interface SkillsResponse {
   skills: SkillSummary[]
 }
 
-/** skill 详情：正文 + 来源，内置 skill 也可查看。 */
+/** skill 详情：正文 + 来源与归属，内置 skill 也可查看。 */
 export interface SkillDetail extends Skill {
   scope: SkillScope
+  /** 'shared' 为公共；否则为所属 agentId（仅该 agent 可见）。 */
+  owner: SkillOwner
 }
 
 export interface SkillDetailResponse {
@@ -294,8 +300,11 @@ export interface SkillPutRequest {
   body: string
 }
 
+/** 创建请求：归属只在创建时确定，之后不可改（目录位置就是归属）。 */
 export interface SkillCreateRequest extends SkillPutRequest {
   name: string
+  /** 'shared' 为公共；否则为 agentId，仅该 agent 可见。 */
+  owner: SkillOwner
 }
 
 export interface SkillMutationResponse {

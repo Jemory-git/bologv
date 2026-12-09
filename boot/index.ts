@@ -9,11 +9,11 @@ import { errorMessage } from '@pkg/errors'
 import { createRoot } from '@pkg/cordis'
 import { SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME } from '@pkg/session'
 import { PROJECT_SERVICE_NAME } from '@pkg/projects'
-import { LOOP_REGISTRY_SERVICE_NAME } from '@pkg/loop'
+import { LOOP_REGISTRY_SERVICE_NAME, RUNS_SERVICE_NAME } from '@pkg/loop'
 import { LOG_SERVICE_NAME } from '@pkg/log'
 import { AGENT_REGISTRY_SERVICE_NAME } from '@pkg/agents'
 import { loadModelPreferences, loadModels, loadToolSettings } from '../service/storage/index.ts'
-import { readUserSkills } from '../service/storage/skills.ts'
+import { readUserSkills, removeUserSkill, writeUserSkill } from '../service/storage/skills.ts'
 import { APP_PATHS } from '../service/paths.ts'
 import { resolveImageEmbeds } from '../service/references/image-embed.ts'
 import { inspectReferencePath, readReferenceBytes, readReferenceText } from '../service/references/files.ts'
@@ -21,7 +21,7 @@ import { kernelManifest } from './kernel-manifest.ts'
 
 import type { SessionManager, SessionProjectService } from '@pkg/session'
 import type { ProjectManager } from '@pkg/projects'
-import type { LoopRegistry } from '@pkg/loop'
+import type { LoopRegistry, Runs } from '@pkg/loop'
 import type { LogLevel, LogService } from '@pkg/log'
 import type { AgentRegistry } from '@pkg/agents'
 import type { ReferenceReaderApi, SystemInfo } from '@pkg/tools'
@@ -94,6 +94,7 @@ async function doBoot(): Promise<Booted> {
     installDir: APP_PATHS.installDir,
     settingsDir: APP_PATHS.settingsDir,
     sessionsDir: sessionsRoot,
+    binariesDir: APP_PATHS.binariesDir,
     platform: process.platform,
     arch: process.arch,
     electronVersion: process.versions.electron ?? '',
@@ -101,6 +102,7 @@ async function doBoot(): Promise<Booted> {
   }
 
   // 并发装配内核插件：每个插件自行 wait(inject)，顺序与加载结果无关。
+  // 外置 skill 的读写在这里只传纯 I/O；重名校验、归属落盘与写后刷新都归 skill 目录服务。
   await Promise.all(
     kernelManifest({
       sessionsRoot,
@@ -113,7 +115,9 @@ async function doBoot(): Promise<Booted> {
       toolSettings,
       referenceReader,
       systemInfo,
-      loadUserSkills: readUserSkills,
+      readUserSkills,
+      saveUserSkill: writeUserSkill,
+      removeUserSkill,
     }).map((plugin) => root.use(plugin.plugin, plugin.config)),
   )
 
@@ -123,6 +127,7 @@ async function doBoot(): Promise<Booted> {
   // 会话 → 项目服务：HTTP 路由与工具共用同一实例，不再由组合根延后绑定。
   const sessionProjects = root.require<SessionProjectService>(SESSION_PROJECT_SERVICE_NAME)
   const loops = root.require<LoopRegistry>(LOOP_REGISTRY_SERVICE_NAME)
+  const runs = root.require<Runs>(RUNS_SERVICE_NAME)
   // agent 注册表由 agent-registry 插件装配并作为服务提供；这里只取用。
   const agents = root.require<AgentRegistry>(AGENT_REGISTRY_SERVICE_NAME)
 
@@ -133,6 +138,7 @@ async function doBoot(): Promise<Booted> {
     sessionProjects,
     agents,
     loops,
+    runs,
     plugins: [...plugins],
     sessionsRoot,
   }

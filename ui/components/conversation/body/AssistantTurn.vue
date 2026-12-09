@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * 一轮助手输出：姓名只出现一次，随后是过程块、最终答案、产出与中止通知。
+ * 一轮助手输出：姓名只出现一次，随后是过程块、最终答案与产出。
+ * 中止原因存在事件里供排查，界面暂不展示。
  */
 import Artifacts from './Artifacts.vue'
 import MessageText from './MessageText.vue'
 import ProcessBlock from './ProcessBlock.vue'
-import SystemNotice from './SystemNotice.vue'
 
 import type { TranscriptRow } from './transcript.ts'
 
@@ -20,10 +20,9 @@ defineProps<{ row: AssistantTurnRow; sessionId: string | null }>()
     <div class="who">BLG</div>
     <div class="content">
       <ProcessBlock v-if="row.steps.length > 0" :steps="row.steps" :active="row.active"
-        :aborted="row.aborted !== undefined" :session-id="sessionId" />
+        :session-id="sessionId" />
       <MessageText v-if="row.answer !== undefined && row.answer !== ''" :text="row.answer" />
       <Artifacts v-if="row.artifacts.length > 0" :files="row.artifacts" />
-      <SystemNotice v-if="row.aborted !== undefined" :text="row.aborted" tone="notice" />
     </div>
   </article>
 </template>

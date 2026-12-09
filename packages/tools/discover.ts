@@ -7,19 +7,25 @@
  *
  * 文件能力按工作流排列：定位（find_files）→ 检索（grep_files）→ 读取（read_file）
  * → 写入（write_file / edit_file）。
+ * 媒体能力按依赖排列：ensure_binary（ffmpeg 发现）→ video_* / pdf_*（消费）。
  */
 
 import { editFile } from './impl/edit-file.ts'
+import { ensureBinary } from './impl/ensure-binary.ts'
 import { executeCode } from './impl/execute-code.ts'
 import { findFiles } from './impl/find-files.ts'
 import { generateImage } from './impl/img-gen.ts'
 import { understandImage } from './impl/img-understand.ts'
 import { grepFiles } from './impl/grep-files.ts'
+import { pdfCompose } from './impl/pdf-compose.ts'
 import { queryCapabilities } from './impl/query-capabilities.ts'
 import { loadSkill } from './impl/load-skill.ts'
+import { createSkill } from './impl/create-skill.ts'
 import { readFile } from './impl/read-file.ts'
 import { shellExec } from './impl/shell-exec.ts'
 import { getSystemInfo } from './impl/system-info.ts'
+import { videoGenerate } from './impl/video-generate.ts'
+import { videoTranscode } from './impl/video-transcode.ts'
 import { writeFile } from './impl/write-file.ts'
 import type { ToolFactory } from './types.ts'
 
@@ -27,6 +33,9 @@ export function discoverTools(): ToolFactory[] {
   return [
     queryCapabilities,
     loadSkill,
+    createSkill,
+    ensureBinary,
+    getSystemInfo,
     findFiles,
     grepFiles,
     readFile,
@@ -36,6 +45,8 @@ export function discoverTools(): ToolFactory[] {
     executeCode,
     understandImage,
     generateImage,
-    getSystemInfo,
+    videoGenerate,
+    videoTranscode,
+    pdfCompose,
   ]
 }

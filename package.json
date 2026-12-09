@@ -43,6 +43,8 @@
     "@koa/router": "^15.7.1",
     "koa": "^3.3.0",
     "koa-bodyparser": "^4.4.1",
-    "koa-static": "^5.0.0"
+    "koa-static": "^5.0.0",
+    "pdf-lib": "^1.17.1",
+    "yauzl": "^3.1.0"
   }
 }

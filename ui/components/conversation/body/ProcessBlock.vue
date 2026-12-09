@@ -5,6 +5,8 @@
  */
 import { computed, ref, watch } from 'vue'
 import ProcessStep from './ProcessStep.vue'
+import { useRunStore } from '@ui/stores/run.ts'
+import { runStatusLabel } from './run-status-label.ts'
 
 import type { ProcessStep as ProcessStepData } from './transcript.ts'
 
@@ -12,10 +14,10 @@ import type { ProcessStep as ProcessStepData } from './transcript.ts'
 const props = defineProps<{
   steps: readonly ProcessStepData[]
   active: boolean
-  aborted: boolean
   sessionId: string | null
 }>()
 
+const run = useRunStore()
 const expanded = ref(props.active)
 
 //computed
@@ -29,14 +31,13 @@ const failCount = computed(() =>
 )
 
 const statusLabel = computed(() => {
-  if (props.active) return '处理中'
-  if (props.aborted) return '已中止'
+  // 运行中优先显示精细状态（正在下载 22.5 / 90 MB）；没有快照时退回旧文案。
+  if (props.active) return runStatusLabel(run.statusOf(props.sessionId)) ?? '处理中'
   return failCount.value > 0 ? `${failCount.value} 失败` : ''
 })
 
 const status = computed(() => {
   if (props.active) return 'running'
-  if (props.aborted) return 'aborted'
   return failCount.value > 0 ? 'fail' : 'ok'
 })
 
