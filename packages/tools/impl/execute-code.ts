@@ -19,7 +19,7 @@
 
 import vm from 'node:vm'
 import { STRUCTURED_DATA_KEY } from '../types.ts'
-import type { Tool, ToolFactory, ToolResult, ToolScratchApi } from '../types.ts'
+import type { Tool, ToolExecution, ToolFactory, ToolResult, ToolScratchApi } from '../types.ts'
 
 /** 沙箱超时（毫秒）。 */
 const TIMEOUT_MS = 30_000
@@ -81,7 +81,7 @@ return JSON.stringify(stats, null, 2);
     },
     required: ['code'],
   },
-  async run(args) {
+  async run(args, execution) {
     const code = String(args.code ?? '').trim()
     if (!code) return 'code 不能为空'
 
@@ -90,7 +90,8 @@ return JSON.stringify(stats, null, 2);
 
     // 注入已激活工具（排除自身，防止递归）
     const tools = ctx.tools.list().filter((t) => t.name !== 'execute_code')
-    const sandbox = createSandbox(tools, ctx.scratch)
+    // 同一 run 的执行身份透传给被调用工具：会话 / agent 不因包了一层代码而丢失。
+    const sandbox = createSandbox(tools, ctx.scratch, execution)
 
     // 执行代码
     return runInSandbox(code, sandbox, timeoutMs)
@@ -112,7 +113,7 @@ interface SandboxContext {
 }
 
 /** 构建沙箱上下文：注入工具函数 + console 捕获 + 会话暂存目录。 */
-function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined): SandboxContext {
+function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execution: ToolExecution | undefined): SandboxContext {
   const logs: string[] = []
   const artifacts: unknown[] = []
 
@@ -133,7 +134,7 @@ function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined): Sand
   // 注入工具函数：包装 tool.run，优先返回结构化结果，否则 content 字符串
   for (const tool of tools) {
     sandbox[tool.name] = async (args: Record<string, unknown>) => {
-      const result = await tool.run(args)
+      const result = await tool.run(args, execution)
       if (typeof result === 'string') return result
 
       // 收集 artifacts

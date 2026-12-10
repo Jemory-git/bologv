@@ -54,10 +54,12 @@ export interface SkillCatalog {
 export interface SkillCatalogService extends SkillCatalog {
   /** 全部 skill（公共 + 所有 agent 私有），带 owner —— 管理/HTTP 视角。 */
   list(): SkillSummary[]
-  /** 指定 agent 可见的 skill：公共 ∪ 该 agent 私有 —— prompt 构建视角。 */
-  listFor(agentId: string): SkillSummary[]
+  /** 指定 agent 可见的 skill：公共 ∪ 该 agent 私有 —— prompt 构建与工具执行共用这一条可见性规则。 */
+  forAgent(agentId: string): SkillCatalog
   /** skill 来源；不存在返回 undefined。 */
   scopeOf(name: string): SkillScope | undefined
+  /** 名称是否已被占用（skill 名全局唯一，写入侧的前置校验）。 */
+  exists(name: string): boolean
   /** skill 归属；不存在返回 undefined。 */
   ownerOf(name: string): SkillOwner | undefined
   /** 新建外置 skill（已存在则抛 SkillExistsError）；返回落盘目录，写完自动 reload。 */

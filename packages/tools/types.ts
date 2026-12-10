@@ -124,12 +124,18 @@ export interface ModelRequirement {
 }
 
 /**
- * skill 能力（工具视角）：读取任意 skill + 新建外置 skill。
+ * skill 能力（工具视角）：按 agent 读取可见 skill + 新建外置 skill。
  *
+ * 读取只有 forAgent 一个入口——可见性规则归 skill 域，工具拿到的视图天然不含越界 skill。
+ * 名称占用判断与写入是全局语义（skill 名全局唯一），与「本 agent 可见」分开表达。
  * 删除与热更新不暴露给工具——写入的归属由调用方从 ToolExecution.agentId 解析，
  * 服务层只负责重名校验、落盘与写后刷新。
  */
-export interface ToolSkillCatalog extends SkillCatalog {
+export interface ToolSkillCatalog {
+  /** 某 agent 的可见视图（公共 ∪ 其私有）；越界 skill 的 get 返回 undefined。 */
+  forAgent(agentId: string): SkillCatalog
+  /** 名称是否已被占用（含其它 agent 的私有 skill 与内置 skill）。 */
+  exists(name: string): boolean
   /** 新建外置 skill；已存在则抛 SkillExistsError。返回落盘目录。 */
   create(skill: Skill, owner: SkillOwner): Promise<string>
 }
@@ -163,7 +169,7 @@ export interface ToolRunContext {
    * 供只读工具如实报告目录（见 get_system_info）；未注入时为 undefined。
    */
   workingDir?: () => Promise<string>
-  /** skill 目录（由当前 agent 提供）；未注入时 load_skill / create_skill 提示没有可用 skill。 */
+  /** skill 目录（全局单例）；可见范围由工具按 ToolExecution.agentId 收窄。未注入时 load_skill / create_skill 提示没有可用 skill。 */
   skills?: ToolSkillCatalog
 }
 

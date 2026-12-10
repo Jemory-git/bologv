@@ -60,7 +60,7 @@ export const createSkill: ToolFactory = (ctx) => ({
     if (problems.length > 0) return `参数不合法，未写入：\n- ${problems.join('\n- ')}`
 
     // 只新建不覆盖：既有 skill 一律让模型回到对话里与用户确认，不给「换名硬写」的余地。
-    if (skills.get(name) !== undefined) {
+    if (skills.exists(name)) {
       return `已存在同名 skill「${name}」，未写入。请与用户确认改用其他名称，或直接告知用户已有该 skill。`
     }
 

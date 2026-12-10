@@ -9,6 +9,7 @@
  *   - load_skill 解决「这件事怎么做」，下发的是步骤。
  *
  * skill 数据由 agent 包提供、组合根注入 ctx.skills；本文件不认识任何具体 skill。
+ * 可见范围按本次执行的 agent 收窄：别的 agent 的私有 skill 既加载不到，也不会出现在报错列表里。
  */
 
 import { LOAD_SKILL_TOOL_NAME, type ToolFactory } from '../types.ts'
@@ -32,15 +33,19 @@ export const loadSkill: ToolFactory = (ctx) => ({
   disableable: false,
   favoriteEditable: false,
   fixedFavorite: true,
-  run(args) {
+  run(args, execution) {
     const name = typeof args.name === 'string' ? args.name.trim() : ''
     const catalog = ctx.skills
     if (catalog === undefined) return '当前环境没有可用的 skill。'
+    if (execution === undefined) return '缺少执行上下文，无法确定本次运行的 agent。'
 
-    const skill = catalog.get(name)
+    // 可见性规则在 skill 域：这里只拿本 agent 的视图，不自己判断归属。
+    const visible = catalog.forAgent(execution.agentId)
+
+    const skill = visible.get(name)
     if (skill !== undefined) return `# skill：${skill.name}\n\n${skill.body}`
 
-    const names = catalog.list().map((item) => item.name)
+    const names = visible.list().map((item) => item.name)
     return names.length > 0
       ? `未找到 skill「${name}」。可用 skill：${names.join('、')}。`
       : `未找到 skill「${name}」。当前没有可用 skill。`

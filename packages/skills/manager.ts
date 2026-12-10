@@ -78,13 +78,24 @@ export function createSkillsManager(options: {
     owner,
   })
 
+  /** 可见性只有一条规则：公共 skill 所有人可见，私有 skill 仅归属 agent 可见。 */
+  const visibleTo = (entry: Entry, agentId: string): boolean =>
+    entry.owner === 'shared' || entry.owner === agentId
+
+  const visibleEntries = (agentId: string): Entry[] =>
+    [...entries.values()].filter((entry) => visibleTo(entry, agentId))
+
   return {
     list: () => [...entries.values()].map(toSummary),
-    listFor: (agentId) =>
-      [...entries.values()]
-        .filter((entry) => entry.owner === 'shared' || entry.owner === agentId)
-        .map(toSummary),
+    forAgent: (agentId) => ({
+      list: () => visibleEntries(agentId).map(toSummary),
+      get: (name) => {
+        const entry = entries.get(name)
+        return entry !== undefined && visibleTo(entry, agentId) ? entry.skill : undefined
+      },
+    }),
     get: (name) => entries.get(name)?.skill,
+    exists: (name) => entries.has(name),
     ownerOf: (name) => entries.get(name)?.owner,
     scopeOf: (name) => entries.get(name)?.scope,
 
