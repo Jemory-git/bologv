@@ -2,18 +2,23 @@
 /**
  * 工具调用行：过程块内的紧凑单行记录。
  * 默认只占一行（状态点 + 工具名），点击展开参数与结果；
- * 状态点用颜色区分执行中、成功与失败；执行中或失败时自动展开，便于观察。
+ * 状态点用颜色区分执行中、成功与失败。
+ * 出现时的默认展开态由「观察工具调用」开关决定：开启则新行先展开、拿到结果即收起；
+ * 关闭则新行默认收起。切换开关只影响此后出现的调用行，不回填已渲染的存量行。
  */
 import { computed, ref, watch } from 'vue'
+import { useObserveToolCallStore } from '@ui/stores/observe-tool-call.ts'
 import { useToolsStore } from '@ui/stores/tools.ts'
 
 import type { ToolCallPair } from './transcript.ts'
 
 //states
-const props = defineProps<{ pair: ToolCallPair; active: boolean }>()
+const props = defineProps<{ pair: ToolCallPair }>()
 
 const tools = useToolsStore()
-const expanded = ref(props.active || failed())
+const observe = useObserveToolCallStore()
+/** 只看出现那一刻的模式：之后切换开关不改写本行。 */
+const expanded = ref(observe.observing)
 
 //computed
 /** 用户看到的短名称；原始 name 只作为 title 提示，工具已移除时回退成 name。 */
@@ -27,19 +32,16 @@ const status = computed(() => {
 const args = computed(() => JSON.stringify(props.pair.call.args, null, 2))
 
 //methods
-function failed(): boolean {
-  return props.pair.result !== undefined && !props.pair.result.ok
-}
-
 function onToggle(event: Event): void {
   expanded.value = (event.target as HTMLDetailsElement).open
 }
 
 //hooks
+/** 拿到结果即收起自己：开关只决定新行出现时是否先展开。 */
 watch(
-  () => [props.active, failed()] as const,
-  () => {
-    expanded.value = props.active || failed()
+  () => props.pair.result,
+  (result) => {
+    if (result !== undefined) expanded.value = false
   },
 )
 </script>

@@ -17,6 +17,7 @@ import { sessionPathItem } from '@ui/plugins/statusbar/session-path/session-path
 import { versionItem } from '@ui/plugins/statusbar/version/version.ts'
 import { reloadBtn } from '@ui/plugins/statusbar/reload/reload.ts'
 import { workingDirItem } from '@ui/plugins/statusbar/working-dir/working-dir.ts'
+import { observeToolCall } from '@ui/plugins/statusbar/observe-tool-call/observe-tool-call.ts'
 import { adPosition } from '@ui/plugins/ad-position/ad-position.ts'
 
 export const BUILTIN_PLUGINS: BuiltinPluginMeta[] = [
@@ -96,6 +97,15 @@ export const BUILTIN_PLUGINS: BuiltinPluginMeta[] = [
     label: '重新加载',
     fixed: false,
     description: '重新加载',
+  },
+  {
+    origin: 'builtin',
+    id: observeToolCall.name,
+    plugin: observeToolCall,
+    label: '观察工具调用',
+    fixed: false,
+    defaultEnabled: true,
+    description: '状态栏条目：开启后新出现的工具调用先展开，结束即收起',
   },
 
   // —— 可切换插件（功能页）——

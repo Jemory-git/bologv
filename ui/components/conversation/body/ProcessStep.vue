@@ -9,7 +9,7 @@ import ToolCallRow from './ToolCallRow.vue'
 import type { ProcessStep } from './transcript.ts'
 
 //states
-const props = defineProps<{ step: ProcessStep; active: boolean; sessionId: string | null }>()
+defineProps<{ step: ProcessStep; sessionId: string | null }>()
 </script>
 
 <template>
@@ -17,7 +17,7 @@ const props = defineProps<{ step: ProcessStep; active: boolean; sessionId: strin
     <ReasoningRow v-if="step.reasoning !== undefined" :session-id="sessionId" :seq="step.reasoning.seq" />
     <p v-if="step.text !== undefined && step.text !== ''" class="say">{{ step.text }}</p>
     <div v-if="step.calls.length > 0" class="calls">
-      <ToolCallRow v-for="pair in step.calls" :key="pair.call.callId" :pair="pair" :active="active" />
+      <ToolCallRow v-for="pair in step.calls" :key="pair.call.callId" :pair="pair" />
     </div>
   </section>
 </template>

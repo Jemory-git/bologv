@@ -60,7 +60,7 @@ watch(() => props.active, (active) => {
       <span class="meta">{{ steps.length }} 步 · {{ callCount }} 次工具</span>
     </summary>
     <div class="steps">
-      <ProcessStep v-for="item in steps" :key="item.step" :step="item" :active="active" :session-id="sessionId" />
+      <ProcessStep v-for="item in steps" :key="item.step" :step="item" :session-id="sessionId" />
     </div>
     <span v-if="statusLabel !== ''" class="state">{{ statusLabel }}</span>
   </details>
