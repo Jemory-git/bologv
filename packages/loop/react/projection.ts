@@ -74,7 +74,7 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
  *   - 图片 1：同类别内的顺序，对应「第一张图片」这类描述。
  * 标号从完整引用列表派生，与是否内嵌无关。仅当 imageEmbeds 提供图片片段（capable 模型直传）时
  * 才追加多模态内容，且图片紧跟自身锚点；文档不内嵌，由模型调 read_file 读取。
- * 锚点里的路径是模型实际读取的路径（图片为会话内快照），与内嵌字节同源，避免历史随原文件漂移。
+ * 内嵌表以 referenceWorkPath 为键，与锚点里的路径同一取值——锚点展示哪个快照，内嵌的就是哪份字节。
  */
 function toUserContent(
   text: string,
@@ -87,7 +87,7 @@ function toUserContent(
   const anchors = references.map((reference, index) => referenceAnchor(index + 1, labels[index] ?? '', reference))
 
   // 无图片内嵌（工具路线）：纯文本「锚点 + 路径」，模型据此调 read_file/understand_image。
-  if (!references.some((reference) => imageEmbeds.has(reference.path))) {
+  if (!references.some((reference) => imageEmbeds.has(referenceWorkPath(reference)))) {
     const lines = anchors.join('\n')
     return text === '' ? lines : `${text}\n${lines}`
   }
@@ -97,7 +97,7 @@ function toUserContent(
   if (text !== '') content.push({ type: 'text', text })
   references.forEach((reference, index) => {
     content.push({ type: 'text', text: anchors[index] ?? '' })
-    const part = imageEmbeds.get(reference.path)
+    const part = imageEmbeds.get(referenceWorkPath(reference))
     if (part !== undefined) content.push(part)
   })
   return content

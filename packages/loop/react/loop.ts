@@ -27,6 +27,7 @@ import type { PluginObject } from '@pkg/cordis'
 import {
   CHECKPOINT_SERVICE_NAME,
   SESSION_MANAGER_SERVICE_NAME,
+  referenceWorkPath,
   type CheckpointService,
   type ReasoningMeta,
   type ReferenceMeta,
@@ -188,7 +189,7 @@ export const raLoopPlugin: PluginObject = {
             // 记了就必须配对 tool/result，而伪造一条「未执行」的结果会让模型读到一次并不存在的执行。
             // 已经记录的前言仍是本轮答复，用户不会只看到一句中止通知。
             if (isFinalStep) {
-              const text = '本轮请求次数已用尽，本轮已结束。发送新消息可继续处理。'
+              const text = '本轮已达循环次数上限，停止调用tools，并退出循环。发送新消息可继续处理。'
               record({ step, type: 'run/aborted', reason: 'max-steps', text })
               await checkpoint.commit(session, 'turn-finished')
               return preamble !== '' ? preamble : text
@@ -316,15 +317,20 @@ function projectDiscovered(events: readonly SessionEvent[]): Set<string> {
   return names
 }
 
-/** 收集历史中出现过的引用，按路径去重并保持首次出现顺序。 */
+/**
+ * 收集历史中出现过的引用，按**模型读取路径**（快照优先）去重并保持首次出现顺序。
+ * 不能按原始 path 去重：同一文件改过再引用会生成新快照，按 path 会吞掉后来那一版，
+ * 导致后来消息的锚点指向新快照、内嵌却是旧字节。
+ */
 function collectReferences(events: readonly SessionEvent[]): ReferenceMeta[] {
   const seen = new Set<string>()
   const references: ReferenceMeta[] = []
   for (const event of events) {
     if (event.type !== 'user/message' || event.references === undefined) continue
     for (const reference of event.references) {
-      if (seen.has(reference.path)) continue
-      seen.add(reference.path)
+      const workPath = referenceWorkPath(reference)
+      if (seen.has(workPath)) continue
+      seen.add(workPath)
       references.push(reference)
     }
   }

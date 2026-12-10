@@ -4,6 +4,10 @@
  * 调 ctx.lim（图片模型服务）出图：默认模型与默认尺寸/水印由「模型偏好」的图片类别决定，
  * 工具显式传入的 size / watermark 覆盖类别默认值（不传则沿用默认）。
  * 参考图优先直传历史 HTTP URL；没有 URL 时才读取本地文件并转为 base64，避免浪费有效临时链接。
+ * 同时给了 url 与 path 时先做 URL 可达性预检（Range GET 只取首字节）：不可达就提前改用本地字节，
+ * 省掉一次注定失败的生图调用。预检只覆盖「本机能否访问」，不代表上游能拉到（防盗链、出口受限等），
+ * 这类差异不做自动重试，失败时提示模型改成只传 path——多一轮对话，而不是一次隐藏的重复请求。
+ * 只给 url 时不预检——本机网络能连通不代表上游能拉到，预检结论没有可执行的动作。
  * 生成结果（上游可能给临时 URL，也可能给 base64）统一落盘到工作目录的 generated/ 子目录，
  * 产出物同时保留 URL 与绝对路径：前者供后续生成直接引用，后者提供不受临时 URL 有效期影响的持久副本。
  * 落盘结果同时按 ARTIFACTS_DATA_KEY 上报，UI 据此把生成图作为「本轮产出」展示。
@@ -11,12 +15,16 @@
 
 import { resolve } from 'node:path'
 import { errorMessage } from '@pkg/errors'
+import { fetchWithError } from '@pkg/http'
 import { ARTIFACTS_DATA_KEY } from '../types.ts'
-import type { GeneratedImage, ImageInput } from '@pkg/models/image/types.ts'
+import type { GeneratedImage, ImageGenResult, ImageInput } from '@pkg/models/image/types.ts'
 import type { ReferenceReaderApi, ToolArtifact, ToolFactory, ToolFsApi, ToolResult } from '../types.ts'
 
 /** 生成图在工作目录下的存放子目录。 */
 const GENERATED_DIR = 'generated'
+
+/** 参考图 URL 预检超时：只验证可达性，不下载完整图片。 */
+const PROBE_TIMEOUT_MS = 5_000
 
 /** 落盘扩展名 → MIME：上游没给 mime 时按扩展名补齐，避免产出物缺类型信息。 */
 const MIME_BY_EXT: Record<string, string> = {
@@ -30,7 +38,7 @@ export const generateImage: ToolFactory = (ctx) => ({
   name: 'generate_image',
   uiName: '生成图片',
   description:
-    '根据文字描述生成或修改图片。生成的图片会保存到工作目录的 generated/ 子目录，并同时返回临时 URL 与本地绝对路径。可选 images 传入参考图（优先使用历史结果的 URL）、width/height 指定尺寸（须同时给出）、watermark 指定是否加水印。',
+    '根据文字描述生成或修改图片。生成的图片会保存到工作目录的 generated/ 子目录，并同时返回临时 URL 与本地绝对路径。可选 images 传入参考图（优先使用历史结果的 URL，同时给 path 时 url 不可达会自动改用本地文件）、width/height 指定尺寸（须同时给出）、watermark 指定是否加水印。',
   parameters: {
     type: 'object',
     properties: {
@@ -38,7 +46,7 @@ export const generateImage: ToolFactory = (ctx) => ({
       images: {
         type: 'array',
         description:
-          '可选。参考图列表。每项可同时传 url 与 path：url 存在时直接透传，不读取本地文件；仅有 path 时读取为 base64。URL有失效可能，若 URL 已失效，重试时省略 url、仅传 path。',
+          '可选。参考图列表。每项可同时传 url 与 path：url 存在时直接透传；仅有 path 时读取为 base64。建议 url 与 path 一起给：会先预检 url 是否可达，不可达时自动改用本地文件；预检通过但上游仍拉不到时，可改为只传 path 重试。',
         items: {
           type: 'object',
           properties: {
@@ -54,7 +62,7 @@ export const generateImage: ToolFactory = (ctx) => ({
     },
     required: ['prompt'],
   },
-  async run(args): Promise<ToolResult | string> {
+  async run(args, execution): Promise<ToolResult | string> {
     if (!ctx.lim) {
       return '图片生成服务未启用：请在「配置模型」中添加图片模型后重试。'
     }
@@ -65,17 +73,33 @@ export const generateImage: ToolFactory = (ctx) => ({
     const size = parseSize(args.width, args.height)
     const watermark = typeof args.watermark === 'boolean' ? args.watermark : undefined
 
-    let result
+    const lim = ctx.lim
+    const request = (images: ImageInput[]): Promise<ImageGenResult> =>
+      lim.generate({ prompt, size, watermark, ...(images.length > 0 ? { images } : {}) })
+
+    let result: ImageGenResult
+    /** 成功结果前的提示：说明本次发生了 URL→本地切换，避免模型下一轮继续拿失效链接重试。 */
+    const notes: string[] = []
+    let inputs: ImageInput[]
     try {
-      const images = await resolveImageInputs(args.images, ctx.referenceReader)
-      result = await ctx.lim.generate({
-        prompt,
-        size,
-        watermark,
-        ...(images.length > 0 ? { images } : {}),
-      })
+      const resolved = await resolveImageInputs(args.images, ctx.referenceReader, execution?.signal)
+      inputs = resolved.inputs
+      for (const index of resolved.switchedToLocal) {
+        notes.push(`第 ${index + 1} 张参考图的 URL 无法访问，已改用本地文件；后续可直接只传 path。`)
+      }
     } catch (error) {
       return errorMessage(error)
+    }
+
+    try {
+      result = await request(inputs)
+    } catch (error) {
+      // 不自动重试：预检只证明本机能访问，上游可能因防盗链/出口限制仍拉不到。
+      // 把「是否改用 path」交回模型，避免用一次隐藏的重复请求掩盖真实的失败原因。
+      const hint = inputs.some((input) => input.kind === 'url')
+        ? '\n若失败与参考图 URL 有关，可改为只传 path 重试。'
+        : ''
+      return `${errorMessage(error)}${hint}`
     }
 
     const images = result.images ?? []
@@ -89,7 +113,7 @@ export const generateImage: ToolFactory = (ctx) => ({
 
     const lines = artifacts.map(formatArtifactLocation)
     return {
-      content: `已生成 ${artifacts.length} 张图片，保存到工作目录：\n${lines.join('\n')}\n后续基于这些图片生成时，将对应 url 与 path 放入 images；url 有效时不会读取本地文件。`,
+      content: `${notes.map((note) => `${note}\n`).join('')}已生成 ${artifacts.length} 张图片，保存到工作目录：\n${lines.join('\n')}\n后续基于这些图片生成时，将对应 url 与 path 放入 images；url 有效时不会读取本地文件。`,
       data: { [ARTIFACTS_DATA_KEY]: artifacts },
     }
   },
@@ -105,20 +129,69 @@ function parseSize(width: unknown, height: unknown): { width: number; height: nu
   return { width, height }
 }
 
+/** 单个参考图的原始来源：预检通过才用 url，否则落到 path。 */
+interface ImageSource {
+  url: string
+  path: string
+}
+
+/** 参考图解析结果：可直接发送的入参 + 预检切换记录。 */
+interface ResolvedImageInputs {
+  inputs: ImageInput[]
+  /** 预检发现 URL 不可达、已提前换成本地字节的图片序号（提示文案用 index + 1）。 */
+  switchedToLocal: readonly number[]
+}
+
 /**
  * 把工具入参解析成图片域契约：URL 直传，本地路径才读 base64。
+ * 只有「同时给了 url 与 path」的图才做可达性预检——只有这时预检结论能转成动作（改用本地字节），
+ * 省掉一次注定失败的生图；只给 url 时本机能否连通不代表上游能否拉到，预检没有可执行的下文。
+ * 预检不是上游视角的保证：通过预检的 URL 仍可能被上游拒绝（防盗链等），那种情况由调用方回给模型处理。
  * 所有参考图先解析成功再发起生图，避免付费请求携带不完整的参考输入。
  */
 async function resolveImageInputs(
   value: unknown,
   reader: ReferenceReaderApi | undefined,
-): Promise<ImageInput[]> {
+  signal: AbortSignal | undefined,
+): Promise<ResolvedImageInputs> {
+  const sources = parseImageSources(value)
+  // 预检并行：多张图不叠加超时；无本地兜底的 URL 直接视为可达（跳过探测）。
+  const failure = await Promise.all(
+    sources.map((source) => source.url !== '' && source.path !== ''
+      ? probeImageUrl(source.url, signal)
+      : Promise.resolve(null)),
+  )
+
+  const inputs: ImageInput[] = []
+  const switchedToLocal: number[] = []
+  for (let i = 0; i < sources.length; i++) {
+    const source = sources[i]!
+    if (source.url === '') {
+      inputs.push(await readLocalImage(source.path, reader, i))
+      continue
+    }
+    const reason = failure[i] ?? null
+    if (reason === null) {
+      inputs.push({ kind: 'url', url: source.url })
+      continue
+    }
+    try {
+      inputs.push(await readLocalImage(source.path, reader, i))
+    } catch (error) {
+      // 两条来源都不可用：把预检结论一并给出，避免只剩「本地读不到」这种半截线索。
+      throw new Error(`${errorMessage(error)}（该图 URL 预检也未通过：${reason}）`)
+    }
+    switchedToLocal.push(i)
+  }
+  return { inputs, switchedToLocal }
+}
+
+/** 入参结构校验与规整；通过后每一项至少有一个来源，url 必须是 http(s)。 */
+function parseImageSources(value: unknown): ImageSource[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new Error('images 必须是参考图数组')
 
-  const images: ImageInput[] = []
-  for (let i = 0; i < value.length; i++) {
-    const raw = value[i]
+  return value.map((raw, i) => {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
       throw new Error(`第 ${i + 1} 张参考图必须是 { url?, path? } 对象`)
     }
@@ -131,27 +204,48 @@ async function resolveImageInputs(
     }
 
     const url = typeof record.url === 'string' ? record.url.trim() : ''
-    if (url !== '') {
-      assertHttpUrl(url, i)
-      images.push({ kind: 'url', url })
-      continue
-    }
-
     const path = typeof record.path === 'string' ? record.path.trim() : ''
-    if (path === '') throw new Error(`第 ${i + 1} 张参考图必须提供 url 或 path`)
-    if (reader === undefined) throw new Error('使用本地参考图需要配置参考文件读取能力')
+    if (url === '' && path === '') throw new Error(`第 ${i + 1} 张参考图必须提供 url 或 path`)
+    if (url !== '') assertHttpUrl(url, i)
+    return { url, path }
+  })
+}
 
-    let image: { mime: string; data: string } | null
-    try {
-      image = await reader.readImage2B64(path)
-    } catch (error) {
-      const reason = errorMessage(error)
-      throw new Error(`读取第 ${i + 1} 张本地参考图失败：${reason}`)
-    }
-    if (image === null) throw new Error(`第 ${i + 1} 张本地参考图不可读取：${path}`)
-    images.push({ kind: 'base64', mimeType: image.mime, data: image.data })
+/**
+ * 预检 URL 可达性：Range GET 只取首字节，2xx 即视为可达；返回失败原因，可达返回 null。
+ * 不读正文——Range 被忽略时也不会把整张图读进内存。
+ */
+async function probeImageUrl(url: string, signal: AbortSignal | undefined): Promise<string | null> {
+  try {
+    const response = await fetchWithError(url, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-0' },
+      timeoutMs: PROBE_TIMEOUT_MS,
+      ...(signal === undefined ? {} : { signal }),
+    })
+    await response.body?.cancel()
+    return null
+  } catch (error) {
+    return errorMessage(error)
   }
-  return images
+}
+
+/** 读本地图片并转成 base64 入参；错误文案带序号，方便模型定位是哪一张。 */
+async function readLocalImage(
+  path: string,
+  reader: ReferenceReaderApi | undefined,
+  index: number,
+): Promise<ImageInput> {
+  if (reader === undefined) throw new Error('使用本地参考图需要配置参考文件读取能力')
+
+  let image: { mime: string; data: string } | null
+  try {
+    image = await reader.readImage2B64(path)
+  } catch (error) {
+    throw new Error(`读取第 ${index + 1} 张本地参考图失败：${errorMessage(error)}`)
+  }
+  if (image === null) throw new Error(`第 ${index + 1} 张本地参考图不可读取：${path}`)
+  return { kind: 'base64', mimeType: image.mime, data: image.data }
 }
 
 function assertHttpUrl(value: string, index: number): void {

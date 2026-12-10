@@ -22,7 +22,11 @@ export interface AgentInput {
   references?: readonly ReferenceMeta[]
 }
 
-/** 引用路径 → 图片多模态片段（capable 模型直传）；读取失败的图片不内嵌。 */
+/**
+ * 图片多模态片段表：键是**模型实际读取路径**（referenceWorkPath，快照优先），不是用户原始 path。
+ * 以快照路径为键才能让「锚点里的路径」与「内嵌的字节」一一对应——同一原文件被改后重新引用
+ * 会产生新快照，两条消息各自内嵌自己那一版，历史不串味。读取失败的图片不内嵌。
+ */
 export type ImageEmbedParts = ReadonlyMap<string, ChatContentPart>
 
 /**

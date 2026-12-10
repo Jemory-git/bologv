@@ -13,8 +13,13 @@ import { referenceWorkPath } from '@pkg/session'
 import type { ReferenceKind, ReferenceMeta } from '@pkg/session'
 import { ValidationError } from '../errors.ts'
 
+/** 单个参考文件的体积上限（MB）。 */
 const MAX_M = 50
-const MAX_BYTES = MAX_M * 1024 * 1024
+/**
+ * 单个参考文件字节上限：引用检查与图片内嵌闸门共用。
+ * 目前两者同值；待各模型图片上限进入配置后，内嵌闸门由模型侧给值，这里只剩引用检查语义。
+ */
+export const MAX_REFERENCE_BYTES = MAX_M * 1024 * 1024
 
 /** 单次请求的参考文件数量上限：过多无实际意义，也避免批量 stat/readFile 卡住事件循环。inspect 与 chat 共用。 */
 export const MAX_REFERENCE_PATHS = 5
@@ -102,7 +107,7 @@ export async function inspectReferencePath(input: string): Promise<ReferenceMeta
   if (info === null) throw new ValidationError(`文件不存在：${path}`)
   if (!info.isFile()) throw new ValidationError(`不是文件：${path}`)
   if (info.size === 0) throw new ValidationError(`文件为空：${path}`)
-  if (info.size > MAX_BYTES) throw new ValidationError(`文件超过 ${MAX_M}MB 上限`)
+  if (info.size > MAX_REFERENCE_BYTES) throw new ValidationError(`文件超过 ${MAX_M}MB 上限`)
 
   const name = basename(path)
   const kind = classifyReference(name)

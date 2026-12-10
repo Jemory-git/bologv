@@ -7,15 +7,20 @@
  */
 
 import type { ChatContentPart } from '@pkg/models/language/types.ts'
+import { referenceWorkPath } from '@pkg/session'
 import type { ReferenceMeta } from '@pkg/session'
 import type { ImageEmbedParts } from '@pkg/loop'
 import { findModelDef } from '../storage/index.ts'
-import { readReferenceBytes } from './files.ts'
+import { MAX_REFERENCE_BYTES, readReferenceBytes } from './files.ts'
 
 /**
  * 图片内嵌解析（不抛错）：仅当主模型支持 image 输入时，把图片引用从快照（referenceWorkPath）
  * 读成多模态片段；文档与非 capable 模型一律不内嵌（走路径 + 工具路线）。
- * 与投影锚点读同一份字节，保证每轮重投影内容恒定。
+ * 键用 referenceWorkPath 而非原始 path：锚点展示的就是它，内嵌字节必须与锚点同源；
+ * 同一原文件改后重新引用会得到不同快照，因此两张图各自独立内嵌，互不覆盖。
+ *
+ * 内嵌前先过体积闸门：超限图片不内嵌，只留锚点 + understand_image 路线，
+ * 避免 base64（再膨胀 1/3）把请求撑爆上游限制。
  */
 export async function resolveImageEmbeds(
   references: readonly ReferenceMeta[],
@@ -29,9 +34,12 @@ export async function resolveImageEmbeds(
 
   for (const reference of references) {
     if (reference.kind !== 'image') continue
+    // 闸门：超过上限的图片不进请求体。当前阈值复用参考文件上限；
+    // 各模型的图片上限尚未进配置，后续由模型侧提供，这里只负责「超限就跳过」。
+    if (reference.size > MAX_REFERENCE_BYTES) continue
     const data = await readReferenceBytes(reference)
     if (data !== null) {
-      imageEmbeds.set(reference.path, {
+      imageEmbeds.set(referenceWorkPath(reference), {
         type: 'image',
         source: 'base64',
         mimeType: reference.mime,
