@@ -7,7 +7,7 @@
  *   事件推送 → run.ts 把 Cordis root 事件直接 broadcast，不经过 IPC 通道
  */
 
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { IPC } from '../types/ipc.ts'
 import { ensureBooted } from '../../boot/index.ts'
 import { openReferencePreview } from './preview.ts'
@@ -99,5 +99,11 @@ export function registerIpc(options: IpcOptions): void {
   ipcMain.handle(IPC.previewReference, (event, reference: ReferenceMeta): void => {
     const parent = BrowserWindow.fromWebContents(event.sender)
     openReferencePreview(reference, { parent, uiUrl: options.uiUrl })
+  })
+
+  // 在系统文件管理器中定位：打开所在目录并选中该文件，不在应用内读取内容。
+  ipcMain.handle(IPC.revealPath, (_event, path: string): void => {
+    if (typeof path !== 'string' || path === '') throw new Error('revealPath 需要非空绝对路径')
+    shell.showItemInFolder(path)
   })
 }

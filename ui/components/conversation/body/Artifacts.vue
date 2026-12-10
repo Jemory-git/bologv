@@ -58,6 +58,11 @@ function onOpen(file: ToolArtifact): void {
     size: file.size,
   })
 }
+
+/** 打开图片所在目录：主进程只做文件定位，不读取内容。 */
+function onReveal(path: string): void {
+  void bridge.revealPath(path)
+}
 </script>
 
 <template>
@@ -66,10 +71,12 @@ function onOpen(file: ToolArtifact): void {
     <div class="items">
       <figure v-for="file in files" :key="file.path" class="artifact">
         <template v-if="file.kind === 'image'">
-          <button type="button" class="thumb" :disabled="broken.has(file.path)" :aria-label="`预览 ${file.name}`"
-            @click="onOpen(file)">
-            <Image :url="file.url" :path="file.path" :alt="file.name" @invalid="onImageInvalid(file)" />
-          </button>
+          <div class="thumb" :class="{ broken: broken.has(file.path) }" role="button" tabindex="0"
+            :aria-label="`预览 ${file.name}`" :aria-disabled="broken.has(file.path)" @click="onOpen(file)"
+            @keydown.enter.prevent="onOpen(file)" @keydown.space.prevent="onOpen(file)">
+            <Image :url="file.url" :path="file.path" :alt="file.name" @invalid="onImageInvalid(file)"
+              @reveal="onReveal(file.path)" />
+          </div>
         </template>
         <button v-else-if="isPreviewable(file)" type="button" class="file" :title="file.path" @click="onOpen(file)">
           <component :is="referenceIcon(file.name, file.kind)" class="icon" aria-hidden="true" />
@@ -148,7 +155,7 @@ function onOpen(file: ToolArtifact): void {
     transform: scale(1.02);
   }
 
-  &:disabled {
+  &.broken {
     cursor: default;
 
     &:hover :deep(.image) {

@@ -5,7 +5,7 @@
  *   1. 装配时即拉取 BootInfo，暴露响应式 bootInfo 字段
  *      （SessionPathItem / WorkingDirItem 直接读；失败保持 null，由调用方按空值降级）
  *   2. 订阅主进程推送的 session 事件
- *   3. 承载参考文件的系统文件框与预览窗能力
+ *   3. 承载参考文件的系统文件框、预览窗与「在文件管理器中定位」能力
  *
  * HTTP 业务调用（chat / models）由 UI 直接 import @ui/http/fetch.ts 发起。
  */
@@ -34,6 +34,8 @@ export interface BridgeService {
   pickDirectory(title?: string): Promise<string | null>
   /** 打开独立预览窗口；同一路径已打开时聚焦已有窗口。 */
   previewReference(reference: ReferenceMeta): Promise<void>
+  /** 在系统文件管理器中定位该文件：打开所在目录并选中。 */
+  revealPath(path: string): Promise<void>
   /** 订阅会话事件（SessionEvent：对话消息 / 工具调用等）；返回退订函数。 */
   onSessionEvent(listener: (event: SessionEvent) => void): () => void
   /** 订阅运行态快照；返回退订函数。 */
@@ -69,6 +71,7 @@ export const electronBridge: Plugin = {
       pickReferences: () => api.pickReferenceFiles(),
       pickDirectory: (title) => api.pickDirectory(title),
       previewReference: (reference) => api.previewReference(reference),
+      revealPath: (path) => api.revealPath(path),
       onSessionEvent: (listener) => api.onSessionEvent(listener),
       onRunStatus: (listener) => api.onRunStatus(listener),
       onPluginsChanged: (listener) => api.onPluginsChanged(listener),

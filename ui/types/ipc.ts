@@ -22,6 +22,8 @@ export interface BologvApi {
   pickDirectory(title?: string): Promise<string | null>
   /** 打开独立预览窗口；同一路径已打开时聚焦已有窗口。 */
   previewReference(reference: ReferenceMeta): Promise<void>
+  /** 在系统文件管理器中定位该文件：打开所在目录并选中。 */
+  revealPath(path: string): Promise<void>
   onWindowMaximizedChanged(callback: (isMaximized: boolean) => void): () => void
   onSessionEvent(callback: (event: SessionEvent) => void): () => void
   /** 订阅运行态快照（「正在思考 / 正在调用某工具」等）；返回退订函数。 */

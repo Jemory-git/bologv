@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('bologv', {
   pickDirectory: (title?: string) => ipcRenderer.invoke(IPC.pickDirectory, title),
   // 参考文件预览：主进程建窗，内容由预览窗口走同源 HTTP 拉取
   previewReference: (reference: ReferenceMeta) => ipcRenderer.invoke(IPC.previewReference, reference),
+  // 在系统文件管理器中定位：打开所在目录并选中文件
+  revealPath: (path: string) => ipcRenderer.invoke(IPC.revealPath, path),
   onWindowMaximizedChanged: (callback: (isMaximized: boolean) => void) => {
     const listener = (_event: unknown, isMaximized: boolean) => callback(isMaximized)
     ipcRenderer.on(IPC.windowMaximizedChanged, listener)
