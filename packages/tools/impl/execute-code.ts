@@ -40,13 +40,14 @@ export const executeCode: ToolFactory = (ctx) => ({
 开放式深度任务（深度调研、系统性分析、长报告、对大量文件做内容理解与提炼如逐图 OCR/识别后归纳）改用 dispatch_agent 委托执行器；即便能用代码循环调用工具完成，也不要用本工具代替。
 
 所有已启用工具（不限于本轮发现激活的）已作为 async 函数注入全局作用域，函数名与工具名一致，参数为对象；发现门禁只约束顶层直接调用，沙箱内可组合任意已启用能力。
-工具返回值：find_files 返回 [{path,size}] 数组，read_file 返回纯文本原文，可直接用 JS 处理；shell_exec 返回包含 exit code、stdout、stderr 的格式化字符串，不要读取 .stdout/.stderr。需要结构化进程输出时，使用 scratch.run，它返回 { stdout, stderr, exitCode }。
+工具返回值：find_files 返回 [{path,size}] 数组，read_file 返回纯文本原文，可直接用 JS 处理；shell_exec 返回包含 exit code、stdout、stderr 的格式化字符串，不要读取 .stdout/.stderr。需要结构化进程输出时，使用 scratch.run，它返回 { stdout, stderr, exitCode }。工具失败时抛错而不是返回文本（如抓取 404、URL 非法），用 try/catch 接住；「没有内容」不算失败——搜索零命中返回空数组并附提示文本，照常取值即可。
 
 代码规范：
   - 文件写入/修改优先用 write_file / edit_file（先激活），不用 shell_exec 的 cp/重定向规避其激活要求与覆盖保护
   - 用 console.log() 输出中间结果（调试用）
   - 用 return 语句返回最终结果（必需）
   - 支持 async/await，代码自动包装为 async 函数
+  - 沙箱全局只有 console、setTimeout/clearTimeout、Buffer、TextEncoder/TextDecoder、工具函数与 scratch；没有 process、require、fetch、fs 等 Node/浏览器能力——联网用 web_fetch，读写文件用 read_file/write_file
   - 默认超时 30 秒（可传 timeoutMs 调整）；同步死循环可中断，await 的异步操作超时只放弃等待
 
 批量慢调用（识图/抓取等单次秒级以上的工具）：
@@ -133,9 +134,13 @@ function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execu
   const sandbox: SandboxContext = {
     logs,
     artifacts,
-    // 注入基础定时器：VM context 默认没有 Node 全局，模型写延时/轮询需要 setTimeout。
+    // 注入基础全局：VM context 默认没有 Node 全局。定时器用于延时/轮询，
+    // Buffer / TextEncoder 用于算字节长度与编解码——这些是最常见的踩空点。
     setTimeout,
     clearTimeout,
+    Buffer,
+    TextEncoder,
+    TextDecoder,
     console: {
       log: (...args) => logs.push(formatArgs(args)),
       info: (...args) => logs.push(`[INFO] ${formatArgs(args)}`),
@@ -155,6 +160,10 @@ function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execu
         const items = result.data.artifacts
         if (Array.isArray(items)) artifacts.push(...items)
       }
+
+      // 失败抛错而不是回传文本：否则「抓取失败：HTTP 404」这类否定结果会被当成正常数据
+      // 继续参与后续处理，调用方的 try/catch 也永远不触发。
+      if (result.ok === false) throw new Error(result.content)
 
       // PTC 优先返回结构化结果（免解析）；未提供 structured 的工具回退 content 字符串。
       const structured = result.data?.[STRUCTURED_DATA_KEY]

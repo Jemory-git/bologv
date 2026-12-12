@@ -23,7 +23,7 @@ export const queryCapabilities: ToolFactory = (ctx) => ({
       filter: {
         type: 'string',
         description:
-          '可选。过滤关键词：在工具名与描述中做子串匹配（非语义检索），用短词而非整句，中英文均可，如 "image"、"图片"、"file"、"search"、"命令"。多个关键词用空格或逗号分隔，命中任一即返回。留空返回全部可激活工具（每轮必带的除外）。',
+          '可选。过滤关键词：在工具名、展示名与描述中做子串匹配（非语义检索），用短词而非整句，中英文均可，如 "image"、"图片"、"file"、"search"、"命令"。多个关键词用空格或逗号分隔，命中任一即返回。留空返回全部可激活工具（每轮必带的除外）。',
       },
     },
   },
@@ -54,7 +54,7 @@ function filterByKeyword(tools: Tool[], filter: string): Tool[] {
   const kws = filter.toLowerCase().split(/[\s,，]+/).filter(Boolean)
   if (kws.length === 0) return tools
   return tools.filter((t) => {
-    const hay = `${t.name} ${t.description}`.toLowerCase()
+    const hay = `${t.name} ${t.uiName} ${t.description}`.toLowerCase()
     return kws.some((k) => hay.includes(k))
   })
 }

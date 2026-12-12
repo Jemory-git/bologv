@@ -10,6 +10,7 @@
  * 媒体能力按依赖排列：ensure_binary（ffmpeg 发现）→ video_* / pdf_*（消费）。
  */
 
+import { browser } from './impl/browser.ts'
 import { editFile } from './impl/edit-file.ts'
 import { ensureBinary } from './impl/ensure-binary.ts'
 import { executeCode } from './impl/execute-code.ts'
@@ -28,6 +29,8 @@ import { getSystemInfo } from './impl/system-info.ts'
 import { videoGenerate } from './impl/video-generate.ts'
 import { videoTranscode } from './impl/video-transcode.ts'
 import { writeFile } from './impl/write-file.ts'
+import { webFetch } from './impl/web-fetch.ts'
+import { webSearch } from './impl/web-search.ts'
 import type { ToolFactory } from './types.ts'
 
 export function discoverTools(): ToolFactory[] {
@@ -45,6 +48,9 @@ export function discoverTools(): ToolFactory[] {
     editFile,
     shellExec,
     executeCode,
+    webFetch,
+    webSearch,
+    browser,
     understandImage,
     generateImage,
     videoGenerate,

@@ -135,6 +135,7 @@ export const paeLoopPlugin: PluginObject = {
             callable: [],
             catalog: allTools,
             maxSteps,
+            remainingSteps: maxSteps - globalStep + 1,
             plan: { phase: 'planning', totalItems: 0, currentIndex: 0 },
           })
 
@@ -256,12 +257,15 @@ export const paeLoopPlugin: PluginObject = {
                 callable,
                 catalog: allTools,
                 maxSteps,
+                remainingSteps: maxSteps - globalStep + 1,
                 plan: {
                   phase: 'executing',
                   totalItems: itemState.items.length,
                   currentIndex: itemIndex,
                   currentTitle: currentItem.title,
                   currentGoal: currentItem.goal,
+                  itemStep: itemSteps,
+                  itemSubBudget: subBudget,
                 },
               })
 
@@ -420,6 +424,7 @@ export const paeLoopPlugin: PluginObject = {
             callable: [],
             catalog: allTools,
             maxSteps,
+            remainingSteps: 1,
             plan: { phase: 'summarizing', totalItems: finalState.items.length, currentIndex: finalState.items.length },
           })
 

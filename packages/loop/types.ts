@@ -62,6 +62,10 @@ export interface PromptPlanContext {
   currentTitle?: string
   /** 执行阶段：当前执行项的目标（模型据此聚焦交付，不只看短标题）。 */
   currentGoal?: string
+  /** 执行阶段：本项已进行的步数（含本次请求，从 1 开始）；规划/汇总阶段缺省。 */
+  itemStep?: number
+  /** 执行阶段：本项分得的子预算总步数；与 itemStep 一起让模型感知临界、主动收尾。 */
+  itemSubBudget?: number
 }
 
 /**
@@ -75,6 +79,8 @@ export type SystemPromptBuilder = (input: {
   callable: readonly Tool[]
   catalog: readonly Tool[]
   maxSteps: number
+  /** 本轮剩余请求数（含本次）；由循环按当前步计算，prompt 用它提醒模型收尾。 */
+  remainingSteps: number
   plan?: PromptPlanContext
 }) => {
   static: string
@@ -94,7 +100,7 @@ export interface LoopRunContext {
    */
   sessionId: string
   modelRef: string
-  /** 单轮请求次数上限；最后一次请求不提供工具，只用来输出答复。 */
+  /** 单轮请求次数上限；收尾步照常下发工具，但该步发起的调用一律拒执行。 */
   maxSteps: number
   buildSystemPrompt?: SystemPromptBuilder
 }

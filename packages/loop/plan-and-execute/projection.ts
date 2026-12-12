@@ -99,10 +99,13 @@ export function planSummarizingMessages(
     } else if (item.status === 'failed') {
       const reason = findItemFailureReason(events, turn, item.id)
       const progress = findItemLastProgress(events, turn, item.id)
-      summaries.push(
-        `❌ ${item.title}\n(未完成${reason !== undefined ? '：' + reason : ''})` +
-        (progress !== undefined ? `\n失败前最后进展：${progress}` : ''),
-      )
+      const lastResult = findItemLastToolResult(events, turn, item.id)
+      let text = `❌ ${item.title}\n(未完成${reason !== undefined ? '：' + reason : ''})`
+      if (progress !== undefined) text += `\n失败前最后进展：${progress}`
+      // 失败项可能已取得部分数据（如读到一半的名单），不带进汇总会让最终答复把"做了大半"误报成"没做"。
+      // 只给最后一条成功产出的摘要，且明确标注未经收尾核验，汇总模型据此决定部分交付或如实说明。
+      if (lastResult !== undefined) text += `\n失败前已取得的工具产出（${lastResult.name}，摘要，未经收尾核验）：\n${lastResult.content}`
+      summaries.push(text)
     } else {
       summaries.push(`⏭️ ${item.title}\n(跳过)`)
     }
@@ -219,6 +222,34 @@ function findItemLastProgress(events: readonly SessionEvent[], turn: number, ite
     if (event.type === 'assistant/message' && event.text.trim() !== '') last = event.text
   }
   return last
+}
+
+/**
+ * 取某失败项失败前最后一条成功的工具结果（摘要）。
+ *
+ * 失败项没有收尾结论，但可能已取得关键数据（读到一半的名单、抓到的页面）；
+ * 汇总阶段若只看到 reason，会把"做了大半只是收尾超预算"误报成"没执行"。
+ * 带上最后一条成功产出的摘要，汇总模型才能据此部分交付或如实说明已有数据。
+ * 只取摘要（前 800 字符）并标注"未经收尾核验"，不破坏汇总不带工具细节的原则。
+ */
+function findItemLastToolResult(
+  events: readonly SessionEvent[],
+  turn: number,
+  itemId: string,
+): { name: string; content: string } | undefined {
+  const range = itemRange(events, turn, itemId)
+  if (range === undefined) return undefined
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const event = events[i]
+    if (event === undefined) continue
+    if (event.turn !== turn) continue
+    if (event.seq < range.start || (range.end !== null && event.seq > range.end)) continue
+    if (event.type !== 'tool/result' || event.ok !== true) continue
+    const content = event.content.trim()
+    if (content === '') continue
+    return { name: event.name, content: content.length > 800 ? `${content.slice(0, 800)}…` : content }
+  }
+  return undefined
 }
 
 /** 把一个事件 append 到消息列表——复用 ReAct projection 的合并逻辑（tool/call 吸到前一个 assistant）。 */

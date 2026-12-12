@@ -27,6 +27,7 @@ export function buildSystemPrompt(input: SystemPromptInput): SystemPromptParts {
     projectName: input.projectName,
     workingDir: input.workingDir,
     maxSteps: String(input.maxSteps),
+    remainingSteps: String(input.remainingSteps),
     toolCatalog: renderToolCatalog(input),
     skillCatalog: skillCatalogText,
   }
@@ -61,13 +62,25 @@ function renderPhaseSection(input: SystemPromptInput): string[] {
       ]
     case 'executing': {
       const goal = input.plan?.currentGoal?.trim()
-      return [
+      const itemStep = input.plan?.itemStep
+      const itemSubBudget = input.plan?.itemSubBudget
+      const lines = [
         `## 当前阶段：执行（${input.plan?.currentIndex ?? '?'}/${input.plan?.totalItems ?? '?'}）`,
         `你正在执行计划中的这一项：**${input.plan?.currentTitle ?? ''}**。`,
         ...(goal ? [`本项要达成的目标：${goal}`] : []),
         `已完成步骤的结论已作为上下文提供。`,
         `可使用工具完成本步骤目标。`,
       ]
+      if (itemStep !== undefined && itemSubBudget !== undefined) {
+        const isFinal = itemStep >= itemSubBudget
+        lines.push(
+          `本项执行预算共 ${itemSubBudget} 步，本次是第 ${itemStep} 步（含本次）。`,
+          isFinal
+            ? '这是本项最后一步：若目标已达成，请直接用纯文本总结收尾，不要发起工具调用——最后一步的工具调用不会被执行，且会导致本项被判失败。'
+            : '目标达成后请用纯文本总结收尾；在本项最后一步发起的工具调用不会被执行，且会导致本项被判失败。',
+        )
+      }
+      return lines
     }
     case 'summarizing':
       return [

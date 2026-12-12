@@ -4,7 +4,8 @@
  */
 import codeReview from './code-review/SKILL.md'
 import imageEdit from './image-edit/SKILL.md'
+import webSectionDigest from './web-section-digest/SKILL.md'
 import weeklyReport from './weekly-report/SKILL.md'
 
 /** assistant 私有内置 skill 源文本；挂在 assistantAgent.skillSources 上，由组合根聚合。 */
-export const assistantSkillSources: readonly string[] = [weeklyReport, imageEdit, codeReview]
+export const assistantSkillSources: readonly string[] = [weeklyReport, imageEdit, codeReview, webSectionDigest]

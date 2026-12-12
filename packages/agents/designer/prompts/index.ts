@@ -23,6 +23,7 @@ export function buildDesignerPrompt(input: SystemPromptInput): SystemPromptParts
     projectName: input.projectName,
     workingDir: input.workingDir,
     maxSteps: String(input.maxSteps),
+    remainingSteps: String(input.remainingSteps),
     toolCatalog: renderToolCatalog(input),
     skillCatalog: skillCatalogText,
   }

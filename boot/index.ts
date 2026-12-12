@@ -12,11 +12,12 @@ import { PROJECT_SERVICE_NAME } from '@pkg/projects'
 import { LOOP_REGISTRY_SERVICE_NAME, RUNS_SERVICE_NAME } from '@pkg/loop'
 import { LOG_SERVICE_NAME } from '@pkg/log'
 import { AGENT_REGISTRY_SERVICE_NAME } from '@pkg/agents'
-import { loadModelPreferences, loadModels, loadToolSettings, resolveDefaultModelRef } from '../service/storage/index.ts'
+import { loadModelPreferences, loadModels, loadSearchConfig, loadToolSettings, resolveDefaultModelRef } from '../service/storage/index.ts'
 import { readUserSkills, removeUserSkill, writeUserSkill } from '../service/storage/skills.ts'
 import { APP_PATHS } from '../service/paths.ts'
 import { resolveImageEmbeds } from '../service/references/image-embed.ts'
 import { inspectReferencePath, readReferenceBytes, readReferenceText } from '../service/references/files.ts'
+import { createBrowserApi } from '../service/browser/offscreen.ts'
 import { kernelManifest } from './kernel-manifest.ts'
 
 import type { SessionManager, SessionProjectService } from '@pkg/session'
@@ -88,6 +89,9 @@ async function doBoot(): Promise<Booted> {
     },
   }
 
+  // 无头浏览器能力：Electron 离屏渲染（内存 partition 隔离 + 私网守卫），注入给 browser 工具。
+  const browser = createBrowserApi()
+
   // 应用自身信息：只读快照，供 get_system_info 工具回答「装在哪、配置在哪」。
   const systemInfo: SystemInfo = {
     appVersion: app.getVersion(),
@@ -111,10 +115,12 @@ async function doBoot(): Promise<Booted> {
       defaultProjectDir: APP_PATHS.defaultProjectDir,
       getVendors: loadModels,
       getModelPreferences: loadModelPreferences,
+      getSearchConfig: loadSearchConfig,
       resolveModelRef: () => resolveDefaultModelRef('language'),
       resolveImageEmbeds,
       toolSettings,
       referenceReader,
+      browser,
       systemInfo,
       readUserSkills,
       saveUserSkill: writeUserSkill,

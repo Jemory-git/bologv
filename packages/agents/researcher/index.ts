@@ -10,7 +10,7 @@ export const researcherAgent: AgentDefinition = {
   name: '调研专家',
   description: '多步拆解 + 逐项执行，适合深度调研、长文档产出、系统性分析',
   loopKind: PAE_LOOP_KIND,
-  maxSteps: 50,
+  maxSteps: 100,
   buildPrompt: buildSystemPrompt,
   skillSources: researcherSkillSources,
 }

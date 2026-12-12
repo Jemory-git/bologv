@@ -57,6 +57,8 @@ export interface ToolScratchApi {
   dir(): Promise<string | null>
   /** 写入文本（相对路径基于暂存目录，自动创建父目录）；返回写入的绝对路径。 */
   write(relPath: string, content: string): Promise<string>
+  /** 写入二进制（base64 入参，相对路径基于暂存目录，自动创建父目录）；返回写入的绝对路径。用于截图等字节产物。 */
+  writeBinary(relPath: string, base64: string): Promise<string>
   /** 读取文本（相对路径基于暂存目录）。 */
   read(relPath: string): Promise<string>
   /** 列出暂存目录根下的条目。 */
@@ -66,6 +68,41 @@ export interface ToolScratchApi {
    * 不经过 shell——脚本路径与参数作为独立 argv 传递，天然免疫引号/空格转义问题。工作目录为暂存根。
    */
   run(relPath: string, args?: string[], options?: { timeoutMs?: number }): Promise<ShellResult>
+}
+
+/**
+ * 无头浏览器能力（Electron 离屏渲染）：无状态 v1 —— 渲染 + 提取 + 截图，不做交互。
+ *
+ * 能力层只交渲染后的原始 HTML 与截图字节；文本提取与输出预算归工具层
+ * （与 web_fetch 共用 html-text 管线）。契约在此，实现在 service/browser（主进程），
+ * boot 构造后经 config 注入 —— tools 包保持 node-only，不 import electron。
+ */
+export interface BrowserApi {
+  render(input: BrowserRenderInput): Promise<BrowserRenderResult>
+}
+
+export interface BrowserRenderInput {
+  /** 页面地址（http/https）；本机/私网目标被安全策略拦截。 */
+  url: string
+  /** CSS 选择器：等待该元素出现后再提取（异步 SPA 正文）。 */
+  waitFor?: string
+  /** 整体超时毫秒（导航 + 等待 + 提取 + 截图）；缺省由实现决定。 */
+  timeoutMs?: number
+  /** 是否截取视口截图。 */
+  screenshot?: boolean
+  /** 本次运行的取消信号：abort 时销毁窗口并抛出（循环按用户取消收尾）。 */
+  signal?: AbortSignal
+}
+
+export interface BrowserRenderResult {
+  /** 重定向后的最终地址（链接绝对化的 base）。 */
+  url: string
+  /** 渲染后的整页 HTML（document.documentElement.outerHTML）。 */
+  html: string
+  /** waitFor 选择器是否在超时内出现；未传 waitFor 时恒为 true。 */
+  waitForMatched: boolean
+  /** 视口截图（PNG）；仅在请求 screenshot 且截取成功时存在。 */
+  screenshot?: { mime: string; base64: string; width: number; height: number }
 }
 
 // —— 应用自身信息 ——
@@ -201,12 +238,16 @@ export interface ToolRunContext {
   fs?: ToolFsApi
   /** Shell 能力；未启用时为 undefined。 */
   shell?: ToolShellApi
+  /** 无头浏览器能力（Electron 离屏渲染）；未启用时为 undefined。 */
+  browser?: BrowserApi
   /** 会话暂存目录能力；始终注入（无活跃会话时各方法给出明确错误）。 */
   scratch?: ToolScratchApi
   /** 工具注册表只读视图 —— 供 query_capabilities 等元工具枚举可用能力。 */
   tools: ToolRegistry
   /** 按需求挑选一个可用模型的配置 id（读取最新模型配置）；无匹配返回 undefined。 */
   pickModel(requirement: ModelRequirement): Promise<string | undefined>
+  /** 搜索配置读取器（provider + apiKeyEnv），按请求时点读取最新配置；未注入时 web_search 提示未配置。 */
+  getSearchConfig?: () => Promise<SearchConfig>
   /** 参考文件读取能力（任意绝对路径）；未注入时为 undefined。 */
   referenceReader?: ReferenceReaderApi
   /**
@@ -423,3 +464,25 @@ export interface ToolSettingsEntry {
 }
 
 export type ToolSettings = Record<string, ToolSettingsEntry>
+
+// —— search.json 配置形状 ——
+
+/** 搜索 provider；v1 只 DeepSeek（复用模型厂商密钥），新增 provider 在此扩展并加适配器。 */
+export const SEARCH_PROVIDERS = ['deepseek'] as const
+export type SearchProvider = (typeof SEARCH_PROVIDERS)[number]
+
+export function isSearchProvider(value: unknown): value is SearchProvider {
+  return typeof value === 'string' && SEARCH_PROVIDERS.includes(value as SearchProvider)
+}
+
+/**
+ * 搜索配置：settings/search.json 的共享形状。
+ * 密钥只存环境变量名（apiKeyEnv），运行时 process.env[apiKeyEnv] 解析，不落明文（同 Vendor.apiKeyEnv）。
+ */
+export interface SearchConfig {
+  provider: SearchProvider
+  /** 搜索 API 基址（如 https://api.deepseek.com/v1）；端点为 {baseURL}/tools/search。 */
+  baseURL: string
+  /** 环境变量名（不是值），如 "DEEPSEEK_API_KEY"；DeepSeek 搜索与聊天共用同一把 key。 */
+  apiKeyEnv: string
+}

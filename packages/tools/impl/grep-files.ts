@@ -18,7 +18,7 @@ export const grepFiles: ToolFactory = (ctx) => ({
   name: 'grep_files',
   uiName: '检索内容',
   description:
-    '在工作目录的文本文件中按内容检索，返回「相对路径:行号: 命中行内容」。pattern 是正则表达式（区分大小写），要按字面匹配含特殊字符的文本请自行转义；include 可用 glob 限定文件类型（如 "*.ts"）。跳过 node_modules、.git、点开头的隐藏文件、二进制与超过 2MB 的文件。只看文件名请用 find_files。',
+    '在工作目录的文本文件中按内容检索（搜索文件内容），返回「相对路径:行号: 命中行内容」。pattern 是正则表达式（区分大小写），要按字面匹配含特殊字符的文本请自行转义；include 可用 glob 限定文件类型（如 "*.ts"）。跳过 node_modules、.git、点开头的隐藏文件、二进制与超过 2MB 的文件。只看文件名请用 find_files。',
   parameters: {
     type: 'object',
     properties: {

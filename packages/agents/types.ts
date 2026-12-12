@@ -17,6 +17,8 @@ export interface SystemPromptInput {
   catalog: readonly Tool[]
   /** 单轮请求次数上限；用同一份事实告诉模型预算，避免它把步数花在探测上。 */
   maxSteps: number
+  /** 本轮还剩几次请求（含本次）。模型据此在预算将尽时先落盘收尾，而不是继续扩张。 */
+  remainingSteps: number
   /** 当前会话所属项目的显示名；工作目录由该项目决定。 */
   projectName: string
   /** 是否归属默认项目：默认项目只是托管锚点，UI 与 prompt 都不称其为「项目」。 */
@@ -78,6 +80,8 @@ export interface AgentRuntime {
     callable: readonly Tool[]
     catalog: readonly Tool[]
     maxSteps: number
+    /** 本轮剩余请求数（含本次）；循环逐请求计算，其它调用方按剩余预算原样透传。 */
+    remainingSteps: number
     projectName: string
     isDefaultProject: boolean
     workingDir: string

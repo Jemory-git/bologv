@@ -8,5 +8,6 @@
 export * from './models.ts'
 export * from './model-preferences.ts'
 export * from './plugins.ts'
+export * from './search.ts'
 export * from './tools.ts'
 export type { PluginSettings } from './plugins.ts'

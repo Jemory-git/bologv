@@ -21,14 +21,15 @@ import { createServer as createDevServer } from 'vite'
 const project = dirname(dirname(fileURLToPath(import.meta.url)))
 const outDir = join(project, 'dist')
 
-// 与 build-electron.ts 保持一致：koa 生态链里有 CJS 动态 require，
-// bundle 进 ESM 后 Electron 不支持，全部 external。
+// 与 build-electron.ts 保持一致：CJS 依赖（koa 生态、yauzl）里有 Node builtins
+// 的动态 require，bundle 进 ESM 后 Electron 不支持，全部 external。
 const NODE_MODULES = [
   'electron',
   'koa',
   '@koa/router',
   'koa-bodyparser',
   'koa-static',
+  'yauzl',
 ]
 
 // Windows 的 node_modules/.bin/electron 是 .cmd，spawn 不走 shell 时无法直接执行

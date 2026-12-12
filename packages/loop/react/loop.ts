@@ -5,7 +5,7 @@
  *   - favorite（用户标记常用，含强制 favorite 的 query_capabilities）每轮必带
  *   - 会话 discovered：从本会话事件投影累积（tool/result.data.discoveredTools），
  *     跨轮持久、会话隔离、重启可恢复——不在单例里持有跨会话状态
- *   - 最后一次请求不提供任何工具（收尾请求），其余请求不截断下发数量
+ *   - 工具下发数量不截断；收尾步照常下发，但最末一步产生的调用一律拒执行（见下）
  *   - 执行门禁：只执行本轮已下发的工具，未下发的调用回灌激活指引——
  *     「模型可调用 ⟺ 本轮已下发」，与发现协议保持一致
  *
@@ -14,10 +14,12 @@
  * 成功与失败的约定：对象结果以工具自报的 ok 为准（缺省成功），抛错由循环兜底成失败。
  *
  * 轮次与步：一次 run 分配一个 turn（接在日志最后一条之后），轮内每次模型请求推进一个 step，
- * 本轮所有事件都带上这两个编号。maxSteps 是本轮请求次数上限，且最后一次请求不提供工具：
- * 工具结果必须由下一次请求消费才有意义，所以「执行工具」的前提是「还有一次请求」（step < maxSteps）。
- * 因此每个已执行的调用都必然有真实结果，不存在「记录了调用却只能伪造结果」的中间态；
- * 收尾请求是一次纯文字的请求——它拿不到工具，也不会再浪费一次请求去消费被拒的调用。
+ * 本轮所有事件都带上这两个编号。maxSteps 是本轮请求次数上限；工具结果必须由下一次请求消费才有意义，
+ * 所以「执行工具」的前提是「还有一次请求」（step < maxSteps），每个已执行的调用都必然有真实结果，
+ * 不存在「记录了调用却只能伪造结果」的中间态。
+ * 收尾步（step === maxSteps）不用 tool_choice:'none' 禁工具：任务做到一半时禁工具，会把模型的
+ * 调用意图挤进正文（各家原生调用标记，协议层只能当纯文本），用户看到的就是一段标记。改为照常
+ * 下发工具，最末一步产生的调用一律拒执行——与 plan-and-execute 的项末子步同款策略。
  *
  * 本插件向 LoopRegistry 注册 'react'，不 provide 同名服务——同一容器可并存多种循环。
  */
@@ -51,6 +53,10 @@ import { createToolReporter } from '../report.ts'
 
 // 暂不截断下发工具数量；保留接缝，未来需要时再调小。
 const MAX_SEND_TOOLS = Number.MAX_SAFE_INTEGER
+
+// 步数用尽时的收尾说明：既是 run/aborted 事件的 text（界面渲染成独立系统提示），
+// 也是 run 的返回值兜底——委托方拿到的 content 不能为空。
+const MAX_STEPS_NOTICE = '本轮步数已用尽，未执行的调用已取消；发送新消息可继续。'
 
 export const raLoopPlugin: PluginObject = {
   name: 'ra-loop',
@@ -114,7 +120,7 @@ export const raLoopPlugin: PluginObject = {
         }
 
         // 预算即边界：每一步要么以文本结束，要么把工具结果回灌后再走下一步。
-        // 最后一次请求不提供工具——结果必须由下一次请求消费，所以本轮不会产生没有结果的调用。
+        // 收尾步照常下发工具，但该步发起的调用不执行、也不记录，由 isFinalStep 分支收尾。
         //
         // 运行态快照的唯一出口：本轮每次状态变化都从这里广播，UI 不解析会话事件去猜进展；
         // finally 把「异常、取消、正常收尾」统一收敛回 idle，界面不会停在「正在下载」。
@@ -132,22 +138,18 @@ export const raLoopPlugin: PluginObject = {
             const events = session.events()
             const remainingSteps = maxSteps - step + 1
             const isFinalStep = remainingSteps === 1
-            // 收尾回合硬禁工具：API 侧仍下发已激活工具集（含 query_capabilities，非空，保证 tool_choice 合法），
-            // 靠 tool_choice:'none' 在采样侧拦截；prompt 侧 callable 置空，保持「本次不提供工具」的诚实声明。
-            const toolsForbidden = isFinalStep
 
             // 本会话已激活的工具（事件投影，累积）；与启用注册表取交集，排除已在 favorite 的。
             const discovered = projectDiscovered(events)
             const favoriteTools = allTools.filter((t) => favoriteToolNames.has(t.name))
             const discoveredTools = allTools.filter((t) => discovered.has(t.name) && !favoriteToolNames.has(t.name))
             const sendList = [...favoriteTools, ...discoveredTools].slice(0, MAX_SEND_TOOLS)
-            const callable = toolsForbidden ? [] : sendList
-            const toolChoice: 'none' | 'auto' = toolsForbidden ? 'none' : 'auto'
+            const callable = sendList
             const sentNames = new Set(sendList.map((t) => t.name))
 
             // A 方案：static + dynamic 并入一条 system 消息，置于历史之前。
             const history = toChatMessages(events, imageEmbeds)
-            const prompt = buildSystemPrompt?.({ callable, catalog: allTools, maxSteps })
+            const prompt = buildSystemPrompt?.({ callable, catalog: allTools, maxSteps, remainingSteps })
             const messages: ChatMessage[] = prompt === undefined
               ? history
               : [{ role: 'system', content: `${prompt.static}\n\n${prompt.dynamic}` }, ...history]
@@ -162,7 +164,7 @@ export const raLoopPlugin: PluginObject = {
                 description: t.description,
                 parameters: t.parameters,
               })),
-              toolChoice,
+              toolChoice: 'auto',
               modelRef,
               // 取消要连模型请求一起中止，否则停止后仍在等响应。
               signal: runHandle.signal,
@@ -193,21 +195,21 @@ export const raLoopPlugin: PluginObject = {
                 step,
                 type: 'assistant/message',
                 text: preamble,
-                // 收尾步模型仍调用工具属违约，此时这段前言就是本轮答复（见下方的 max-steps 分支）。
+                // 收尾步模型仍发起调用：本轮已无下一次请求消费结果，这段前言就是本轮答复（见下方的 max-steps 分支）。
                 textRole: isFinalStep ? 'answer' : 'process',
                 ...(reasoning !== undefined ? { reasoning } : {}),
                 ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
               })
             }
 
-            // 收尾回合已用 tool_choice:none 禁工具，模型仍返回调用属于违约。这些调用不记录：
-            // 记了就必须配对 tool/result，而伪造一条「未执行」的结果会让模型读到一次并不存在的执行。
-            // 已经记录的前言仍是本轮答复，用户不会只看到一句中止通知。
+            // 收尾步模型仍发起调用：这些调用一律不执行、也不记录——记了就必须配对 tool/result，
+            // 而伪造一条「未执行」的结果会让模型读到一次并不存在的执行。
+            // 中止说明只落在 run/aborted：界面把它渲染成独立系统提示，不混进模型正文——否则两段同款
+            // 排版会让用户以为「步数已用尽」也是模型说的话。
             if (isFinalStep) {
-              const text = '本轮已达循环次数上限，停止调用tools，并退出循环。发送新消息可继续处理。'
-              record({ step, type: 'run/aborted', reason: 'max-steps', text })
+              record({ step, type: 'run/aborted', reason: 'max-steps', text: MAX_STEPS_NOTICE })
               await checkpoint.commit(session, 'turn-finished')
-              return preamble !== '' ? preamble : text
+              return preamble !== '' ? preamble : MAX_STEPS_NOTICE
             }
 
             // 先记录本轮所有调用（投影合并为一条 assistant.tool_calls），再逐个执行回灌结果。

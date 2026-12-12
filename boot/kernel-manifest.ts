@@ -19,7 +19,7 @@ import { skillsPlugin } from '@pkg/skills'
 import type { Plugin } from '@pkg/cordis'
 import type { ImageEmbedResolver } from '@pkg/loop'
 import type { ModelPreferences, Vendor } from '@pkg/models'
-import type { ReferenceReaderApi, SystemInfo, ToolSettings } from '@pkg/tools'
+import type { BrowserApi, ReferenceReaderApi, SearchConfig, SystemInfo, ToolSettings } from '@pkg/tools'
 import type { OwnedSkill, Skill, SkillOwner } from '@pkg/skills'
 
 export interface PluginEntry {
@@ -39,6 +39,8 @@ export interface KernelManifestOptions {
   defaultProjectDir: string
   /** 厂商配置读取器；provider 按请求时点读取最新配置。 */
   getVendors: () => Promise<Vendor[]>
+  /** 搜索配置读取器；web_search 按请求时点读取最新 provider 与 apiKeyEnv。 */
+  getSearchConfig: () => Promise<SearchConfig>
   /** 生效模型偏好读取器；图片分发器用它解析默认模型与默认参数。 */
   getModelPreferences: () => Promise<ModelPreferences>
   /** 语言默认模型解析器；dispatch 子会话与 chat 路由共用同一份模型偏好。 */
@@ -49,6 +51,8 @@ export interface KernelManifestOptions {
   toolSettings: ToolSettings
   /** 参考文件读取器（任意绝对路径），供 read_file / understand_image 使用。 */
   referenceReader: ReferenceReaderApi
+  /** 无头浏览器能力（Electron 离屏渲染），供 browser 工具使用。 */
+  browser: BrowserApi
   /** 应用自身信息快照，供 get_system_info 工具读取。 */
   systemInfo: SystemInfo
   /** 外置 skill 读取器（用户目录）；每项自带归属（shared 或某 agentId）。 */
@@ -64,7 +68,7 @@ export interface KernelManifestOptions {
  * 因此任意排列都不会改变加载结果。
  */
 export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
-  const { sessionsRoot, logsDir, projectsFile, defaultProjectDir, getVendors, getModelPreferences, resolveModelRef, resolveImageEmbeds, toolSettings, referenceReader, systemInfo, readUserSkills, saveUserSkill, removeUserSkill } = options
+  const { sessionsRoot, logsDir, projectsFile, defaultProjectDir, getVendors, getSearchConfig, getModelPreferences, resolveModelRef, resolveImageEmbeds, toolSettings, referenceReader, browser, systemInfo, readUserSkills, saveUserSkill, removeUserSkill } = options
 
   // 聚合各 agent 声明的私有内置 skill 源（按 agentId 分组）；公共内置源直接取自 shared。
   // skills 包不能 import agents（会成环），因此由组合根在编译期静态聚合后经 config 注入。
@@ -107,7 +111,7 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
     { plugin: skillsPlugin, config: { sharedSources: sharedSkillSources, agentSources, loadUser: readUserSkills, saveUser: saveUserSkill, removeUser: removeUserSkill } },
     {
       plugin: toolManagerPlugin,
-      config: { enableShell: true, settings: toolSettings, getModels: getVendors, referenceReader, systemInfo },
+      config: { enableShell: true, enableBrowser: true, settings: toolSettings, getModels: getVendors, getSearchConfig, referenceReader, browser, systemInfo },
     },
     // agent 注册表：把静态定义与 skill 目录绑成运行期视图；workingDir 由 chat 路由按会话传入。
     { plugin: agentRegistryPlugin, config: {} },

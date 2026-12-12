@@ -17,6 +17,7 @@
  *
  * config 由 boot/index.ts 注入（保持 plugin 不直接碰文件系统）：
  *   - enableShell：是否暴露 shell 能力
+ *   - enableBrowser / browser：是否暴露无头浏览器能力及其 Electron 离屏渲染闭包（boot 构造）
  *   - settings：tools.json 的内容（enabled / favorite）
  *   - getModels：模型配置读取器，供 ctx.pickModel 按请求时点取最新配置
  *   - referenceReader / systemInfo：boot 构造的闭包与快照
@@ -37,9 +38,11 @@ import { discoverTools } from './discover.ts'
 import { buildFsApi, buildShellApi } from './factory.ts'
 import { buildScratchApi } from './scratch.ts'
 import type {
+  BrowserApi,
   DispatchApi,
   ModelRequirement,
   ReferenceReaderApi,
+  SearchConfig,
   SystemInfo,
   Tool,
   ToolCatalog,
@@ -58,9 +61,13 @@ import {
 
 interface ManagerConfig {
   enableShell?: boolean
+  enableBrowser?: boolean
   settings?: ToolSettings
   getModels?: () => Promise<Vendor[]>
+  getSearchConfig?: () => Promise<SearchConfig>
   referenceReader?: ReferenceReaderApi
+  /** 无头浏览器能力闭包（Electron 实现，boot 构造）；enableBrowser 为 true 时才暴露。 */
+  browser?: BrowserApi
   /** 应用自身信息快照，供 get_system_info 使用。 */
   systemInfo?: SystemInfo
 }
@@ -159,9 +166,11 @@ export const toolManagerPlugin: PluginObject = {
         shell: config.enableShell === true
           ? buildShellApi(() => resolveProjectDir(sessionId), () => resolveScratchDir(sessionId))
           : undefined,
+        browser: config.enableBrowser === true ? config.browser : undefined,
         scratch: buildScratchApi(() => resolveScratchDir(sessionId)),
         tools: scoped,
         pickModel,
+        getSearchConfig: config.getSearchConfig,
         referenceReader: config.referenceReader,
         hasReadFile: (absolutePath) =>
           resolveProjectDir(sessionId).then((dir) => sessionManager.hasReadFile(sessionId, dir, absolutePath)),
@@ -182,6 +191,7 @@ export const toolManagerPlugin: PluginObject = {
       lim,
       tools: registry,
       pickModel,
+      getSearchConfig: config.getSearchConfig,
       referenceReader: config.referenceReader,
       systemInfo: config.systemInfo,
       skills,

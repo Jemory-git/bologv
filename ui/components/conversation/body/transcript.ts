@@ -161,8 +161,15 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
       case 'plan/aborted':
         if (plan !== undefined) plan.note = event.text
         break
-      // 中止事件已落盘（排查用），但界面暂不展示：既不出通知行，也不出「已中止」徽标。
+      // 步数用尽的中止要让用户知道本轮没做完：先结清本轮，再压一条独立系统提示，
+      // 不与模型正文混排。
+      // 用户主动取消不展示：那是用户自己的动作，运行状态已有反馈。
       case 'run/aborted':
+        if (event.reason === 'max-steps') {
+          flushTurn()
+          turn = null
+          rows.push({ kind: 'notice', text: event.text, tone: 'notice' })
+        }
         break
     }
   }

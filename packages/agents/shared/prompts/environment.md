@@ -5,4 +5,4 @@
 
 ## 项目和工作目录
 - 项目：{{projectName}}
-- 工作目录：{{workingDir}}
+- 目录：{{workingDir}}

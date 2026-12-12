@@ -42,6 +42,14 @@ export function buildScratchApi(resolveDir: () => Promise<string | null>): ToolS
       return absolute
     },
 
+    async writeBinary(relPath, base64) {
+      const root = await requireDir()
+      const absolute = resolveWithin(root, relPath, LABEL)
+      await mkdir(dirname(absolute), { recursive: true })
+      await writeFile(absolute, Buffer.from(base64, 'base64'))
+      return absolute
+    },
+
     async read(relPath) {
       const root = await requireDir()
       return readFile(resolveWithin(root, relPath, LABEL), 'utf-8')

@@ -26,7 +26,7 @@ const PRODUCTION_DEFINE = {
   'process.env.BLG_WEB_URL': 'undefined',
 }
 
-// koa 生态链里有 CJS 模块用 Node builtins 的动态 require，
+// CJS 依赖（koa 生态、yauzl）里有 Node builtins 的动态 require，
 // esbuild bundle 进 ESM 后会变成 __require2('node:util')，Electron 里不支持。
 // 全部 external，让 Node 自己 resolve 即可。
 const NODE_MODULES = [
@@ -35,6 +35,7 @@ const NODE_MODULES = [
   '@koa/router',
   'koa-bodyparser',
   'koa-static',
+  'yauzl',
 ]
 
 await rm(out, { recursive: true, force: true })
