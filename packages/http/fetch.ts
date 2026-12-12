@@ -5,12 +5,10 @@
 
 import type { LogData, ScopedLog } from '@pkg/log/types.ts'
 import { HttpError, TimeoutError } from './errors.ts'
+import { foldBase64 } from './preview.ts'
 
 /** 单条调用记录的预览上限：够看清 prompt / 错误体，又不至于把整段 base64 写进日志。 */
-const MAX_LOG_CHARS = 20
-
-/** 内嵌图片（data URL）：生图请求会带整张参考图，原样写日志会让一条记录上兆。 */
-const DATA_URL = /data:[^;,\s]+;base64,[A-Za-z0-9+/=]+/g
+const MAX_LOG_CHARS = 100
 
 export interface FetchOptions {
   /** HTTP method，默认 POST。 */
@@ -121,10 +119,10 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.name : 'error'
 }
 
-/** 折叠内嵌 base64 并截断，保证一条记录不会因为一张图变成几兆。 */
+/** 折叠内嵌 base64 并截断，保证一条记录不会因为一张图变成几兆。折叠规则与模型层 model.log 共用 foldBase64。 */
 function previewOf(value: string | undefined): string | undefined {
   if (value === undefined || value === '') return undefined
-  const compact = value.replace(DATA_URL, (match) => `<base64 ${match.length} chars>`)
+  const compact = foldBase64(value)
   return compact.length > MAX_LOG_CHARS ? `${compact.slice(0, MAX_LOG_CHARS)}…（共 ${compact.length} 字符）` : compact
 }
 

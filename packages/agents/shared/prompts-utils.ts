@@ -35,15 +35,23 @@ export function renderSections(sections: readonly string[], values: Record<strin
  *
  * 分组就是模型要遵守的可调用边界，让它不必再靠记忆去对齐 tools 参数；
  * 第二组为空时不输出空标题。所有 agent 共用，因为「query_capabilities 分组下发」是共享机制。
+ *
+ * callable 为空 = 本次请求没有下发任何工具（query_capabilities 是 fixedFavorite，
+ * 工具可用时必定在 callable 里）。此时再说「需先激活」会与 tool_choice:'none' 自相矛盾，
+ * 降级为只读的能力参考。
  */
 export function renderToolCatalog(input: SystemPromptInput): string {
   const callableNames = new Set(input.callable.map((tool) => tool.name))
   const ready = input.catalog.filter((tool) => callableNames.has(tool.name))
   const pending = input.catalog.filter((tool) => !callableNames.has(tool.name))
 
-  const sections = [
-    ready.length === 0 ? '本轮可直接调用：无' : `本轮可直接调用：\n${renderToolLines(ready)}`,
-  ]
+  if (ready.length === 0) {
+    return pending.length === 0
+      ? '本轮可直接调用：无'
+      : `本次请求不提供任何工具，也无法激活工具。以下目录仅作能力参考，不要尝试调用：\n${renderToolLines(pending)}`
+  }
+
+  const sections = [`本轮可直接调用：\n${renderToolLines(ready)}`]
   if (pending.length > 0) {
     sections.push(`需先调用 ${QUERY_CAPABILITIES_TOOL_NAME} 激活后才能调用：\n${renderToolLines(pending)}`)
   }

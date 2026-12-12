@@ -88,21 +88,34 @@ export function resolveShell(): ShellInfo {
 }
 
 /**
- * 解码命令输出：先按 UTF-8 严格解码，失败则按 GBK 解码。
+ * 解码命令输出：按行判断编码。
  *
- * Windows 控制台命令按本地代码页输出（中文系统为 GBK），而跨平台工具（git、python）通常输出 UTF-8；
- * 预设任一种都会让另一类变成乱码。严格 UTF-8 失败即回退，覆盖两种现实。
- * 必须整段解码：逐 chunk 解码会在多字节字符被 chunk 边界劈开时产生乱码。
+ * Windows 上同一条命令的输出可能混着两种编码：git bash 的 ls 按 UTF-8 输出，python 与部分
+ * 控制台工具按本地代码页（中文为 GBK）输出。整段编码只能二选一——只要出现一段非 UTF-8，
+ * 整段就会回退 GBK，把合法的 UTF-8 中文一起解成乱码。
+ * 按 0x0A 切行是字节安全的：UTF-8 的续字节（≥0x80）与 GBK 的尾字节（≥0x40）都不会是 0x0A，
+ * 切点不会落在多字节字符中间。
  */
 export function decodeOutput(buffer: Buffer): string {
   if (buffer.length === 0) return ''
+
+  const lines: string[] = []
+  let start = 0
+  for (;;) {
+    const end = buffer.indexOf(0x0a, start)
+    const lineEnd = end === -1 ? buffer.length : end
+    lines.push(decodeLine(buffer.subarray(start, lineEnd)))
+    if (end === -1) return lines.join('\n')
+    start = end + 1
+  }
+}
+
+/** 单行解码：优先严格 UTF-8，失败按 GBK。 */
+function decodeLine(line: Buffer): string {
+  if (line.length === 0) return ''
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer)
+    return new TextDecoder('utf-8', { fatal: true }).decode(line)
   } catch {
-    try {
-      return new TextDecoder('gbk').decode(buffer)
-    } catch {
-      return buffer.toString('utf-8')
-    }
+    return new TextDecoder('gbk').decode(line)
   }
 }

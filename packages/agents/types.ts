@@ -1,28 +1,34 @@
 /**
- * agent 定义契约：一个 agent = persona（prompt）+ 编排策略（loopKind / maxSteps）。
+ * agent 定义契约：一个 agent = persona（prompt）+ 角色（conversation / executor）。
  *
- * agent 只描述「是谁、怎么想、用哪种循环」，不关心内核插件如何装配——
+ * conversation 是与用户对话的入口，编排固定为 ReAct 基座；
+ * executor 不直接面向用户，由 conversation agent 经 dispatch_agent 按需委托，自带编排循环。
+ * agent 只描述「是谁、怎么想」，不关心内核插件如何装配——
  * 运行期目录由 agent-registry 插件构建，静态定义仅登记进 AGENTS。
  */
 
-import type { LoopKind } from '@pkg/loop'
+import type { LoopKind, PromptPlanContext } from '@pkg/loop'
 import type { SkillMeta } from '@pkg/skills'
 import type { Tool } from '@pkg/tools'
 
-/** prompt 构建输入：工具两份视图 + 运行期环境（项目、工作目录、预算、skill 目录）。 */
+/** prompt 构建输入：工具两份视图 + 运行期环境（项目、工作目录、请求上限、skill 目录）。 */
 export interface SystemPromptInput {
   callable: readonly Tool[]
   catalog: readonly Tool[]
   /** 单轮请求次数上限；用同一份事实告诉模型预算，避免它把步数花在探测上。 */
   maxSteps: number
-  /** 本轮剩余请求次数（含本次）；1 表示这是最后一次请求，不提供任何工具。 */
-  remainingSteps: number
   /** 当前会话所属项目的显示名；工作目录由该项目决定。 */
   projectName: string
   /** 是否归属默认项目：默认项目只是托管锚点，UI 与 prompt 都不称其为「项目」。 */
   isDefaultProject: boolean
   workingDir: string
   skills?: readonly SkillMeta[]
+  /**
+   * plan-and-execute 专属阶段事实：仅 PAE 循环的请求携带（executor 子会话），
+   * conversation agent 的 ReAct 请求不带它，buildPrompt 忽略即可。
+   * 形状与循环侧共用 PromptPlanContext，杜绝两份声明漂移。
+   */
+  plan?: PromptPlanContext
 }
 
 /** prompt 构建产物：静态段与动态段分开，由循环决定摆放位置。 */
@@ -31,16 +37,14 @@ export interface SystemPromptParts {
   dynamic: string
 }
 
-/** agent 定义：纯数据 + 一个 prompt 构建函数，可被静态登记。 */
-export interface AgentDefinition {
+/** agent 定义的公共部分：身份 + prompt 体系 + 请求预算。纯数据 + 一个构建函数，可被静态登记。 */
+interface AgentBase {
   /** 稳定标识；会话 meta 记录它，恢复会话时据此找回 agent。 */
   id: string
   /** 面向用户的名称。 */
   name: string
-  /** 一句话说明适用场景，供 UI 选择器展示。 */
+  /** 一句话说明适用场景：conversation 供 UI 选择器展示，executor 供 dispatch 目录渲染。 */
   description: string
-  /** 使用的编排范式。 */
-  loopKind: LoopKind
   /** 单轮最多进行的请求次数；最后一次请求不提供工具，只用来输出答复。 */
   maxSteps: number
   /** 用本 agent 的 prompt 体系构建 static / dynamic。 */
@@ -52,28 +56,45 @@ export interface AgentDefinition {
   skillSources?: readonly string[]
 }
 
+/** 对话 agent：与用户接触的入口；编排固定为 ReAct 基座，不声明循环。 */
+export interface ConversationAgentDefinition extends AgentBase {
+  role: 'conversation'
+}
+
+/** 执行器 agent：由对话 agent 经 dispatch_agent 委托运行；编排循环由自己声明。 */
+export interface ExecutorAgentDefinition extends AgentBase {
+  role: 'executor'
+  /** 使用的编排范式。 */
+  loopKind: LoopKind
+}
+
+export type AgentDefinition = ConversationAgentDefinition | ExecutorAgentDefinition
+
 /** 运行期视图：定义 + 已绑定 skills 的 prompt 构建器。项目与工作目录由调用方按本轮上下文传入。 */
 export interface AgentRuntime {
   definition: AgentDefinition
-  /** 构建器；调用方提供 callable / catalog / 请求预算与剩余次数、本轮上下文（项目、工作目录），skills 由注册表绑定。 */
+  /** 构建器；调用方提供 callable / catalog / 请求上限与本轮上下文（项目、工作目录），skills 由注册表绑定。 */
   buildSystemPrompt: (input: {
     callable: readonly Tool[]
     catalog: readonly Tool[]
     maxSteps: number
-    remainingSteps: number
     projectName: string
     isDefaultProject: boolean
     workingDir: string
+    /** plan-and-execute 透传；非 PAE agent 忽略。形状与循环侧共用 PromptPlanContext。 */
+    plan?: PromptPlanContext
   }) => SystemPromptParts
 }
 
 /** agent 目录：agent-registry 插件构造并作为服务提供，路由与循环消费。 */
 export interface AgentRegistry {
-  /** 全部已登记 agent 的定义（UI 选择器用）。 */
-  list(): AgentDefinition[]
-  /** 按 id 取运行期视图；不存在返回 undefined。 */
+  /** 对话 agent 定义（UI 选择器用）；executor 不进选择器。 */
+  list(): ConversationAgentDefinition[]
+  /** 执行器 agent 定义（dispatch_agent 目录用）。 */
+  executors(): ExecutorAgentDefinition[]
+  /** 按 id 取运行期视图（含 executor）；不存在返回 undefined。 */
   get(id: string): AgentRuntime | undefined
-  /** 默认 agent；新建会话未指定时使用。 */
+  /** 默认对话 agent；新建会话未指定时使用。 */
   default(): AgentRuntime
 }
 

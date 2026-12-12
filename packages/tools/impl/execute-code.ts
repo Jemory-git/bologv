@@ -32,21 +32,28 @@ const MAX_OUTPUT_CHARS = 16_000
 export const executeCode: ToolFactory = (ctx) => ({
   name: 'execute_code',
   uiName: '执行代码',
-  description: `在沙箱中执行 JavaScript 代码，可直接调用已激活工具。
+  description: `在沙箱中执行 JavaScript 代码，可直接调用已启用工具。
 
-适用场景：
-  - 需要循环、条件、组合多个工具的复杂任务
-  - 批量处理（如读取多个文件、统计分析）
-  - 中间结果处理（如解析 JSON、过滤数据）
+适用场景（确定性编排：逻辑可预先写定、无需开放式理解判断）：
+  - 循环、条件、组合多个工具做批量文件操作
+  - 数据清洗、统计聚合、格式转换、解析 JSON、过滤数据
+开放式深度任务（深度调研、系统性分析、长报告、对大量文件做内容理解与提炼如逐图 OCR/识别后归纳）改用 dispatch_agent 委托执行器；即便能用代码循环调用工具完成，也不要用本工具代替。
 
-可用工具已作为 async 函数注入全局作用域，函数名与工具名一致，参数为对象。
+所有已启用工具（不限于本轮发现激活的）已作为 async 函数注入全局作用域，函数名与工具名一致，参数为对象；发现门禁只约束顶层直接调用，沙箱内可组合任意已启用能力。
 工具返回值：find_files 返回 [{path,size}] 数组，read_file 返回纯文本原文，可直接用 JS 处理；shell_exec 返回包含 exit code、stdout、stderr 的格式化字符串，不要读取 .stdout/.stderr。需要结构化进程输出时，使用 scratch.run，它返回 { stdout, stderr, exitCode }。
 
 代码规范：
+  - 文件写入/修改优先用 write_file / edit_file（先激活），不用 shell_exec 的 cp/重定向规避其激活要求与覆盖保护
   - 用 console.log() 输出中间结果（调试用）
   - 用 return 语句返回最终结果（必需）
   - 支持 async/await，代码自动包装为 async 函数
   - 默认超时 30 秒（可传 timeoutMs 调整）；同步死循环可中断，await 的异步操作超时只放弃等待
+
+批量慢调用（识图/抓取等单次秒级以上的工具）：
+  - 批大小按 timeoutMs ÷ 单次耗时 估算、贴近上限留余量；别保守小批——小批把同一批活拆成多步，空耗步数预算
+  - 分块并发（每块 Promise.all 若干条）而非逐条顺序 await；块大小看端点并发能力，失败的那条单独重试
+  - 每条一完成就 scratch.write 落盘（并发下同样），不等整批结束；异步超时只放弃等待不终止，逐条落盘才保得住已完成部分
+  - return 只回摘要（条数/落盘路径/失败清单），数据本体留 scratch，避免超长输出被截断
 
 会话暂存目录（scratch）：
   - 每个会话有一个与项目目录隔离的可写目录，用于落盘中间产物、临时脚本、抓取数据
@@ -58,14 +65,20 @@ export const executeCode: ToolFactory = (ctx) => ({
 
 示例：
 \`\`\`javascript
-// 批量读取文件并统计
-const files = await find_files({ pattern: "*.ts", maxResults: 10 });
-const stats = [];
-for (const file of files) {
-  const content = await read_file({ path: file.path });
-  stats.push({ file: file.path, lines: content.split('\\n').length });
+// 分块并发 + 逐条落盘 + 只回摘要（批量慢调用，如识图）
+const files = JSON.parse(await scratch.read('manifest.json')).files;
+const CHUNK = 8, ok = [], failed = [];
+for (let i = 0; i < files.length; i += CHUNK) {
+  const rs = await Promise.all(files.slice(i, i + CHUNK).map(async (f) => {
+    try {
+      const r = await understand_image({ path: f.abs, prompt: '抽取表格原文' });
+      await scratch.write('raw/' + f.name + '.json', JSON.stringify(r)); // 每条完成即落盘
+      return { f: f.name, ok: true };
+    } catch (e) { return { f: f.name, ok: false }; }
+  }));
+  rs.forEach(r => (r.ok ? ok : failed).push(r.f));
 }
-return JSON.stringify(stats, null, 2);
+return JSON.stringify({ total: files.length, ok: ok.length, failed });
 \`\`\``,
   parameters: {
     type: 'object',
@@ -88,7 +101,7 @@ return JSON.stringify(stats, null, 2);
     const rawTimeout = Number(args.timeoutMs ?? TIMEOUT_MS)
     const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.min(Math.trunc(rawTimeout), MAX_TIMEOUT_MS) : TIMEOUT_MS
 
-    // 注入已激活工具（排除自身，防止递归）
+    // 注入所有已启用工具（排除自身，防止递归）；发现门禁只约束顶层直调，沙箱不受其限制。
     const tools = ctx.tools.list().filter((t) => t.name !== 'execute_code')
     // 同一 run 的执行身份透传给被调用工具：会话 / agent 不因包了一层代码而丢失。
     const sandbox = createSandbox(tools, ctx.scratch, execution)

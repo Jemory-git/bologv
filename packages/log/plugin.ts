@@ -2,8 +2,9 @@
  * 日志插件：唯一 provide('log')。
  *
  * 落盘形态：
- *   - NDJSON（一行一条），固定写到 <dir>/app.log —— 排障看的是「刚才那次」，
- *     不按天切文件，单文件便于 tail；
+ *   - NDJSON（一行一条）。logger(name) 固定写到 <dir>/app.log —— 排障看的是「刚才那次」，
+ *     不按天切文件，单文件便于 tail；fileLogger(filePath, name) 让调用方按文件归日志
+ *     （如会话级模型日志写到各 session 目录的 model.log），写流按文件路径缓存复用。
  *   - 一条一次 append 流式写入，不攒批：崩溃时最后一条也要留下。
  *
  * 三个边界：
@@ -19,7 +20,7 @@
 
 import { createWriteStream, mkdirSync } from 'node:fs'
 import type { WriteStream } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { PluginObject } from '@pkg/cordis'
 import { LOG_SERVICE_NAME } from './types.ts'
 import type { LogData, LogLevel, LogService, ScopedLog } from './types.ts'
@@ -63,27 +64,31 @@ export const plugin: PluginObject = {
     }
 
     const dir = options.dir
+    // 全局 app.log 的固定路径；会话级日志由调用方经 fileLogger 自行指定文件。
+    const appLogFile = join(dir, LOG_FILE_NAME)
     // 生效阈值只算一次：过滤与启动记录共用同一份，避免日志里写的阈值和实际过滤的不一致。
     const level: LogLevel = options.level ?? 'info'
     const minLevel = LEVEL_ORDER[level]
     const mirror = options.mirrorConsole ?? true
 
-    // 惰性打开：只创建服务不产生 effect，从未写过日志时不留空文件。
-    let stream: WriteStream | undefined
+    // 写流按文件路径缓存：全局 app.log 与各会话 model.log 共用同一套惰性打开逻辑。
+    // 从未写过的文件不留空流；close 后从表里摘除，下次写入重新打开。
+    const streams = new Map<string, WriteStream>()
 
-    const open = (): WriteStream => {
-      if (stream !== undefined) return stream
-      mkdirSync(dir, { recursive: true })
-      const created = createWriteStream(join(dir, LOG_FILE_NAME), { flags: 'a' })
+    const open = (filePath: string): WriteStream => {
+      const existing = streams.get(filePath)
+      if (existing !== undefined) return existing
+      mkdirSync(dirname(filePath), { recursive: true })
+      const created = createWriteStream(filePath, { flags: 'a' })
       // 磁盘满、权限不足等写盘失败不能变成未捕获异常打穿进程。
       created.on('error', (error) => {
         console.error('[log] 写入日志失败：', error)
       })
-      stream = created
+      streams.set(filePath, created)
       return created
     }
 
-    const write = (scope: string, level: LogLevel, message: string, data?: LogData): void => {
+    const write = (filePath: string, scope: string, level: LogLevel, message: string, data?: LogData): void => {
       // 停用后旧句柄必须失效：调用方可能缓存过 logger，
       // 不能让它重新 open() 出无人回收的写流。
       if (ctx.isDisposed) return
@@ -96,29 +101,48 @@ export const plugin: PluginObject = {
         msg: message,
         ...(data !== undefined ? { data } : {}),
       }
-      open().write(`${stringify(record)}\n`)
+      open(filePath).write(`${stringify(record)}\n`)
     }
 
-    const logger = (name: string): ScopedLog => ({
-      debug: (message, data) => write(name, 'debug', message, data),
-      info: (message, data) => write(name, 'info', message, data),
-      warn: (message, data) => write(name, 'warn', message, data),
-      error: (message, data) => write(name, 'error', message, data),
+    const makeLogger = (filePath: string, name: string): ScopedLog => ({
+      debug: (message, data) => write(filePath, name, 'debug', message, data),
+      info: (message, data) => write(filePath, name, 'info', message, data),
+      warn: (message, data) => write(filePath, name, 'warn', message, data),
+      error: (message, data) => write(filePath, name, 'error', message, data),
     })
 
-    ctx.provide<LogService>(LOG_SERVICE_NAME, { logger })
+    // 关闭指定文件：移出缓存并等句柄真正关闭。未打开 / 已关闭时立即结算，保证 no-op 幂等。
+    const close = async (filePath: string): Promise<void> => {
+      const target = streams.get(filePath)
+      if (target === undefined) return
+      streams.delete(filePath)
+      if (target.closed) return
+      await new Promise<void>((resolve) => {
+        target.once('close', () => resolve())
+        target.end()
+      })
+    }
+
+    ctx.provide<LogService>(LOG_SERVICE_NAME, {
+      logger: (name) => makeLogger(appLogFile, name),
+      fileLogger: (filePath, name) => makeLogger(filePath, name),
+      close,
+    })
     // 启动记录：既证明管道可用，也把落盘位置与生效阈值写进日志本身，下一次不必再猜。
-    logger('log').info('日志已就绪', { dir, level })
-    // 卸载时收尾：等文件句柄真正关闭，停用完成后再启用才不会和旧写流抢占同一文件；
+    makeLogger(appLogFile, 'log').info('日志已就绪', { dir, level })
+    // 卸载时收尾：等全部句柄真正关闭，停用完成后再启用才不会和旧写流抢占同一文件；
     // 写流不关闭也会让测试进程与热重载迟迟不退出。
     ctx.effect(() => {
-      const closing = stream
-      stream = undefined
-      if (closing === undefined || closing.closed) return
-      return new Promise<void>((resolve) => {
-        closing.once('close', () => resolve())
-        closing.end()
-      })
+      const closing = [...streams.values()]
+      streams.clear()
+      const pending = closing.filter((s) => !s.closed)
+      if (pending.length === 0) return
+      return Promise.all(pending.map(
+        (s) => new Promise<void>((resolve) => {
+          s.once('close', () => resolve())
+          s.end()
+        }),
+      )).then(() => undefined)
     })
   },
 }

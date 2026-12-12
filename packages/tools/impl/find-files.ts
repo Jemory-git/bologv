@@ -47,7 +47,9 @@ export const findFiles: ToolFactory = (ctx) => ({
       return lines.length < maxResults
     })
 
-    if (lines.length === 0) return `工作目录下没有匹配 "${pattern}" 的文件`
+    // 零命中同样是结果：structured 必须始终是数组，否则 execute_code 里 `(await find_files(...)).length`
+    // 会取到提示语的字符数，凭空造出并不存在的文件。
+    if (lines.length === 0) return { content: `工作目录下没有匹配 "${pattern}" 的文件`, data: { structured } }
     const body = lines.join('\n')
     const content = lines.length >= maxResults
       ? `${body}\n（已达到 ${maxResults} 条上限，可用更精确的 pattern 或 path 缩小范围）`

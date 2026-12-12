@@ -19,6 +19,7 @@ const ACTIVITY_LABELS: Record<ToolActivity, string> = {
   exec: '正在执行命令',
   render: '正在渲染',
   generate: '正在生成',
+  dispatch: '正在委托执行器',
 }
 
 /** 无快照时的兜底文案：刷新后到首条快照之间的空窗期。 */
@@ -27,12 +28,38 @@ export const RUN_STATUS_FALLBACK = '正在处理'
 /** 运行态文案；phase 为 idle 或快照缺失时返回 undefined（调用方决定兜底）。 */
 export function runStatusLabel(status: RunStatus | undefined): string | undefined {
   if (status === undefined || status.phase === 'idle') return undefined
-  if (status.phase === 'thinking') return '正在思考'
+
+  // plan 只有 PAE 循环会填：规划/执行项/汇总三段优先于通用的「正在思考」。
+  // 工具阶段标题让位给工具动作，避免一行里挤两个长短语。
+  const plan = planStatusText(status.plan, status.phase === 'thinking')
+  if (status.phase === 'thinking') return plan ?? '正在思考'
 
   const tool = status.tool
-  if (tool === undefined) return undefined
+  const toolText = tool === undefined ? undefined : toolStatusText(tool, status.progress)
+  return [plan, toolText].filter(isText).join(' · ') || undefined
+}
+
+/** PAE 阶段文案；withTitle 只在思考阶段为真，执行中统一用「第几项」定位。 */
+function planStatusText(plan: RunStatus['plan'], withTitle: boolean): string | undefined {
+  if (plan === undefined) return undefined
+
+  switch (plan.phase) {
+    case 'planning':
+      return '正在制定计划'
+    case 'executing': {
+      const index = plan.currentIndex ?? plan.doneCount + 1
+      const position = `第 ${index}/${plan.totalCount} 项`
+      return withTitle && isText(plan.currentTitle) ? `${position}：${plan.currentTitle}` : position
+    }
+    case 'summarizing':
+      return '正在汇总结果'
+  }
+}
+
+/** 工具动作文案：动作类型 + 工具自报细节 + 量化进度。 */
+function toolStatusText(tool: NonNullable<RunStatus['tool']>, progress: ToolProgress | undefined): string {
   const action = tool.activity === undefined ? `正在调用 ${tool.uiName}` : ACTIVITY_LABELS[tool.activity]
-  return [action, tool.detail, progressText(status.progress)].filter(isText).join(' · ')
+  return [action, tool.detail, progressText(progress)].filter(isText).join(' · ')
 }
 
 /** 优先用工具算好的量化文本；只有 ratio 时退化为百分比；两者皆无则不显示进度。 */

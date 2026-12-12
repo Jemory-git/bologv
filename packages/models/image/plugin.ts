@@ -17,8 +17,7 @@
 import type { PluginObject } from '@pkg/cordis'
 import { fetchJson, fetchModel } from '@pkg/http'
 import type { ModelConfig } from '@pkg/http'
-import { LOG_SERVICE_NAME } from '@pkg/log/types.ts'
-import type { LogService, ScopedLog } from '@pkg/log/types.ts'
+import type { ScopedLog } from '@pkg/log/types.ts'
 import { ApiKeyMissingError, isImgProtocol, ModelNotFoundError, ModelResponseError, throwTranslated, UpstreamError } from '@pkg/models'
 import type { ImageParams, ModelPreferences, Vendor } from '@pkg/models'
 import { findModel, resolveApiKey } from '../resolve.ts'
@@ -86,11 +85,11 @@ export const plugin: PluginObject = {
           apiKey,
           path: target.model.path,
         }
-        // 日志按需取：日志插件缺失时行为不变；取用点放在调用期，避免并发启动的竞态。
+        // 日志由调用方注入（request.logs）：generate 元信息写 logs.model（<sessionDir>/model.log），
+        // 后续 HTTP 记录写 logs.http（<sessionDir>/http.log）；不传则两路都不记。
         // 用 info 级：请求没发出去时（encode 抛错、参数非法）不会有 HTTP 记录，
         // 这一条是「模型/协议/参考图」仅存的线索。
-        const log = ctx.get<LogService>(LOG_SERVICE_NAME)?.logger('image')
-        log?.info('generate', {
+        request.logs?.model.info('generate', {
           model: target.model.modelId,
           protocol,
           mode: adapter.mode,
@@ -98,14 +97,14 @@ export const plugin: PluginObject = {
         })
 
         const body = adapter.encode(withCategoryDefaults(request, preferences.params.image), target.model.modelId)
-        const raw = await fetchModel(modelConfig, { body, headers: adapter.headers(apiKey), log })
+        const raw = await fetchModel(modelConfig, { body, headers: adapter.headers(apiKey), log: request.logs?.http })
           .catch(throwTranslated)
 
         if (adapter.mode === 'sync') {
           return adapter.decode(raw)
         }
         const taskId = adapter.decodeSubmit(raw)
-        return pollTask(adapter, modelConfig, taskId, log)
+        return pollTask(adapter, modelConfig, taskId, request.logs?.http)
       },
     }
 

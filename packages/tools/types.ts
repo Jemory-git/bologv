@@ -5,6 +5,7 @@
  * 新增一个 tool = 在 impl/ 下加文件导出 Tool 对象 + discover.ts 清单加一行。
  */
 
+import type { ModelCallLogs } from '@pkg/log/types.ts'
 import type { ModelCategory, Modality } from '@pkg/models'
 import type { LIMService } from '@pkg/models/image/types.ts'
 import type { LLMService } from '@pkg/models/language/types.ts'
@@ -140,11 +141,62 @@ export interface ToolSkillCatalog {
   create(skill: Skill, owner: SkillOwner): Promise<string>
 }
 
+// —— 执行器委托 ——
+
+/** 执行器目录条目：dispatch_agent 渲染选项所需的最小身份。 */
+export interface ExecutorInfo {
+  id: string
+  name: string
+  description: string
+}
+
+/** 委托结果：ok=false 表示执行器未能完成，content 是给模型看的结论（仍会回灌）。 */
+export interface DispatchResult {
+  ok: boolean
+  content: string
+  /** 子会话 id：完整执行过程记录在那里，UI 据此下钻；校验失败未创建子会话时为 null。 */
+  childSessionId: string | null
+}
+
+/**
+ * 执行器委托能力：对话 agent 把深度任务交给 executor agent 在子会话里运行。
+ *
+ * 契约放在 tools 域（dispatch 工具消费它），实现归 agents 域（dispatchPlugin）——
+ * tools 不能反向 import agents / loop 的实现，否则成环。
+ */
+export interface DispatchApi {
+  /** 可委托的执行器目录。 */
+  executors(): ExecutorInfo[]
+  /**
+   * 创建子会话并运行一轮执行器循环，返回最终报告。
+   * 嵌套深度恒为 1：父会话本身是子会话时拒绝委托。
+   */
+  dispatch(input: {
+    agentId: string
+    task: string
+    /** 发起委托的对话会话；用于嵌套校验与项目继承。 */
+    parentSessionId: string
+    /** 转发执行器运行态（阶段 + 当前项 + 进度），由 dispatch 工具接到 execution.report。 */
+    report: (status: ToolReport) => void
+    signal?: AbortSignal
+  }): Promise<DispatchResult>
+}
+
+export const DISPATCH_SERVICE_NAME = 'dispatch'
+
+/** tool/result.data 中「dispatch 产生的子会话 id」的约定键；UI 下钻据此识别。 */
+export const CHILD_SESSION_DATA_KEY = 'childSessionId'
+
 export interface ToolRunContext {
   /** LLM 服务引用 —— tool 内部需要调模型时直接用。 */
   llm: LLMService
   /** 图片模型服务；未注册图片插件时为 undefined。 */
   lim?: LIMService
+  /**
+   * 本会话的模型日志：工具内部调 llm / lim 时透传两路句柄（http 写 http.log，model 写 model.log）。
+   * 元上下文（buildMetaTools，无 session）下为 undefined，此时模型调用不记日志。
+   */
+  logs?: ModelCallLogs
   /** 文件系统能力；未配置 rootDir 时为 undefined。 */
   fs?: ToolFsApi
   /** Shell 能力；未启用时为 undefined。 */
@@ -171,12 +223,14 @@ export interface ToolRunContext {
   workingDir?: () => Promise<string>
   /** skill 目录（全局单例）；可见范围由工具按 ToolExecution.agentId 收窄。未注入时 load_skill / create_skill 提示没有可用 skill。 */
   skills?: ToolSkillCatalog
+  /** 执行器委托能力；未注入时 dispatch_agent 提示没有可用执行器。 */
+  dispatch?: DispatchApi
 }
 
 // —— Tool 定义 ——
 
 /** 工具内部动作类型。这里只定义动作，中文措辞归 UI（见 run-status-label）。 */
-export type ToolActivity = 'read' | 'write' | 'download' | 'unzip' | 'exec' | 'render' | 'generate'
+export type ToolActivity = 'read' | 'write' | 'download' | 'unzip' | 'exec' | 'render' | 'generate' | 'dispatch'
 
 /**
  * 进度：量化与展示分离——工具自己决定怎么算，UI 只负责怎么画。
@@ -337,6 +391,9 @@ export const TOOL_MANAGER_SERVICE_NAME = 'toolManager'
 
 /** 目录浏览元工具名。 */
 export const QUERY_CAPABILITIES_TOOL_NAME = 'query_capabilities'
+
+/** 执行器委托工具名。 */
+export const DISPATCH_AGENT_TOOL_NAME = 'dispatch_agent'
 
 /** skill 展开元工具名。 */
 export const LOAD_SKILL_TOOL_NAME = 'load_skill'

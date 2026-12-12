@@ -13,10 +13,8 @@
  */
 
 import type { PluginObject } from '@pkg/cordis'
-import { fetchModel } from '@pkg/http'
+import { fetchModel, foldBase64 } from '@pkg/http'
 import type { ModelConfig } from '@pkg/http'
-import { LOG_SERVICE_NAME } from '@pkg/log/types.ts'
-import type { LogService } from '@pkg/log/types.ts'
 import { ApiKeyMissingError, isLangProtocol, ModelNotFoundError, throwTranslated } from '@pkg/models'
 import type { Vendor } from '@pkg/models'
 import { findModel, resolveApiKey } from '../resolve.ts'
@@ -78,11 +76,28 @@ export const plugin: PluginObject = {
           path: target.model.path,
         }
         const body = adapter.encode({ ...request, messages }, target.model.modelId)
-        // 日志按需取：日志插件缺失时行为不变；取用点放在调用期，避免并发启动的竞态。
-        const log = ctx.get<LogService>(LOG_SERVICE_NAME)?.logger('language')
-        const raw = await fetchModel(modelConfig, { body, headers: adapter.headers(apiKey), log, signal: request.signal })
-          .catch(throwTranslated)
+        // 日志由调用方注入（request.logs）：HTTP 记录归 logs.http（<sessionDir>/http.log），
+        // 不传则不记，语言分发器不自行取全局 logger、不回退到 app.log。
+        const raw = await fetchModel(modelConfig, {
+          body,
+          headers: adapter.headers(apiKey),
+          log: request.logs?.http,
+          signal: request.signal,
+        }).catch(throwTranslated)
         const result = adapter.decode(raw)
+
+        // 模型级记录：请求 body 与解码结果，base64 折叠（与 http 层预览共用 foldBase64）。
+        // 旁路记录，失败不能影响主链路。
+        try {
+          request.logs?.model.info('call', {
+            model: target.model.modelId,
+            // body 是待序列化的对象；先 JSON.stringify 成线上载荷的形状，再折叠 base64。
+            request: foldBase64(JSON.stringify(body)),
+            response: foldBase64(JSON.stringify(result)),
+          })
+        } catch {
+          // 记录失败不影响模型调用本身。
+        }
 
         // vendorId 盖章单点：适配器 decode 只填 protocol+data（vendorId 空串占位）。
         if (result.providerState !== undefined) {

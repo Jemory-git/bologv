@@ -9,6 +9,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useChatStore } from '@ui/stores/chat.ts'
+import { useDrilldownStore } from '@ui/stores/drilldown.ts'
 import { useModelsStore } from '@ui/stores/models.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
 import { useSessionsStore } from '@ui/stores/sessions.ts'
@@ -28,10 +29,12 @@ import ModelPreferencesModal from './views/ModelPreferencesModal.vue'
 import SkillsModal from './views/SkillsModal.vue'
 import ToolsModal from './views/ToolsModal.vue'
 import ProjectModal from './views/ProjectModal.vue'
+import SessionDrilldown from './views/SessionDrilldown.vue'
 
 //states
 const agents = useAgentsStore()
 const chat = useChatStore()
+const drilldown = useDrilldownStore()
 const models = useModelsStore()
 const projects = useProjectsStore()
 const sessions = useSessionsStore()
@@ -120,5 +123,11 @@ watch(
 
   <Modal v-if="activeModal === 'project'" title="新建项目" @close="activeModal = null">
     <ProjectModal @close="activeModal = null" @created="onProjectCreated" />
+  </Modal>
+
+  <!-- dispatch 子会话下钻：只读模态，目标由工具卡写入 drilldown store。 -->
+  <Modal v-if="drilldown.sessionId !== null" title="执行器运行过程" width="92rem" height="68rem"
+    @close="drilldown.close()">
+    <SessionDrilldown :session-id="drilldown.sessionId" />
   </Modal>
 </template>

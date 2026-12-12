@@ -22,7 +22,7 @@ export interface Booted {
   sessionProjects: SessionProjectService
   /** agent 注册表：会话与路由据此解析 agent 与循环。 */
   agents: AgentRegistry
-  /** 已注册的循环实现；按 agent 的 loopKind 取用。 */
+  /** 已注册的循环实现；chat 恒取 ReAct，dispatch 按 executor 的 loopKind 取用。 */
   loops: LoopRegistry
   /** 运行态：历史接口据此恢复刷新后的 pending 与状态快照。 */
   runs: Runs

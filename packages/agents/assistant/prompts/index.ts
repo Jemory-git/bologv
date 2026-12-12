@@ -1,6 +1,6 @@
 /**
  * 通用助手 prompt 构建：
- *   - static = identity + 共享规则/工具约束 + behavior（跨请求不变，利于模型侧前缀缓存）
+ *   - static = identity + 共享宪法/规则/工具约束 + behavior（跨请求不变，利于模型侧前缀缓存）
  *   - dynamic = 共享 environment + 工具目录 + skill 目录 + 可能的收尾/领域尾段（随请求变化）
  *
  * 共享 .md 与 helper 全部从 @pkg/agents/shared 导入，避免每个 agent 复制一份。
@@ -10,7 +10,7 @@
 import identity from './identity.md'
 import behavior from './behavior.md'
 
-import { environment, renderSections, renderSkillCatalog, renderToolCatalog, rules, skillCatalog as skillCatalogTemplate, toolCatalog as toolCatalogTemplate, toolPolicy } from '../../shared/index.ts'
+import { constitution, environment, renderSections, renderSkillCatalog, renderToolCatalog, rules, skillCatalog as skillCatalogTemplate, toolCatalog as toolCatalogTemplate, toolPolicy } from '../../shared/index.ts'
 import { resolveShell } from '@pkg/tools'
 
 import type { SystemPromptInput, SystemPromptParts } from '../../types.ts'
@@ -26,7 +26,6 @@ export function buildSystemPrompt(input: SystemPromptInput): SystemPromptParts {
     today: new Date().toISOString().slice(0, 10),
     projectName: input.projectName,
     workingDir: input.workingDir,
-    isFinalStep: input.remainingSteps === 1 ? '是（本轮最后一次请求，不提供工具）' : '否',
     maxSteps: String(input.maxSteps),
     toolCatalog: renderToolCatalog(input),
     skillCatalog: skillCatalogText,
@@ -39,7 +38,7 @@ export function buildSystemPrompt(input: SystemPromptInput): SystemPromptParts {
   ]
 
   return {
-    static: renderSections([identity, rules, toolPolicy, behavior], values),
+    static: renderSections([identity, constitution, rules, toolPolicy, behavior], values),
     dynamic: renderSections(dynamicSections, values),
   }
 }

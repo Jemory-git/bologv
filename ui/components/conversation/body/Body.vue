@@ -42,8 +42,10 @@ let pinnedTop: number | null = null
 let resizeObserver: ResizeObserver | null = null
 
 //computed
+// 计划先于首个步骤到达：此时助手轮只有一个计划块，阶段文案仍交给 TurnStatus，
+// 否则「正在执行第几项」会整段空窗，用户只看到一份全是待执行的列表。
 const hasActiveTurn = computed(() =>
-  rows.value.some((row) => row.kind === 'assistant-turn' && row.active),
+  rows.value.some((row) => row.kind === 'assistant-turn' && row.active && row.steps.length > 0),
 )
 
 //methods

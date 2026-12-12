@@ -5,7 +5,7 @@
  * 因此压缩、裁剪、换 provider 都只改这里，历史事实一条不动。
  * 这是「模型可见 ⟺ 已记录」的后半句。
  *
- * 投影归循环所有：plan-execute 需要把「各任务结果」而非完整过程喂给主模型，
+ * 投影归循环所有：plan-and-execute 需要把「各任务结果」而非完整过程喂给主模型，
  * 因此它自带投影，不复用这一份。
  */
 
@@ -56,6 +56,13 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
         break
       // 中止通知是界面事实，不进入模型历史：本轮已结束，下一次请求从用户消息重新开始。
       case 'run/aborted':
+        break
+      // plan-and-execute 的编排事实：只描述循环自身的计划状态，不属于模型可见历史。
+      // ReAct 循环永远不会产生这类事件，但未来同一会话若被 PAE 接过，历史投影也要能正常跑。
+      case 'plan/created':
+      case 'plan/item-started':
+      case 'plan/item-finished':
+      case 'plan/aborted':
         break
       default:
         assertNever(event)

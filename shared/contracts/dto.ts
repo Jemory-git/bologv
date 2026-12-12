@@ -6,7 +6,7 @@
  */
 
 import type { MainPluginInfo, MainPluginStatus } from '@pkg/main-plugins'
-import type { LoopKind, RunStatus } from '@pkg/loop'
+import type { RunStatus } from '@pkg/loop'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { SessionEvent } from '@pkg/session/types.ts'
 import type { Skill, SkillOwner, SkillScope, SkillSummary } from '@pkg/skills'
@@ -126,6 +126,8 @@ export type SessionsListResponse = SessionSummary[]
 export interface SessionEventsResponse {
   /** 会话绑定的 agent；切换会话时前端据此展示当前 agent。 */
   agentId: string
+  /** 父会话 id；顶层会话为 null。子会话只经下钻模态读取，不进会话列表。 */
+  parentId: string | null
   events: SessionEvent[]
   /** 该会话是否有一轮在跑：刷新/切换后前端据此恢复 pending。 */
   running: boolean
@@ -183,12 +185,12 @@ export interface ProjectDeleteResponse {
 
 // —— Agents ——
 
-/** 可用的 agent 定义（只读展示信息）。 */
+/** agent 定义（只读展示信息）：对话 agent 进选择器，executor 供 skill 归属等全目录场景。 */
 export interface AgentInfo {
   id: string
   name: string
   description: string
-  loopKind: LoopKind
+  role: 'conversation' | 'executor'
 }
 
 export type AgentsResponse = AgentInfo[]

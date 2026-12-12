@@ -12,6 +12,8 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import type { PluginObject } from '@pkg/cordis'
+import { LOG_SERVICE_NAME } from '@pkg/log/types.ts'
+import type { LogService, ModelCallLogs, ScopedLog } from '@pkg/log/types.ts'
 import { jsonlStore } from './stores/jsonl.ts'
 import { readSessionMeta, writeSessionMeta } from './meta.ts'
 import { factsFromEvents, readLogEvents, readSessionFacts } from './facts.ts'
@@ -39,6 +41,26 @@ const SCRATCH_DIR_NAME = 'scratch'
 
 /** 思考全文目录名：与事件日志并列，事件里只存摘要。 */
 const REASONING_DIR_NAME = 'reasoning'
+
+/** 会话级 HTTP 调用日志文件名：fetch 层写 method / url / 耗时 / 预览。 */
+const HTTP_LOG_FILE = 'http.log'
+
+/** 会话级模型日志文件名：分发器写请求 body 与解码结果（base64 折叠）。 */
+const MODEL_LOG_FILE = 'model.log'
+
+/** 随会话实例生命周期打开 / 关闭的全部会话级日志文件。 */
+const SESSION_LOG_FILES = [HTTP_LOG_FILE, MODEL_LOG_FILE] as const
+
+/** 日志服务不可用时的占位句柄：所有方法 no-op，调用方无需判空，模型调用照常进行。 */
+const NOOP_LOG: ScopedLog = {
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+}
+
+/** 日志服务不可用时的两路占位句柄。 */
+const NOOP_LOGS: ModelCallLogs = { http: NOOP_LOG, model: NOOP_LOG }
 
 /** 思考文件名由轮次与步号推导，事件因此不必携带存储路径。 */
 function reasoningFileName(turn: number, step: number): string {
@@ -81,6 +103,23 @@ export const sessionManagerPlugin: PluginObject = {
       ctx.emit('session/event', event)
     }
 
+    /** 本会话某日志文件的绝对路径；与会话事件日志 v1.jsonl 同目录。 */
+    const sessionLogPath = (id: string, fileName: string): string => join(sessionsRoot, id, fileName)
+
+    /**
+     * 关闭一个会话实例：先关全部会话级日志写流，再 flush + 关事件存储。
+     * 所有销毁会话实例的路径（release / remove / 卸载）都走这里，保证写流不泄漏——
+     * Windows 下日志句柄不释放会挡住 remove 的删目录。
+     */
+    async function closeSessionEntry(entry: InternalEntry): Promise<void> {
+      // 日志服务调用期取（不 inject：避免日志插件停用级联停用本核心服务）；缺失时跳过。
+      const logService = ctx.get<LogService>(LOG_SERVICE_NAME)
+      if (logService !== undefined) {
+        await Promise.all(SESSION_LOG_FILES.map((f) => logService.close(sessionLogPath(entry.session.id, f))))
+      }
+      await entry.session.close()
+    }
+
     async function ensureLoaded(id: string): Promise<InternalEntry> {
       const existing = entries.get(id)
       if (existing !== undefined) {
@@ -110,7 +149,19 @@ export const sessionManagerPlugin: PluginObject = {
       const entry = entries.get(id)
       if (entry === undefined || entry.running || activeId === id) return
       entries.delete(id)
-      await entry.session.close()
+      await closeSessionEntry(entry)
+    }
+
+    /** 删除单个会话：关实例（含日志写流）再移除目录；不存在时幂等。 */
+    async function removeOne(id: string): Promise<void> {
+      const entry = entries.get(id)
+      if (entry !== undefined) {
+        // closeSessionEntry 先关 model.log 写流，确保后面 rm 整个会话目录不被句柄挡住。
+        await closeSessionEntry(entry)
+        entries.delete(id)
+      }
+      // Windows 上刚写完的文件可能短暂被占用（AV / 延迟释放），重试几次再放弃。
+      await rm(join(sessionsRoot, id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     }
 
     /** 磁盘与缓存里已知的全部会话 id；新会话在前。 */
@@ -143,10 +194,9 @@ export const sessionManagerPlugin: PluginObject = {
         assertSessionId(id)
         const meta = await readSessionMeta(sessionsRoot, id)
         if (meta === null) throw new Error(`会话「${id}」缺少有效的 meta.json`)
-        const title = typeof meta.title === 'string' && meta.title.trim() !== '' ? meta.title : null
         const entry = entries.get(id)
         // 驻留实例的内存事件比文件更新（可能尚未 flush），优先使用。
-        if (entry !== undefined) return factsFromEvents(id, entry.session.events(), title, meta.agentId, meta.projectId)
+        if (entry !== undefined) return factsFromEvents(id, entry.session.events(), meta)
         return readSessionFacts(sessionsRoot, id)
       },
 
@@ -157,10 +207,14 @@ export const sessionManagerPlugin: PluginObject = {
         return readLogEvents(sessionsRoot, id)
       },
 
-      async create(agentId: string, projectId: string): Promise<{ id: string; session: Session }> {
+      async create(agentId: string, projectId: string, opts?: { parentId?: string }): Promise<{ id: string; session: Session }> {
         const id = genSessionId()
         // agentId / projectId 是会话身份的一部分：先落 meta，再建实例，保证任何已存在的会话都能解析回去。
-        await writeSessionMeta(sessionsRoot, id, { agentId, projectId })
+        await writeSessionMeta(sessionsRoot, id, {
+          agentId,
+          projectId,
+          ...(opts?.parentId !== undefined ? { parentId: opts.parentId } : {}),
+        })
         const store = jsonlStore({ root: sessionsRoot, id })
         const session = createSession(store, { sessionId: id, onEvent: emitSessionEvent })
         const ready = awaitSessionReady(session)
@@ -188,6 +242,13 @@ export const sessionManagerPlugin: PluginObject = {
         return meta.projectId
       },
 
+      async getParentId(id): Promise<string | null> {
+        assertSessionId(id)
+        const meta = await readSessionMeta(sessionsRoot, id)
+        if (meta === null) throw new Error(`会话「${id}」缺少有效的 meta.json`)
+        return meta.parentId ?? null
+      },
+
       async listProjectSessions(projectId): Promise<string[]> {
         const ids: string[] = []
         for (const id of await listSessionIds()) {
@@ -206,6 +267,17 @@ export const sessionManagerPlugin: PluginObject = {
         return dir
       },
 
+      modelCallLogs(id): ModelCallLogs {
+        // 调用期取日志服务（不 inject）：日志插件启用 / 停用热插拔时始终拿到当前实例；
+        // 缺失时返回 no-op，模型调用照常进行，不回退到全局 app.log。
+        const logService = ctx.get<LogService>(LOG_SERVICE_NAME)
+        if (logService === undefined) return NOOP_LOGS
+        return {
+          http: logService.fileLogger(sessionLogPath(id, HTTP_LOG_FILE), 'http'),
+          model: logService.fileLogger(sessionLogPath(id, MODEL_LOG_FILE), 'model'),
+        }
+      },
+
       async saveReasoning(session, turn, step, text): Promise<ReasoningMeta> {
         const dir = join(sessionsRoot, session.id, REASONING_DIR_NAME)
         await mkdir(dir, { recursive: true })
@@ -219,7 +291,10 @@ export const sessionManagerPlugin: PluginObject = {
         // 驻留实例的内存事件比文件新；只读场景直接读日志，不创建实例、不持锁。
         const events = entry !== undefined ? entry.session.events() : await readLogEvents(sessionsRoot, id)
         const event = events.find((item) => item.seq === seq)
-        if (event === undefined || event.type !== 'assistant/message' || event.reasoning === undefined) return null
+        if (event === undefined) return null
+        // 规划请求同样会产出思考：plan/created 也带 step 与摘要，和 assistant/message 一样可读。
+        if (event.type !== 'assistant/message' && event.type !== 'plan/created') return null
+        if (event.reasoning === undefined) return null
 
         const path = join(sessionsRoot, id, REASONING_DIR_NAME, reasoningFileName(event.turn, event.step))
         try {
@@ -246,13 +321,13 @@ export const sessionManagerPlugin: PluginObject = {
 
       async remove(id): Promise<void> {
         assertSessionId(id)
-        const entry = entries.get(id)
-        if (entry !== undefined) {
-          await entry.session.close()
-          entries.delete(id)
+        // 级联删除 dispatch 产生的子会话：嵌套深度恒为 1，父会话空闲时子会话必已结束。
+        for (const other of await listSessionIds()) {
+          if (other === id) continue
+          const meta = await readSessionMeta(sessionsRoot, other)
+          if (meta?.parentId === id) await removeOne(other)
         }
-        // Windows 上刚写完的文件可能短暂被占用（AV / 延迟释放），重试几次再放弃。
-        await rm(join(sessionsRoot, id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+        await removeOne(id)
         // 活跃会话被删后置空；下一次 POST /api/chat 会先 switchActive 到新会话。
         if (activeId === id) activeId = null
       },
@@ -317,11 +392,11 @@ export const sessionManagerPlugin: PluginObject = {
 
     ctx.provide<SessionManager>(SESSION_MANAGER_SERVICE_NAME, sessionManager)
 
-    // 卸载时：逐个关闭会话（close 内部先落盘）
+    // 卸载时：逐个关闭会话（closeSessionEntry 先关 model.log 写流，再落盘事件）
     ctx.effect(async () => {
       for (const [, entry] of entries) {
         try {
-          await entry.session.close()
+          await closeSessionEntry(entry)
         } catch (error) {
           // 关闭失败意味着可能丢最后一批事件，必须留痕，不能静默。
           console.error('[session] 关闭会话失败：', error)

@@ -34,6 +34,8 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     const results = await Promise.allSettled(ids.map((id) => booted.sessionManager.summarize(id)))
     const summaries = results
       .filter((r): r is PromiseFulfilledResult<SessionFacts> => r.status === 'fulfilled')
+      // dispatch 产生的子会话不进列表：只经父会话的工具卡下钻读取。
+      .filter((r) => r.value.parentId === null)
       .map((r) => toSummary(r.value))
     // 最近活跃优先；无事件的会话（lastActive=0）按 id（≈ 创建时间）倒序垫底。
     summaries.sort((a, b) => b.lastActive - a.lastActive || b.id.localeCompare(a.id))
@@ -46,7 +48,10 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     const body = (ctx.request.body ?? {}) as Partial<SessionCreateRequest>
     const requested = typeof body.agentId === 'string' ? body.agentId.trim() : ''
     const agent = requested === '' ? booted.agents.default() : booted.agents.get(requested)
-    if (agent === undefined) throw new ValidationError(`未知的 agent：${requested}`)
+    // 只有对话 agent 能开会话；executor 只能被 dispatch_agent 委托。
+    if (agent === undefined || agent.definition.role !== 'conversation') {
+      throw new ValidationError(`该 agent 不能发起对话：${requested}`)
+    }
 
     const requestedProject = typeof body.projectId === 'string' ? body.projectId.trim() : ''
     let projectId = DEFAULT_PROJECT_ID
@@ -64,8 +69,9 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
   router.get('/:id/events', async (ctx: KoaContext) => {
     const booted = await bootedPromise
     const id = requireId(ctx.params.id)
-    const [agentId, events] = await Promise.all([
+    const [agentId, parentId, events] = await Promise.all([
       booted.sessionManager.getAgentId(id),
+      booted.sessionManager.getParentId(id),
       booted.sessionManager.readEvents(id),
     ])
     // 运行态随历史一起返回：刷新/切换后 UI 据此恢复 pending 与「正在下载」等状态文案。
@@ -74,6 +80,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
       msg: 'ok',
       data: {
         agentId,
+        parentId,
         events: [...events],
         running: booted.runs.isRunning(id),
         ...(runStatus !== undefined ? { runStatus } : {}),

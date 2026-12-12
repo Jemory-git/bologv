@@ -69,6 +69,8 @@ export const raLoopPlugin: PluginObject = {
     ctx.effect(loops.register(RA_LOOP_KIND, {
       async run(input, context) {
         const { sessionId, modelRef, maxSteps, buildSystemPrompt } = context
+        // 本会话的模型日志：本轮所有模型 HTTP 调用写 http.log，body/解码结果写 model.log。
+        const logs = sessionManager.modelCallLogs(sessionId)
         // 本轮会话身份在 run 开始时冻结：后台运行期间用户可能切走，不能再读 active。
         const session = sessionManager.sessionOf(sessionId)
         const agentId = await sessionManager.getAgentId(sessionId)
@@ -130,22 +132,29 @@ export const raLoopPlugin: PluginObject = {
             const events = session.events()
             const remainingSteps = maxSteps - step + 1
             const isFinalStep = remainingSteps === 1
+            // 收尾回合硬禁工具：API 侧仍下发已激活工具集（含 query_capabilities，非空，保证 tool_choice 合法），
+            // 靠 tool_choice:'none' 在采样侧拦截；prompt 侧 callable 置空，保持「本次不提供工具」的诚实声明。
+            const toolsForbidden = isFinalStep
 
             // 本会话已激活的工具（事件投影，累积）；与启用注册表取交集，排除已在 favorite 的。
             const discovered = projectDiscovered(events)
             const favoriteTools = allTools.filter((t) => favoriteToolNames.has(t.name))
             const discoveredTools = allTools.filter((t) => discovered.has(t.name) && !favoriteToolNames.has(t.name))
-            const sendList = isFinalStep ? [] : [...favoriteTools, ...discoveredTools].slice(0, MAX_SEND_TOOLS)
+            const sendList = [...favoriteTools, ...discoveredTools].slice(0, MAX_SEND_TOOLS)
+            const callable = toolsForbidden ? [] : sendList
+            const toolChoice: 'none' | 'auto' = toolsForbidden ? 'none' : 'auto'
             const sentNames = new Set(sendList.map((t) => t.name))
 
             // A 方案：static + dynamic 并入一条 system 消息，置于历史之前。
             const history = toChatMessages(events, imageEmbeds)
-            const prompt = buildSystemPrompt?.({ callable: sendList, catalog: allTools, maxSteps, remainingSteps })
+            const prompt = buildSystemPrompt?.({ callable, catalog: allTools, maxSteps })
             const messages: ChatMessage[] = prompt === undefined
               ? history
               : [{ role: 'system', content: `${prompt.static}\n\n${prompt.dynamic}` }, ...history]
 
             runHandle.update(step, { phase: 'thinking' })
+
+            // 调用model
             const result: LLMResult = await llmService.chat({
               messages,
               tools: sendList.map((t) => ({
@@ -153,9 +162,12 @@ export const raLoopPlugin: PluginObject = {
                 description: t.description,
                 parameters: t.parameters,
               })),
+              toolChoice,
               modelRef,
               // 取消要连模型请求一起中止，否则停止后仍在等响应。
               signal: runHandle.signal,
+              // 模型 HTTP 调用归到本会话 http.log，body/结果归 model.log。
+              logs,
             })
 
             if (result.kind === 'text') {
@@ -164,6 +176,7 @@ export const raLoopPlugin: PluginObject = {
                 step,
                 type: 'assistant/message',
                 text: result.text,
+                textRole: 'answer',
                 ...(reasoning !== undefined ? { reasoning } : {}),
                 ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
               })
@@ -180,12 +193,14 @@ export const raLoopPlugin: PluginObject = {
                 step,
                 type: 'assistant/message',
                 text: preamble,
+                // 收尾步模型仍调用工具属违约，此时这段前言就是本轮答复（见下方的 max-steps 分支）。
+                textRole: isFinalStep ? 'answer' : 'process',
                 ...(reasoning !== undefined ? { reasoning } : {}),
                 ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
               })
             }
 
-            // 收尾请求没有工具可调，模型仍返回调用属于违约。这些调用不记录：
+            // 收尾回合已用 tool_choice:none 禁工具，模型仍返回调用属于违约。这些调用不记录：
             // 记了就必须配对 tool/result，而伪造一条「未执行」的结果会让模型读到一次并不存在的执行。
             // 已经记录的前言仍是本轮答复，用户不会只看到一句中止通知。
             if (isFinalStep) {

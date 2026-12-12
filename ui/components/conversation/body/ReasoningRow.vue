@@ -13,6 +13,8 @@ const cache = new Map<string, string>()
 const props = defineProps<{
   sessionId: string | null
   seq: number
+  /** 展示名；过程步默认「思考」，计划块传「规划思路」以区分。 */
+  label?: string
 }>()
 
 const text = ref<string | null>(cache.get(cacheKey()) ?? null)
@@ -51,7 +53,7 @@ function onToggle(event: Event): void {
   <details class="reasoning" @toggle="onToggle">
     <summary>
       <span class="chev" aria-hidden="true">›</span>
-      <span class="label">思考</span>
+      <span class="label">{{ label ?? '思考' }}</span>
     </summary>
     <pre v-if="text !== null" class="full">{{ text }}</pre>
     <p v-else-if="loading" class="hint">读取中…</p>

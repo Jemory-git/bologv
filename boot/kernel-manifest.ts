@@ -2,17 +2,17 @@
  * 内核装配清单：项目、会话、模型、工具、日志、循环与 agent 注册表插件，属于应用而非某个 agent。
  *
  * 所有已实现的 loop 插件都装进来——循环无状态，一个实例可服务同 kind 的所有 agent；
- * agent 只声明 loopKind，由组合根从注册表取用。新增循环 = 这里加一个插件。
+ * executor agent 声明 loopKind，由 dispatch 从注册表取用。新增循环 = 这里加一个插件。
  */
 
 import { mainPluginsPlugin } from '@pkg/main-plugins'
 import { logPlugin } from '@pkg/log'
-import { loopRegistryPlugin, raLoopPlugin, runsPlugin } from '@pkg/loop'
+import { loopRegistryPlugin, paeLoopPlugin, raLoopPlugin, runsPlugin } from '@pkg/loop'
 import { plugin as languagePlugin } from '@pkg/models/language'
 import { plugin as imagePlugin } from '@pkg/models/image'
 import { projectManagerPlugin } from '@pkg/projects'
 import { checkpointPlugin, sessionManagerPlugin, sessionProjectPlugin } from '@pkg/session'
-import { AGENTS, agentRegistryPlugin, sharedSkillSources } from '@pkg/agents'
+import { AGENTS, agentRegistryPlugin, dispatchPlugin, sharedSkillSources } from '@pkg/agents'
 import { toolManagerPlugin } from '@pkg/tools'
 import { skillsPlugin } from '@pkg/skills'
 
@@ -41,6 +41,8 @@ export interface KernelManifestOptions {
   getVendors: () => Promise<Vendor[]>
   /** 生效模型偏好读取器；图片分发器用它解析默认模型与默认参数。 */
   getModelPreferences: () => Promise<ModelPreferences>
+  /** 语言默认模型解析器；dispatch 子会话与 chat 路由共用同一份模型偏好。 */
+  resolveModelRef: () => Promise<string | undefined>
   /** 图片内嵌解析器；循环不直接触碰文件系统。 */
   resolveImageEmbeds: ImageEmbedResolver
   /** tools.json 内容；boot 时读一次。 */
@@ -62,7 +64,7 @@ export interface KernelManifestOptions {
  * 因此任意排列都不会改变加载结果。
  */
 export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
-  const { sessionsRoot, logsDir, projectsFile, defaultProjectDir, getVendors, getModelPreferences, resolveImageEmbeds, toolSettings, referenceReader, systemInfo, readUserSkills, saveUserSkill, removeUserSkill } = options
+  const { sessionsRoot, logsDir, projectsFile, defaultProjectDir, getVendors, getModelPreferences, resolveModelRef, resolveImageEmbeds, toolSettings, referenceReader, systemInfo, readUserSkills, saveUserSkill, removeUserSkill } = options
 
   // 聚合各 agent 声明的私有内置 skill 源（按 agentId 分组）；公共内置源直接取自 shared。
   // skills 包不能 import agents（会成环），因此由组合根在编译期静态聚合后经 config 注入。
@@ -109,7 +111,10 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
     },
     // agent 注册表：把静态定义与 skill 目录绑成运行期视图；workingDir 由 chat 路由按会话传入。
     { plugin: agentRegistryPlugin, config: {} },
-    // 已实现的循环全部装入注册表；agent 按 loopKind 取用。
+    // 执行器委托：dispatch_agent 的能力实现；子会话与父会话共用语言默认模型。
+    { plugin: dispatchPlugin, config: { resolveModelRef } },
+    // 已实现的循环全部装入注册表；executor agent 按 loopKind 取用。
     { plugin: raLoopPlugin, config: { resolveImageEmbeds } },
+    { plugin: paeLoopPlugin, config: { resolveImageEmbeds } },
   ]
 }

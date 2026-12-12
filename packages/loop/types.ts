@@ -1,7 +1,7 @@
 /**
  * 循环（loop）的类型词汇与对外契约。
  *
- * 循环是「如何编排模型请求与工具调用」的策略层：ReAct、plan-execute 只是同一契约下的
+ * 循环是「如何编排模型请求与工具调用」的策略层：ReAct、plan-and-execute 只是同一契约下的
  * 不同实现，共用会话、工具、模型、检查点这些共享层。投影也归各循环自己所有——
  * 同一份事件日志，不同循环可投影成不同形状的模型上下文。
  *
@@ -39,17 +39,43 @@ export type ImageEmbedResolver = (
 ) => Promise<ImageEmbedParts>
 
 /**
+ * plan-and-execute 的三阶段：规划无工具、执行有工具、汇总无工具。
+ * 只用于 prompt 的阶段指令与运行态，不是事件字段（事件只记 assistant/message 的 role）。
+ */
+export type PlanPhase = 'planning' | 'executing' | 'summarizing'
+
+/**
+ * plan-and-execute 专属的 prompt 事实注入：循环（生产方）与 agent prompt（消费方）共用同一份形状，
+ * 杜绝两边各声明一份后漂移——一旦漂移，chat 路由的 ...input 展开会在运行时静默丢字段，
+ * 表现为「循环以为传了、prompt 以为没传」，正是本会话修过的同一类脱节。
+ *
+ * 仅当循环是 PAE 时才存在；ReAct 传 undefined，prompt 侧据此跳过阶段指令。
+ */
+export interface PromptPlanContext {
+  /** PAE 三阶段：规划无工具、执行有工具、汇总无工具。 */
+  phase: PlanPhase
+  /** 计划总项数（规划未知时为 0）。 */
+  totalItems: number
+  /** 执行阶段：当前执行项在计划中的序号（从 1 开始）；规划/汇总阶段为 0。 */
+  currentIndex: number
+  /** 执行阶段：当前执行项的标题（短标签）。 */
+  currentTitle?: string
+  /** 执行阶段：当前执行项的目标（模型据此聚焦交付，不只看短标题）。 */
+  currentGoal?: string
+}
+
+/**
  * System prompt 构建器：由组合根注入，返回 static / dynamic 两部分；未注入则不产生 system 消息。
  * 两部分分开返回，为未来调整 dynamic 的摆放位置（如移到历史之后）留接缝。
- * 入参同时给「本轮已下发的工具」「全部已启用工具」、请求次数上限与剩余次数，
- * 供 prompt 声明可调用边界、预算进度与收尾要求——预算状态每请求变化，归 dynamic。
+ * 入参给「本次请求已下发的工具」「全部已启用工具」与请求次数上限。
+ * 「本次能不能调工具」只由 callable 表达——不另传步数/收尾标志：循环随时可能撤工具
+ * （规划/汇总等收尾请求），一旦 prompt 自己按步数推断，就会出现「允许调但没有工具定义」。
  */
 export type SystemPromptBuilder = (input: {
   callable: readonly Tool[]
   catalog: readonly Tool[]
   maxSteps: number
-  /** 本轮剩余请求次数（含本次）；1 表示这是最后一次请求，不提供任何工具。 */
-  remainingSteps: number
+  plan?: PromptPlanContext
 }) => {
   static: string
   dynamic: string
@@ -79,12 +105,12 @@ export interface LoopService {
 }
 
 /** 循环类型：注册表的键，也是 agent 声明「用哪种编排」的标识。 */
-export type LoopKind = 'react' | 'plan-execute'
+export type LoopKind = 'react' | 'plan-and-execute'
 
 /** ReAct 循环的 kind。 */
 export const RA_LOOP_KIND: LoopKind = 'react'
-/** plan-execute 循环的 kind。 */
-export const PE_LOOP_KIND: LoopKind = 'plan-execute'
+/** plan-and-execute 循环的 kind。 */
+export const PAE_LOOP_KIND: LoopKind = 'plan-and-execute'
 
 /**
  * 循环注册表：每种编排范式注册一个实例，组合根按 kind 取用。
@@ -133,6 +159,19 @@ export interface RunStatus {
     detail?: string
   }
   /**
+   * plan-and-execute 专属运行态：叠加在 phase 之上，告知 UI 「循环正在规划 / 执行第几项 / 汇总」。
+   * ReAct 循环永远不填这个字段，UI 按需检测。
+   */
+  plan?: {
+    phase: PlanPhase
+    /** 执行阶段：当前项在计划中的序号（从 1 开始）；规划/汇总阶段缺省。 */
+    currentIndex?: number
+    currentItemId?: string
+    currentTitle?: string
+    doneCount: number
+    totalCount: number
+  }
+  /**
    * 当前动作的进度。ratio 只在同一 activity 内有意义：多阶段工具（下载→解压→校验）
    * 每阶段各自从 0 开始，UI 不得假设全程单调递增；完成与否以工具返回为准，不看 ratio。
    */
@@ -146,6 +185,7 @@ export interface RunStatusPatch {
   phase: RunPhase
   tool?: RunStatus['tool']
   progress?: ToolProgress
+  plan?: RunStatus['plan']
 }
 
 /** 一次运行的句柄：状态更新与收尾都收敛在这里，调用方不自己拼快照。 */

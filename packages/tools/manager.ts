@@ -20,8 +20,9 @@
  *   - settings：tools.json 的内容（enabled / favorite）
  *   - getModels：模型配置读取器，供 ctx.pickModel 按请求时点取最新配置
  *   - referenceReader / systemInfo：boot 构造的闭包与快照
- * 工作目录、hasReadFile 与 skills 不走 config：它们是 Cordis 服务，由 inject + ctx.require 获取
- * （沙箱根来自 session-project，已读挡板来自 sessionManager，skills 是跨 prompt / load_skill / HTTP 共享的单例）。
+ * 工作目录、hasReadFile、skills 与 dispatch 不走 config：它们是 Cordis 服务，由 inject + ctx.require 获取
+ * （沙箱根来自 session-project，已读挡板来自 sessionManager，skills 是跨 prompt / load_skill / HTTP 共享的单例，
+ * dispatch 是 agents 域提供的执行器委托能力）。
  */
 
 import type { PluginObject } from '@pkg/cordis'
@@ -36,6 +37,7 @@ import { discoverTools } from './discover.ts'
 import { buildFsApi, buildShellApi } from './factory.ts'
 import { buildScratchApi } from './scratch.ts'
 import type {
+  DispatchApi,
   ModelRequirement,
   ReferenceReaderApi,
   SystemInfo,
@@ -48,6 +50,7 @@ import type {
   ToolSettings,
 } from './types.ts'
 import {
+  DISPATCH_SERVICE_NAME,
   TOOL_CATALOG_SERVICE_NAME,
   TOOL_MANAGER_SERVICE_NAME,
   TOOL_REGISTRY_SERVICE_NAME,
@@ -64,7 +67,7 @@ interface ManagerConfig {
 
 export const toolManagerPlugin: PluginObject = {
   name: 'tool-manager',
-  inject: [LLM_SERVICE_NAME, LIM_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME, SKILL_CATALOG_SERVICE_NAME],
+  inject: [LLM_SERVICE_NAME, LIM_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME, SKILL_CATALOG_SERVICE_NAME, DISPATCH_SERVICE_NAME],
   async apply(ctx, rawConfig) {
     const config = (rawConfig ?? {}) as ManagerConfig
     const llm = ctx.require<LLMService>(LLM_SERVICE_NAME)
@@ -76,6 +79,8 @@ export const toolManagerPlugin: PluginObject = {
     const sessionProject = ctx.require<SessionProjectService>(SESSION_PROJECT_SERVICE_NAME)
     // skill 目录：与 prompt 构建、HTTP 共用同一份单例；外置 skill reload 后这里即刻可见。
     const skills = ctx.require<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME)
+    // 执行器委托：dispatch_agent 据此渲染目录并转发运行；实现归 agents 域（dispatchPlugin）。
+    const dispatch = ctx.require<DispatchApi>(DISPATCH_SERVICE_NAME)
 
     // 会话派生能力的解析器：一律按 sessionId，绝不读「当前活跃会话」。
     const resolveProjectDir = (sessionId: string): Promise<string> =>
@@ -147,6 +152,8 @@ export const toolManagerPlugin: PluginObject = {
       const runCtx: ToolRunContext = {
         llm,
         lim,
+        // 本会话模型日志：工具内部调 llm / lim 时透传两路句柄（http 写 http.log，model 写 model.log）。
+        logs: sessionManager.modelCallLogs(sessionId),
         fs: buildFsApi(() => resolveProjectDir(sessionId), projectDir),
         // shell 与 scratch 共用同一解析器：命令里的 BLG_SCRATCH_DIR 始终指向本 run 的会话暂存目录。
         shell: config.enableShell === true
@@ -162,6 +169,7 @@ export const toolManagerPlugin: PluginObject = {
         // 与 fs / shell 同一个解析器：报告给模型的目录必须就是工具实际生效的目录。
         workingDir: () => resolveProjectDir(sessionId),
         skills,
+        dispatch,
       }
 
       for (const factory of factories) sessionTools.push(factory(runCtx))
@@ -177,6 +185,8 @@ export const toolManagerPlugin: PluginObject = {
       referenceReader: config.referenceReader,
       systemInfo: config.systemInfo,
       skills,
+      // dispatch_agent 的 description 在构造时渲染执行器目录，元信息实例同样需要。
+      dispatch,
     }
 
     for (const factory of factories) discovered.push(factory(metaCtx))

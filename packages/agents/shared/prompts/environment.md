@@ -6,6 +6,3 @@
 ## 项目和工作目录
 - 项目：{{projectName}}
 - 工作目录：{{workingDir}}
-
-## 是否最后一步
-- {{isFinalStep}}

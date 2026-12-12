@@ -76,14 +76,18 @@ export const anthropic: ProtocolAdapter = {
       if (blocks.length > 0) messages.push({ role: 'assistant', content: blocks })
     }
 
+    const tools = request.tools.length > 0
+      ? request.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
+      : undefined
     return {
       model: modelId,
       max_tokens: MAX_TOKENS,
       system: system === '' ? undefined : system,
       messages,
-      tools: request.tools.length > 0
-        ? request.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
-        : undefined,
+      // Anthropic 用 {type:'none'} 形态；只在 tools 非空时下发。
+      ...(tools !== undefined
+        ? { tools, tool_choice: request.toolChoice === 'none' ? { type: 'none' } : { type: 'auto' } }
+        : {}),
     }
   },
 

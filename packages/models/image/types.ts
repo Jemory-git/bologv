@@ -9,6 +9,7 @@
  * 调用参数形状复用 ImageParams；省略时由分发器补上「图片类别」的全局默认值。
  */
 
+import type { ModelCallLogs } from '@pkg/log/types.ts'
 import type { ImageParams } from '../params.ts'
 import type { ModelRef } from '../types.ts'
 
@@ -25,6 +26,12 @@ export interface ImageGenRequest extends ImageParams {
   prompt: string
   /** 参考图（图生图）；不支持参考图的协议会明确报错。 */
   images?: ImageInput[]
+  /**
+   * 模型调用日志：由调用方（持有 session 上下文）注入两路句柄——
+   * http 写 HTTP 调用记录，model 写 generate 元信息；不传则两路都不记。
+   * 图片分发器不自行取全局 logger，不回退到 app.log。
+   */
+  logs?: ModelCallLogs
 }
 
 /** 单张生成图：url 与 base64 数据至少居其一，其余为可选元信息。 */

@@ -72,19 +72,21 @@ export const openaiResponses: ProtocolAdapter = {
       }
     }
 
+    const tools = request.tools.length > 0
+      ? request.tools.map((t) => ({
+          type: 'function',
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+          strict: false,
+        }))
+      : undefined
     return {
       model: modelId,
       input,
       instructions: instructions === '' ? undefined : instructions,
-      tools: request.tools.length > 0
-        ? request.tools.map((t) => ({
-            type: 'function',
-            name: t.name,
-            description: t.description,
-            parameters: t.parameters,
-            strict: false,
-          }))
-        : undefined,
+      // tool_choice 只在 tools 非空时下发；禁工具回合靠 'none' 硬约束。
+      ...(tools !== undefined ? { tools, tool_choice: request.toolChoice ?? 'auto' } : {}),
       store: false,
     }
   },

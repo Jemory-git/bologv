@@ -2,5 +2,6 @@
 import type { AgentDefinition } from './types.ts'
 import { assistantAgent } from './assistant/index.ts'
 import { designerAgent } from './designer/index.ts'
+import { researcherAgent } from './researcher/index.ts'
 
-export const AGENTS: readonly AgentDefinition[] = [assistantAgent, designerAgent]
+export const AGENTS: readonly AgentDefinition[] = [assistantAgent, designerAgent, researcherAgent]

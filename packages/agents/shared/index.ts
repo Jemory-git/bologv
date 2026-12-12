@@ -1,4 +1,5 @@
-/** 共享 .md prompts：所有 agent 共用的规则、工具约束、环境信息、目录模板。 */
+/** 共享 .md prompts：所有 agent 共用的宪法、规则、工具约束、环境信息、目录模板。 */
+export { default as constitution } from './prompts/constitution.md'
 export { default as rules } from './prompts/rules.md'
 export { default as toolPolicy } from './prompts/tool-policy.md'
 export { default as environment } from './prompts/environment.md'

@@ -8,18 +8,12 @@
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { readSessionMeta } from './meta.ts'
+import { readSessionMeta, type SessionMeta } from './meta.ts'
 import { LOG_FILE_NAME, parseLog } from './stores/jsonl.ts'
 import type { SessionEvent, SessionFacts } from './types.ts'
 
-/** 从事件数组推导摘要事实；title / agentId / projectId 由调用方提供（取自 meta）。 */
-export function factsFromEvents(
-  id: string,
-  events: readonly SessionEvent[],
-  title: string | null,
-  agentId: string,
-  projectId: string,
-): SessionFacts {
+/** 从事件数组推导摘要事实；身份字段（title / agentId / projectId / parentId）取自 meta。 */
+export function factsFromEvents(id: string, events: readonly SessionEvent[], meta: SessionMeta): SessionFacts {
   let firstUserText: string | null = null
   let lastPreview = ''
   let lastActive = 0
@@ -34,7 +28,17 @@ export function factsFromEvents(
     }
   }
 
-  return { id, title, agentId, projectId, firstUserText, lastPreview, lastActive }
+  const title = typeof meta.title === 'string' && meta.title.trim() !== '' ? meta.title : null
+  return {
+    id,
+    title,
+    agentId: meta.agentId,
+    projectId: meta.projectId,
+    parentId: meta.parentId ?? null,
+    firstUserText,
+    lastPreview,
+    lastActive,
+  }
 }
 
 /** 只读读取整个日志；文件不存在时返回空数组。不持锁。 */
@@ -50,6 +54,5 @@ export async function readSessionFacts(root: string, id: string): Promise<Sessio
     readLogEvents(root, id),
   ])
   if (meta === null) throw new Error(`会话「${id}」缺少有效的 meta.json`)
-  const title = typeof meta.title === 'string' && meta.title.trim() !== '' ? meta.title : null
-  return factsFromEvents(id, events, title, meta.agentId, meta.projectId)
+  return factsFromEvents(id, events, meta)
 }

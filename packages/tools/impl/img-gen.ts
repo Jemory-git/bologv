@@ -75,7 +75,7 @@ export const generateImage: ToolFactory = (ctx) => ({
 
     const lim = ctx.lim
     const request = (images: ImageInput[]): Promise<ImageGenResult> =>
-      lim.generate({ prompt, size, watermark, ...(images.length > 0 ? { images } : {}) })
+      lim.generate({ prompt, size, watermark, logs: ctx.logs, ...(images.length > 0 ? { images } : {}) })
 
     let result: ImageGenResult
     /** 成功结果前的提示：说明本次发生了 URL→本地切换，避免模型下一轮继续拿失效链接重试。 */

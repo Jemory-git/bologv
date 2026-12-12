@@ -12,7 +12,7 @@ import { PROJECT_SERVICE_NAME } from '@pkg/projects'
 import { LOOP_REGISTRY_SERVICE_NAME, RUNS_SERVICE_NAME } from '@pkg/loop'
 import { LOG_SERVICE_NAME } from '@pkg/log'
 import { AGENT_REGISTRY_SERVICE_NAME } from '@pkg/agents'
-import { loadModelPreferences, loadModels, loadToolSettings } from '../service/storage/index.ts'
+import { loadModelPreferences, loadModels, loadToolSettings, resolveDefaultModelRef } from '../service/storage/index.ts'
 import { readUserSkills, removeUserSkill, writeUserSkill } from '../service/storage/skills.ts'
 import { APP_PATHS } from '../service/paths.ts'
 import { resolveImageEmbeds } from '../service/references/image-embed.ts'
@@ -111,6 +111,7 @@ async function doBoot(): Promise<Booted> {
       defaultProjectDir: APP_PATHS.defaultProjectDir,
       getVendors: loadModels,
       getModelPreferences: loadModelPreferences,
+      resolveModelRef: () => resolveDefaultModelRef('language'),
       resolveImageEmbeds,
       toolSettings,
       referenceReader,

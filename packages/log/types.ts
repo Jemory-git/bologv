@@ -29,10 +29,32 @@ export interface ScopedLog {
   error(message: string, data?: LogData): void
 }
 
+/**
+ * 一次模型调用的两路日志句柄，按会话归文件，职责分离：
+ *   - http  → fetch 层消费，写 <sessionDir>/http.log：method / url / 耗时 / 20 字符预览
+ *   - model → 分发器消费，写 <sessionDir>/model.log：请求 body 与解码结果（base64 折叠）
+ *
+ * 两路都随会话实例生命周期关闭；日志插件缺失时由调用方填 no-op 句柄，模型调用照常进行。
+ */
+export interface ModelCallLogs {
+  http: ScopedLog
+  model: ScopedLog
+}
+
 /** 日志服务：唯一对外的能力入口。 */
 export interface LogService {
-  /** 取某个作用域的句柄；同名多次获取得到等价句柄，不共享可变状态。 */
+  /** 取某个作用域的句柄，写到全局 app.log；同名多次获取得到等价句柄，不共享可变状态。 */
   logger(name: string): ScopedLog
+  /**
+   * 取写到指定文件的句柄；同一文件复用同一写流（惰性打开），作用域在获取时绑定。
+   * 用于会话级日志——模型调用按 session 归文件，不进全局 app.log。
+   */
+  fileLogger(filePath: string, name: string): ScopedLog
+  /**
+   * 关闭指定文件的写流并移出缓存；未打开时为 no-op。
+   * 会话实例销毁 / 删除 / 应用退出前必须调用，否则 Windows 删目录会被占用句柄挡住。
+   */
+  close(filePath: string): Promise<void>
 }
 
 export const LOG_SERVICE_NAME = 'log'

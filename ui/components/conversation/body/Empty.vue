@@ -26,10 +26,6 @@ const selectedId = computed(() => chat.draftAgentId ?? agents.defaultAgent?.id ?
 function selectAgent(id: string): void {
   chat.setDraftAgent(id)
 }
-
-function loopLabel(kind: string): string {
-  return kind === 'react' ? 'ReAct' : 'plan-execute'
-}
 </script>
 
 <template>
@@ -43,15 +39,12 @@ function loopLabel(kind: string): string {
       <span v-if="projectDir !== ''" class="project-dir">{{ projectDir }}</span>
     </div>
 
-    <div v-if="agents.items.length > 0" class="agents" role="radiogroup" aria-label="选择 agent">
-      <button v-for="agent in agents.items" :key="agent.id" type="button" class="agent"
+    <div v-if="agents.conversations.length > 0" class="agents" role="radiogroup" aria-label="选择 agent">
+      <button v-for="agent in agents.conversations" :key="agent.id" type="button" class="agent"
         :class="{ selected: agent.id === selectedId }" role="radio" :aria-checked="agent.id === selectedId"
         @click="selectAgent(agent.id)">
         <span class="agent-name">{{ agent.name }}</span>
-        <span class="agent-meta">
-          {{ loopLabel(agent.loopKind) }}
-          <template v-if="agent.id === agents.defaultAgent?.id"> · 默认</template>
-        </span>
+        <span v-if="agent.id === agents.defaultAgent?.id" class="agent-meta">默认</span>
       </button>
     </div>
 

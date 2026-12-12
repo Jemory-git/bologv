@@ -20,6 +20,7 @@
 
 import Router from '@koa/router'
 import { join } from 'node:path'
+import { RA_LOOP_KIND } from '@pkg/loop'
 import { ModelNotFoundError } from '@pkg/models'
 import { isValidSessionId } from '@pkg/session'
 import type { Booted } from '../context.ts'
@@ -53,12 +54,14 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     const sessionId = String(body.sessionId ?? '').trim()
     if (!isValidSessionId(sessionId)) throw new ValidationError('无效的会话标识')
 
-    // 会话绑定 agent：解析出本次运行使用的 agent 与循环实例。
+    // 对话入口固定 ReAct 基座：executor agent 不直接面向用户，只能被 dispatch_agent 委托。
     const agentId = await booted.sessionManager.getAgentId(sessionId)
     const agent = booted.agents.get(agentId)
-    if (agent === undefined) throw new ValidationError(`未知的 agent：${agentId}`)
-    const loop = booted.loops.get(agent.definition.loopKind)
-    if (loop === undefined) throw new Error(`agent「${agentId}」使用的循环「${agent.definition.loopKind}」未注册`)
+    if (agent === undefined || agent.definition.role !== 'conversation') {
+      throw new ValidationError(`会话绑定的 agent 不能发起对话：${agentId}`)
+    }
+    const loop = booted.loops.get(RA_LOOP_KIND)
+    if (loop === undefined) throw new Error('ReAct 循环未注册')
 
     if (booted.sessionManager.isRunning(sessionId)) {
       throw new ConflictError('当前会话已有任务在运行中')

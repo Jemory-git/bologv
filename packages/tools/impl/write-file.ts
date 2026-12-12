@@ -3,6 +3,7 @@
  *
  * 覆盖保护：文件已存在时必须先用 read_file 读过它，否则拒绝。
  * 读取记录由 toolManager 从 sessionManager 服务取的 hasReadFile 提供（源自本会话事件日志），工具层不持有会话状态。
+ * 该挡板仅约束 write_file 自身，是工具级防误操作，非全局硬约束；shell_exec / scratch 写同一路径不受其限制。
  */
 
 import { resolve } from 'node:path'

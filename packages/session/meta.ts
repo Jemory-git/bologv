@@ -15,6 +15,8 @@ export interface SessionMeta {
   agentId: string
   /** 所属项目 id；创建会话时写入，之后不变。必需字段，缺失即视为损坏。 */
   projectId: string
+  /** 父会话 id：dispatch 产生的子会话记录它；顶层会话无此字段。 */
+  parentId?: string
 }
 
 function metaPath(root: string, id: string): string {
@@ -31,6 +33,7 @@ export async function readSessionMeta(root: string, id: string): Promise<Session
       projectId: raw.projectId,
     }
     if (raw.title !== undefined) meta.title = raw.title
+    if (typeof raw.parentId === 'string' && raw.parentId !== '') meta.parentId = raw.parentId
     return meta
   } catch {
     return null

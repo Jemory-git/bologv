@@ -67,6 +67,7 @@ export const understandImage: ToolFactory = (ctx) => ({
         messages: [{ role: 'user', content: [image, { type: 'text', text: question }] }],
         tools: [],
         modelRef,
+        logs: ctx.logs,
       })
 
     // 有链接就先用链接：省一次本地读取与 base64 上传。

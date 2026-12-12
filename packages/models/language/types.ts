@@ -5,6 +5,7 @@
  * 纯类型 + 常量，不得引入 node-only 模块（UI 侧也消费这份）。
  */
 
+import type { ModelCallLogs } from '@pkg/log/types.ts'
 import type { LangProtocol, ModelRef } from '../types.ts'
 
 // —— 聊天契约 ——
@@ -69,12 +70,26 @@ export interface ChatRequest {
   messages: ChatMessage[]
   tools: ToolSpec[]
   /**
+   * 本轮是否允许模型调用工具：'auto' 由模型决定（默认），'none' 硬约束只生成文本。
+   *
+   * 比「tools 置空」更强：空 tools 只是「没有工具可选」，模型仍可能把调用写进正文
+   * （如 DeepSeek 的 DSML 标记）；'none' 在采样侧拦截，模型不会产出调用。
+   * 仅在 tools 非空时下发给端点——OpenAI 规范要求 tool_choice 必须伴随 tools。
+   */
+  toolChoice?: 'none' | 'auto'
+  /**
    * 配置模型引用（ModelDef.id）。
    * 主对话链路由服务端解析语言默认模型后填入；工具等内部调用可自行指定。
    */
   modelRef: ModelRef
   /** 本轮的取消信号：用户取消时中止 HTTP 请求，而不是继续等模型响应。 */
   signal?: AbortSignal
+  /**
+   * 模型调用日志：由调用方（持有 session 上下文）注入两路句柄——
+   * http 写 HTTP 调用记录，model 写请求 body 与解码结果；不传则两路都不记。
+   * 语言分发器不自行取全局 logger，不回退到 app.log。
+   */
+  logs?: ModelCallLogs
 }
 
 export type LLMResult =

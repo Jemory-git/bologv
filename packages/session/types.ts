@@ -8,6 +8,7 @@
  * SessionManager 是唯一挂进 Cordis 的服务，负责按 id 产生 / 缓存 / 切换活跃会话。
  */
 
+import type { ModelCallLogs, ScopedLog } from '@pkg/log/types.ts'
 import type { ProviderState } from '@pkg/models/language/types.ts'
 import type { ReferenceMeta } from './references.ts'
 
@@ -33,6 +34,7 @@ export type SessionPayload =
     }
   | ModelPayload
   | RunPayload
+  | PlanPayload
 
 /**
  * 思考摘要：全文单独落在会话目录的 reasoning/ 下，事件里只保留展示所需的最小信息。
@@ -45,11 +47,25 @@ export interface ReasoningMeta {
   preview: string
 }
 
+/**
+ * 这条 assistant 文本在本轮对话里的语义：交付给用户的答复，还是过程旁白。
+ * 由产生它的循环在落盘时声明。
+ *
+ * answer  —— 交付给用户的答复：ReAct 的收尾文本、PAE 规划阶段的直接答复与汇总答复
+ * process —— 过程文本：调用前的说明、PAE 项内的纯文本收尾
+ *
+ * UI 与历史投影据此判定答案，不再靠「轮内最后一个无工具调用的 step」这类位置推断——
+ * 位置假设对一种循环成立、换一种循环就失准，还难以测试。
+ */
+export type AssistantTextRole = 'answer' | 'process'
+
 /** 一次模型请求产生的事件：回复、工具调用与回灌结果，都带该请求的步号（从 1 开始）。 */
 type ModelPayload = { step: number } & (
   | {
       type: 'assistant/message'
       text: string
+      /** 该文本的语义。必填：产生方最清楚它是不是答复，缺省值只会把判定推回给消费方。 */
+      textRole: AssistantTextRole
       /** 思考摘要；全文按 turn/step 存于 reasoning/ 目录，按需读取。 */
       reasoning?: ReasoningMeta
       /** 推理信封：原样持久化，投影原样回传；工具轮可为空文本仅携带信封。 */
@@ -71,6 +87,50 @@ type RunPayload = {
   reason: 'max-steps' | 'user-abort'
   text: string
 }
+
+/**
+ * plan-and-execute 循环的编排事实：计划的创建、项的执行状态迁移、以及整体中止。
+ *
+ * 与 ModelPayload 不同——PlanPayload 不参与模型历史投影，只描述循环自身的编排行为。
+ * 其中 plan/created 直接来自规划请求，所以携带该请求的 step 与思考摘要（全文按 turn/step 落盘）；
+ * 其余三项只通过事件顺序定位（和 user/message / run/aborted 同性质），不带 step 编号。
+ *
+ * 四项事件：
+ *   plan/created      规划产出：全量快照，天然幂等（重放时按最后一条为准）
+ *   plan/item-started 开始执行某一项
+ *   plan/item-finished 某一项结束；status 二值，失败时 reason 给出模型可读原因
+ *   plan/aborted      计划整体中止：前置失败阻塞、循环依赖或预算耗尽，剩项不再执行
+ *
+ * 串行版本：dependencies 退化到线性，每项依赖上一项；留字段是为了未来并行演进。
+ * done 项的结论文本就写在 item-finished.conclusion 上（显式事实），不依赖扫描区间内最后一条
+ * assistant/message 来推断——那是隐式的、位置敏感的，容易被区间末尾的非结论文本污染。
+ */
+export type PlanPayload =
+  | {
+      type: 'plan/created'
+      /** 规划请求在本轮的步号；读取思考全文时需要它定位 reasoning/<turn>-<step>.txt。 */
+      step: number
+      items: { id: string; title: string; goal: string; dependencies: string[] }[]
+      /** 规划请求的思考摘要；全文按需读取。 */
+      reasoning?: ReasoningMeta
+    }
+  | {
+      type: 'plan/item-started'
+      itemId: string
+    }
+  | {
+      type: 'plan/item-finished'
+      itemId: string
+      status: 'done' | 'failed'
+      /** 仅 done 项有值：该项的结论文本（模型收尾时的纯文本）。 */
+      conclusion?: string
+      reason?: string
+    }
+  | {
+      type: 'plan/aborted'
+      reason: 'dependency-failed' | 'deadlock' | 'budget-exhausted' | 'user-abort'
+      text: string
+    }
 
 /**
  * append 的输入 = 轮次 + 载荷。
@@ -124,6 +184,8 @@ export interface SessionFacts {
   agentId: string
   /** 所属项目 id；会话身份的一部分，创建时确定，之后不变。 */
   projectId: string
+  /** 父会话 id；顶层会话为 null。子会话不进会话列表，只供下钻与级联删除。 */
+  parentId: string | null
   /** meta.json 中的用户标题；未重命名为 null。 */
   title: string | null
   /** 首条用户消息原文；没有用户消息时为 null。 */
@@ -156,12 +218,14 @@ export interface SessionManager {
   summarize(id: string): Promise<SessionFacts>
   /** 只读事件：有驻留实例时返回内存视图，否则直接读日志（不创建实例、不持锁）。 */
   readEvents(id: string): Promise<readonly SessionEvent[]>
-  /** 创建新会话：生成唯一 id，并绑定所属 agent 与项目。 */
-  create(agentId: string, projectId: string): Promise<{ id: string; session: Session }>
+  /** 创建新会话：生成唯一 id，并绑定所属 agent 与项目；opts.parentId 标记 dispatch 产生的子会话。 */
+  create(agentId: string, projectId: string, opts?: { parentId?: string }): Promise<{ id: string; session: Session }>
   /** 读取会话所属 agent；缺失视为数据损坏并抛错。 */
   getAgentId(id: string): Promise<string>
   /** 读取会话所属项目 id；meta 缺失或损坏视为数据损坏并抛错（与 getAgentId 对称）。 */
   getProjectId(id: string): Promise<string>
+  /** 读取会话的父会话 id；顶层会话返回 null。meta 缺失或损坏视为数据损坏并抛错。 */
+  getParentId(id: string): Promise<string | null>
   /**
    * 列出属于指定项目的会话 id。
    *
@@ -175,6 +239,13 @@ export interface SessionManager {
    * 不污染仓库；删除会话时随会话目录一并清理。按需创建，未使用过就没有空目录。
    */
   ensureScratchDir(id: string): Promise<string>
+  /**
+   * 取本会话一次模型调用的两路日志句柄，与事件日志 v1.jsonl 同目录（NDJSON）：
+   *   - http.log  作用域 'http'：fetch 层记录的 method / url / 耗时 / 20 字符预览
+   *   - model.log 作用域 'model'：分发器记录的请求 body 与解码结果（base64 折叠）
+   * 日志插件未启用时返回 no-op 句柄——模型调用照常进行，只是不记日志，不回退到全局 app.log。
+   */
+  modelCallLogs(id: string): ModelCallLogs
   /**
    * 保存一步的思考全文（<sessionsRoot>/<id>/reasoning/<turn>-<step>.txt），返回展示摘要。
    *
@@ -216,10 +287,11 @@ export interface SessionManager {
  * 调用点由「不变量」决定，而不是由「位置」决定——只在这三处要求事实可靠：
  *   request-context  模型即将依据的历史（崩溃后不能拿残缺历史重放）
  *   tool-outcome     工具结果与产物（花钱或有 effect，不可重放）
+ *   plan-created     规划已产出（后续执行依赖这份计划，崩溃后不能丢）
  *   turn-finished    本轮收尾（不能让人看到停在半步的对话）
  * 用户输入不在此列：进日志前它是客户端状态，失败时由 UI 保留草稿。
  */
-export type CheckpointReason = 'request-context' | 'tool-outcome' | 'turn-finished'
+export type CheckpointReason = 'request-context' | 'tool-outcome' | 'plan-created' | 'turn-finished'
 
 export interface CheckpointService {
   /** 保证该会话此前事件已落盘；无积压时不产生写入与广播。 */

@@ -18,8 +18,6 @@ export const useRunStore = defineStore('run', () => {
   //methods
   /** 接收一次快照；idle 表示本轮已收尾，直接摘除。 */
   function apply(status: RunStatus): void {
-    console.log(status);
-
     const next = new Map(statuses.value)
     if (status.phase === 'idle') next.delete(status.sessionId)
     else next.set(status.sessionId, status)

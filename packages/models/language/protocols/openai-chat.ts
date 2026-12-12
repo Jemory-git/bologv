@@ -51,10 +51,13 @@ export const openaiChat: ProtocolAdapter = {
   },
 
   encode(request, modelId) {
+    const tools = request.tools.length > 0 ? toTools(request.tools) : undefined
     return {
       model: modelId,
       messages: toMessages(request.messages),
-      tools: request.tools.length > 0 ? toTools(request.tools) : undefined,
+      // tool_choice 只在 tools 非空时下发（OpenAI 规范要求伴随 tools）；
+      // 禁工具回合靠 tool_choice:'none' 硬约束，而不是把 tools 置空。
+      ...(tools !== undefined ? { tools, tool_choice: request.toolChoice ?? 'auto' } : {}),
       stream: false,
     }
   },

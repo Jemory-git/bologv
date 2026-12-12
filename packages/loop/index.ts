@@ -8,3 +8,5 @@ export * from './runs.ts'
 export * from './registry.ts'
 /** ReAct 循环插件。 */
 export * from './react/index.ts'
+/** plan-and-execute 循环插件。 */
+export * from './plan-and-execute/index.ts'

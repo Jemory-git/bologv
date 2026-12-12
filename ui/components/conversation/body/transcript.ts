@@ -2,8 +2,7 @@
  * 对话区投影：把会话事件与 UI 通知归一化为「用户消息 / 助手轮次 / 系统通知」。
  *
  * 助手轮次以 step 为最小单位：每步可带思考、调用前说明与 0..N 次工具调用；
- * 没有工具调用的那一步是答案，渲染在过程块之后。思考全文不在这里，只带摘要与事件 seq，
- * 由 ReasoningRow 在展开时按需读取。
+ * 思考全文不在这里，只带摘要与事件 seq，由 ReasoningRow 在展开时按需读取。
  */
 
 import { REFERENCE_KINDS } from '@pkg/session/references.ts'
@@ -33,6 +32,21 @@ export interface ProcessStep {
   calls: ToolCallPair[]
 }
 
+/** 计划项：来自 plan/created 的全量快照，状态随 item-started / item-finished 迁移。 */
+export interface PlanItemView {
+  id: string
+  title: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+}
+
+/** 一轮的计划视图：中止说明来自 plan/aborted，缺省表示计划未被中止。 */
+export interface PlanView {
+  items: PlanItemView[]
+  note?: string
+  /** 规划请求的思考；展开时按 seq 读取全文。 */
+  reasoning?: StepReasoning
+}
+
 /** 渲染行：用户消息 / 一轮助手输出 / 系统通知。 */
 export type TranscriptRow =
   | { kind: 'notice'; text: string; tone: 'notice' | 'error' }
@@ -41,6 +55,8 @@ export type TranscriptRow =
       kind: 'assistant-turn'
       steps: ProcessStep[]
       answer?: string
+      /** PAE 循环产出的计划；ReAct 轮没有。 */
+      plan?: PlanView
       artifacts: ToolArtifact[]
       /** 本轮仍在运行：过程块保持展开，摘要显示「处理中」。 */
       active: boolean
@@ -50,29 +66,30 @@ export type TranscriptRow =
  * 把对话条目归一化成渲染行。
  *
  * 分组凭据是事件自带的 turn / step：一轮 = 一次 loop.run，一步 = 轮内一次模型请求。
- * 答案判定：轮内最后一个「没有工具调用且有正文」的 step；它的正文移到轮次末尾，
- * 该步仍保留思考，供过程块展示「最后一步想了什么」。
+ * 答案判定只看 assistant/message 的 textRole：ReAct 的收尾文本与 PAE 的汇总答复是 answer，
+ * 渲染在过程块之后；调用前说明与项内收尾是 process，留在过程块里。
+ * 不按「轮内最后一个无工具调用的 step」推断——那个位置假设只对 ReAct 成立。
  */
 export function projectTranscript(entries: readonly ChatEntry[], pending: boolean): TranscriptRow[] {
   const rows: TranscriptRow[] = []
   let turn: number | null = null
   let steps: ProcessStep[] = []
   let artifacts: ToolArtifact[] = []
+  let plan: PlanView | undefined
+  let answer: string | undefined
 
-  /** 结清当前轮：抽出答案，压入一条 assistant-turn（没有内容时不占位）。 */
+  /** 结清当前轮：压入一条 assistant-turn（没有内容时不占位）。 */
   const flushTurn = (): void => {
-    const answerStep = findAnswerStep(steps)
-    const answer = answerStep?.text
-    if (answerStep !== undefined) answerStep.text = undefined
-
     const renderedSteps = steps.filter(
       (step) => step.reasoning !== undefined || step.text !== undefined || step.calls.length > 0,
     )
-    if (renderedSteps.length > 0 || answer !== undefined) {
+    // 只有计划、还没有任何步骤时也要占位：规划刚产出、首项尚未开始时用户就能看到计划。
+    if (renderedSteps.length > 0 || answer !== undefined || plan !== undefined) {
       rows.push({
         kind: 'assistant-turn',
         steps: renderedSteps,
         ...(answer !== undefined ? { answer } : {}),
+        ...(plan !== undefined ? { plan } : {}),
         artifacts,
         active: false,
       })
@@ -80,6 +97,8 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
 
     steps = []
     artifacts = []
+    plan = undefined
+    answer = undefined
   }
 
   for (const entry of entries) {
@@ -102,11 +121,13 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
         break
       case 'assistant/message': {
         const step = ensureStep(steps, event.step)
-        if (event.text !== '') {
+        if (event.reasoning !== undefined) step.reasoning = { seq: event.seq }
+        if (event.text === '') break
+        // 答复渲染在轮次末尾，不进过程块；step 保留思考，供过程块展示「最后一步想了什么」。
+        if (event.textRole === 'answer') {
+          answer = answer === undefined ? event.text : `${answer}\n\n${event.text}`
+        } else {
           step.text = step.text === undefined ? event.text : `${step.text}\n\n${event.text}`
-        }
-        if (event.reasoning !== undefined) {
-          step.reasoning = { seq: event.seq }
         }
         break
       }
@@ -120,6 +141,26 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
         artifacts.push(...extractArtifacts(event))
         break
       }
+      // PAE 的编排事件：不进过程步骤，单独聚合成本轮的计划视图。
+      case 'plan/created':
+        plan = {
+          items: event.items.map((item) => ({ id: item.id, title: item.title, status: 'pending' })),
+          ...(event.reasoning !== undefined ? { reasoning: { seq: event.seq } } : {}),
+        }
+        break
+      case 'plan/item-started': {
+        const item = plan?.items.find((candidate) => candidate.id === event.itemId)
+        if (item !== undefined) item.status = 'running'
+        break
+      }
+      case 'plan/item-finished': {
+        const item = plan?.items.find((candidate) => candidate.id === event.itemId)
+        if (item !== undefined) item.status = event.status
+        break
+      }
+      case 'plan/aborted':
+        if (plan !== undefined) plan.note = event.text
+        break
       // 中止事件已落盘（排查用），但界面暂不展示：既不出通知行，也不出「已中止」徽标。
       case 'run/aborted':
         break
@@ -132,15 +173,6 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
   const last = rows.at(-1)
   if (pending && last?.kind === 'assistant-turn') last.active = true
   return rows
-}
-
-/** 轮内最后一条「无工具调用且有正文」的 step 是答案。 */
-function findAnswerStep(steps: readonly ProcessStep[]): ProcessStep | undefined {
-  for (let index = steps.length - 1; index >= 0; index -= 1) {
-    const step = steps[index]
-    if (step !== undefined && step.calls.length === 0 && step.text !== undefined) return step
-  }
-  return undefined
 }
 
 /** 同一步的事件可能分散出现（说明、调用、回灌），统一复用同一个 step。 */

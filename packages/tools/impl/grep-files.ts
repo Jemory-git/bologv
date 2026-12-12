@@ -69,7 +69,8 @@ export const grepFiles: ToolFactory = (ctx) => ({
       return true
     })
 
-    if (outLines.length === 0) return `工作目录下没有匹配 "${source}" 的内容`
+    // 零命中同样是结果：structured 必须始终是数组，否则 execute_code 里 `.length` 会取到提示语的字符数。
+    if (outLines.length === 0) return { content: `工作目录下没有匹配 "${source}" 的内容`, data: { structured } }
     const body = outLines.join('\n')
     const content = outLines.length >= maxResults
       ? `${body}\n（已达到 ${maxResults} 条上限，可用更精确的 pattern 或 path 缩小范围）`

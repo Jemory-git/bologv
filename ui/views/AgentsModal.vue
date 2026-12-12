@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * Agent 目录弹窗：展示全部 agent，可一键以某个 agent 新建对话。
+ * Agent 目录弹窗：展示全部对话 agent，可一键以某个 agent 新建对话。
  *
  * 只读展示 + 一个入口动作；创建逻辑复用 chat store 的草稿态。
+ * executor 不进选择器——它们只能被 dispatch_agent 委托。
  */
 import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useChatStore } from '@ui/stores/chat.ts'
@@ -19,26 +20,21 @@ function startWith(id: string): void {
   chat.setDraftAgent(id)
   emit('start')
 }
-
-function loopLabel(kind: string): string {
-  return kind === 'react' ? 'ReAct' : 'plan-execute'
-}
 </script>
 
 <template>
   <div class="agents-modal">
     <p v-if="agents.error !== null" class="hint error">{{ agents.error }}</p>
-    <p v-else-if="agents.items.length === 0" class="hint">
+    <p v-else-if="agents.conversations.length === 0" class="hint">
       {{ agents.loading ? '加载中…' : '暂无可用 agent' }}
     </p>
 
     <ul v-else class="agent-list">
-      <li v-for="agent in agents.items" :key="agent.id" class="agent-row">
+      <li v-for="agent in agents.conversations" :key="agent.id" class="agent-row">
         <span class="initial" aria-hidden="true">{{ agent.name.slice(0, 1) }}</span>
         <div class="info">
           <div class="line">
             <span class="name">{{ agent.name }}</span>
-            <span class="loop">{{ loopLabel(agent.loopKind) }}</span>
             <span v-if="agent.id === agents.defaultAgent?.id" class="default">默认</span>
           </div>
           <p class="desc">{{ agent.description }}</p>
@@ -116,17 +112,12 @@ function loopLabel(kind: string): string {
   font-weight: 600;
 }
 
-.loop,
 .default {
   padding: 0.1rem 0.5rem;
   border-radius: 0.4rem;
   background: var(--panel-2);
-  color: var(--muted);
-  font: 1rem var(--mono);
-}
-
-.default {
   color: var(--accent);
+  font: 1rem var(--mono);
 }
 
 .desc {
