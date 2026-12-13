@@ -25,12 +25,12 @@ function startWith(id: string): void {
 <template>
   <div class="agents-modal">
     <p v-if="agents.error !== null" class="hint error">{{ agents.error }}</p>
-    <p v-else-if="agents.conversations.length === 0" class="hint">
+    <p v-else-if="agents.items.length === 0" class="hint">
       {{ agents.loading ? '加载中…' : '暂无可用 agent' }}
     </p>
 
     <ul v-else class="agent-list">
-      <li v-for="agent in agents.conversations" :key="agent.id" class="agent-row">
+      <li v-for="agent in agents.items" :key="agent.id" class="agent-row">
         <span class="initial" aria-hidden="true">{{ agent.name.slice(0, 1) }}</span>
         <div class="info">
           <div class="line">

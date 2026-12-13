@@ -12,13 +12,7 @@
 import type { PluginObject } from '@pkg/cordis'
 import { SKILL_CATALOG_SERVICE_NAME, type SkillCatalogService } from '@pkg/skills'
 import { AGENTS } from './definitions.ts'
-import {
-  AGENT_REGISTRY_SERVICE_NAME,
-  type AgentRegistry,
-  type AgentRuntime,
-  type ConversationAgentDefinition,
-  type ExecutorAgentDefinition,
-} from './types.ts'
+import { AGENT_REGISTRY_SERVICE_NAME, type AgentRegistry, type AgentRuntime } from './types.ts'
 
 // 预留：未来可注入与会话无关的全局 prompt 环境；当前 workingDir 由调用方按会话传入。
 export type AgentRegistryConfig = Record<never, never>
@@ -47,16 +41,14 @@ export const agentRegistryPlugin: PluginObject = {
       })
     }
 
-    // 选择器只列对话 agent；默认取首个对话 agent。executor 只能被 dispatch，不能开对话。
-    const conversations = AGENTS.filter((d): d is ConversationAgentDefinition => d.role === 'conversation')
-    const first = conversations[0]
-    if (first === undefined) throw new Error('agent 注册表：至少需要一个 conversation agent')
+    // 全部 agent 都可作为主对话入口；默认取登记表首项。
+    const first = AGENTS[0]
+    if (first === undefined) throw new Error('agent 注册表：至少需要一个 agent')
     const defaultRuntime = runtimes.get(first.id)
     if (defaultRuntime === undefined) throw new Error(`默认 agent「${first.id}」未登记`)
 
     ctx.provide<AgentRegistry>(AGENT_REGISTRY_SERVICE_NAME, {
-      list: () => conversations,
-      executors: () => AGENTS.filter((d): d is ExecutorAgentDefinition => d.role === 'executor'),
+      list: () => [...AGENTS],
       get: (id) => runtimes.get(id),
       default: () => defaultRuntime,
     })

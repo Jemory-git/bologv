@@ -12,6 +12,7 @@
  */
 
 import { QUERY_CAPABILITIES_TOOL_NAME } from '@pkg/tools'
+import type { Callable } from '@pkg/loop'
 import type { SkillMeta } from '@pkg/skills'
 import type { Tool } from '@pkg/tools'
 import type { SystemPromptInput } from '../types.ts'
@@ -41,8 +42,9 @@ export function renderSections(sections: readonly string[], values: Record<strin
  * 降级为只读的能力参考。
  */
 export function renderToolCatalog(input: SystemPromptInput): string {
-  const callableNames = new Set(input.callable.map((tool) => tool.name))
-  const ready = input.catalog.filter((tool) => callableNames.has(tool.name))
+  const callableNames = new Set(input.callable.map((item) => item.name))
+  // 本轮可直接调用 = callable（工具 + 编排动作）原样；动作不在工具目录里，必须由 callable 带入。
+  const ready = input.callable
   const pending = input.catalog.filter((tool) => !callableNames.has(tool.name))
 
   if (ready.length === 0) {
@@ -58,8 +60,8 @@ export function renderToolCatalog(input: SystemPromptInput): string {
   return sections.join('\n\n')
 }
 
-function renderToolLines(tools: readonly Tool[]): string {
-  return tools.map((tool) => `- ${tool.name}：${tool.description}`).join('\n')
+function renderToolLines(items: readonly Callable[]): string {
+  return items.map((item) => `- ${item.name}：${item.description}`).join('\n')
 }
 
 /**

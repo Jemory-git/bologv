@@ -82,7 +82,7 @@ export interface ModelPreferencesPutResponse {
 
 export interface SessionSummary {
   id: string
-  /** 所属 agent id；会话身份的一部分。 */
+  /** 当前 agent id：移交后是接手方，未移交时为创建时的 agent。 */
   agentId: string
   /** 所属 project id；会话身份的一部分。 */
   projectId: string
@@ -126,7 +126,7 @@ export interface SessionDeleteResponse {
 export type SessionsListResponse = SessionSummary[]
 
 export interface SessionEventsResponse {
-  /** 会话绑定的 agent；切换会话时前端据此展示当前 agent。 */
+  /** 当前 agent；移交后为接手方，切换会话时前端据此展示当前 agent。 */
   agentId: string
   /** 父会话 id；顶层会话为 null。子会话只经下钻模态读取，不进会话列表。 */
   parentId: string | null
@@ -187,12 +187,11 @@ export interface ProjectDeleteResponse {
 
 // —— Agents ——
 
-/** agent 定义（只读展示信息）：对话 agent 进选择器，executor 供 skill 归属等全目录场景。 */
+/** agent 定义（只读展示信息）：全部 agent 都可作为主对话入口与移交目标。 */
 export interface AgentInfo {
   id: string
   name: string
   description: string
-  role: 'conversation' | 'executor'
 }
 
 export type AgentsResponse = AgentInfo[]

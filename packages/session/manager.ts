@@ -17,6 +17,7 @@ import type { LogService, ModelCallLogs, ScopedLog } from '@pkg/log/types.ts'
 import { jsonlStore } from './stores/jsonl.ts'
 import { readSessionMeta, writeSessionMeta } from './meta.ts'
 import { factsFromEvents, readLogEvents, readSessionFacts } from './facts.ts'
+import { handoffChain } from './handoff.ts'
 import { createSession, awaitSessionReady } from './session.ts'
 import { assertSessionId, isValidSessionId } from './id.ts'
 import type { ReasoningMeta, SessionEvent, SessionFacts, SessionManager, Session } from './types.ts'
@@ -230,8 +231,14 @@ export const sessionManagerPlugin: PluginObject = {
         return { id, session }
       },
 
-      async getAgentId(id): Promise<string> {
+      async currentAgentId(id): Promise<string> {
         assertSessionId(id)
+        // 驻留实例的内存事件比文件新（移交可能尚未 flush），优先使用。
+        const entry = entries.get(id)
+        const events = entry !== undefined ? entry.session.events() : await readLogEvents(sessionsRoot, id)
+        const lastHop = handoffChain(events).at(-1)
+        if (lastHop !== undefined) return lastHop.to
+
         const meta = await readSessionMeta(sessionsRoot, id)
         const agentId = meta?.agentId
         if (typeof agentId !== 'string' || agentId === '') {

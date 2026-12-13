@@ -4,8 +4,9 @@
  *   POST /api/chat/:id/abort    → data: { ok: true }（请求取消本轮；未在运行则 409）
  *
  * body 必须带 sessionId：路由层先 manager.switchActive(sessionId) 加载实例，
- * 再把 sessionId 显式传给 loop.run()——循环以它为本次运行的会话身份，
- * 后台继续跑时不受用户后续切换会话影响。per-session 单飞锁防止同一会话并发 run 交错写日志。
+ * 再把 sessionId 显式交给 orchestrator——编排服务按事件日志解析当前 agent、选循环，
+ * 并在移交后接力开下一轮；后台继续跑时不受用户后续切换会话影响。
+ * per-session 单飞锁防止同一会话并发运行交错写日志。
  *
  * 参考文件只传路径：元信息与内容由服务端读取，发送前先校验模型能力，
  * 避免带着发不出去的消息进入运行态。
@@ -20,7 +21,6 @@
 
 import Router from '@koa/router'
 import { join } from 'node:path'
-import { RA_LOOP_KIND } from '@pkg/loop'
 import { ModelNotFoundError } from '@pkg/models'
 import { isValidSessionId } from '@pkg/session'
 import type { Booted } from '../context.ts'
@@ -54,14 +54,11 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     const sessionId = String(body.sessionId ?? '').trim()
     if (!isValidSessionId(sessionId)) throw new ValidationError('无效的会话标识')
 
-    // 对话入口固定 ReAct 基座：executor agent 不直接面向用户，只能被 dispatch_agent 委托。
-    const agentId = await booted.sessionManager.getAgentId(sessionId)
-    const agent = booted.agents.get(agentId)
-    if (agent === undefined || agent.definition.role !== 'conversation') {
-      throw new ValidationError(`会话绑定的 agent 不能发起对话：${agentId}`)
+    // 会话可能已被移交：当前 agent 由事件日志决定，这里只校验它仍已注册。
+    const agentId = await booted.sessionManager.currentAgentId(sessionId)
+    if (booted.agents.get(agentId) === undefined) {
+      throw new ValidationError(`会话绑定的 agent 未注册：${agentId}`)
     }
-    const loop = booted.loops.get(RA_LOOP_KIND)
-    if (loop === undefined) throw new Error('ReAct 循环未注册')
 
     if (booted.sessionManager.isRunning(sessionId)) {
       throw new ConflictError('当前会话已有任务在运行中')
@@ -82,20 +79,10 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
     }
 
     try {
-      // 按本轮会话解析所属项目：prompt 显示的项目名与工作目录须与工具沙箱根一致；
-      // 上面 switchActive(sessionId) 已确保活跃会话即本会话。
-      const project = await booted.sessionProjects.projectOf(sessionId)
-      await loop.run({ text, references: referencesWithSnapshots }, {
+      await booted.orchestrator.run({
         sessionId,
         modelRef,
-        maxSteps: agent.definition.maxSteps,
-        buildSystemPrompt: (input) =>
-          agent.buildSystemPrompt({
-            ...input,
-            projectName: project.name,
-            isDefaultProject: project.isDefault,
-            workingDir: project.dir,
-          }),
+        input: { kind: 'user', text, references: referencesWithSnapshots },
       })
       ctx.apiSuccess({ msg: 'ok', data: { ok: true } })
     } finally {
@@ -116,7 +103,8 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
   return router
 }
 
-/** 只接受非空字符串路径；去重并保持顺序。 */function readReferencePaths(value: unknown): string[] {
+/** 只接受非空字符串路径；去重并保持顺序。 */
+function readReferencePaths(value: unknown): string[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new ValidationError('referencePaths 必须是数组')
 

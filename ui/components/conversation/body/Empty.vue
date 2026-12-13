@@ -39,8 +39,8 @@ function selectAgent(id: string): void {
       <span v-if="projectDir !== ''" class="project-dir">{{ projectDir }}</span>
     </div>
 
-    <div v-if="agents.conversations.length > 0" class="agents" role="radiogroup" aria-label="选择 agent">
-      <button v-for="agent in agents.conversations" :key="agent.id" type="button" class="agent"
+    <div v-if="agents.items.length > 0" class="agents" role="radiogroup" aria-label="选择 agent">
+      <button v-for="agent in agents.items" :key="agent.id" type="button" class="agent"
         :class="{ selected: agent.id === selectedId }" role="radio" :aria-checked="agent.id === selectedId"
         @click="selectAgent(agent.id)">
         <span class="agent-name">{{ agent.name }}</span>

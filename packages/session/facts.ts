@@ -12,15 +12,18 @@ import { readSessionMeta, type SessionMeta } from './meta.ts'
 import { LOG_FILE_NAME, parseLog } from './stores/jsonl.ts'
 import type { SessionEvent, SessionFacts } from './types.ts'
 
-/** 从事件数组推导摘要事实；身份字段（title / agentId / projectId / parentId）取自 meta。 */
+/** 从事件数组推导摘要事实；身份字段（title / originAgentId / projectId / parentId）取自 meta。 */
 export function factsFromEvents(id: string, events: readonly SessionEvent[], meta: SessionMeta): SessionFacts {
   let firstUserText: string | null = null
   let lastPreview = ''
   let lastActive = 0
+  let currentAgentId = meta.agentId
 
   for (const event of events) {
     lastActive = event.ts
     if (firstUserText === null && event.type === 'user/message') firstUserText = event.text
+    // 移交链按序推进：最后一条 handoff 的接收方就是当前 agent。
+    if (event.type === 'agent/handoff') currentAgentId = event.to
     // 空文本 assistant 事件仅携带推理信封，不作为列表预览。
     // 中止事件同样不计入：它已落盘供排查，但界面暂不展示中止信息。
     if (event.type === 'user/message' || (event.type === 'assistant/message' && event.text !== '')) {
@@ -32,7 +35,8 @@ export function factsFromEvents(id: string, events: readonly SessionEvent[], met
   return {
     id,
     title,
-    agentId: meta.agentId,
+    originAgentId: meta.agentId,
+    currentAgentId,
     projectId: meta.projectId,
     parentId: meta.parentId ?? null,
     firstUserText,

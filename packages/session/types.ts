@@ -32,9 +32,27 @@ export type SessionPayload =
       /** 本轮随消息提交的参考文件；没有引用时省略。 */
       references?: ReferenceMeta[]
     }
+  | HandoffPayload
   | ModelPayload
   | RunPayload
   | PlanPayload
+
+/**
+ * 移交事实：上一轮末尾由 handoff 动作发起，由接手方的循环在本轮开头记录。
+ *
+ * 与 user/message 同性质——轮开场事实，不带 step；不进模型历史投影：
+ * 接手的模型靠完整历史与自己的 persona 判断前情，不依赖一条「通知」。
+ * 移交链 = origin（meta.agentId）+ 按 seq 顺序的全部 to。
+ */
+type HandoffPayload = {
+  type: 'agent/handoff'
+  /** 交出方 agent。 */
+  from: string
+  /** 接手方 agent。 */
+  to: string
+  /** 交接原因，来自 handoff 动作的参数；只给界面，不进模型历史。 */
+  reason?: string
+}
 
 /**
  * 思考摘要：全文单独落在会话目录的 reasoning/ 下，事件里只保留展示所需的最小信息。
@@ -194,8 +212,10 @@ export interface SessionStore {
  */
 export interface SessionFacts {
   id: string
-  /** 所属 agent id；会话身份的一部分。 */
-  agentId: string
+  /** 创建时的 agent；会话身份的一部分，移交后不变。 */
+  originAgentId: string
+  /** 当前 agent：origin，或最后一次移交的接收方（由事件日志推导）。 */
+  currentAgentId: string
   /** 所属项目 id；会话身份的一部分，创建时确定，之后不变。 */
   projectId: string
   /** 父会话 id；顶层会话为 null。子会话不进会话列表，只供下钻与级联删除。 */
@@ -234,11 +254,14 @@ export interface SessionManager {
   readEvents(id: string): Promise<readonly SessionEvent[]>
   /** 会话在磁盘上的根目录（<sessionsRoot>/<id>）；用于「在文件管理器中打开」。 */
   dirOf(id: string): string
-  /** 创建新会话：生成唯一 id，并绑定所属 agent 与项目；opts.parentId 标记 dispatch 产生的子会话。 */
+  /** 创建新会话：生成唯一 id，并绑定起始 agent 与项目；opts.parentId 标记 dispatch 产生的子会话。 */
   create(agentId: string, projectId: string, opts?: { parentId?: string }): Promise<{ id: string; session: Session }>
-  /** 读取会话所属 agent；缺失视为数据损坏并抛错。 */
-  getAgentId(id: string): Promise<string>
-  /** 读取会话所属项目 id；meta 缺失或损坏视为数据损坏并抛错（与 getAgentId 对称）。 */
+  /**
+   * 读取会话当前 agent：最后一条 agent/handoff 的接收方，没有移交时回退创建时的 agent。
+   * 移交后「会话绑定的 agent」不再是创建事实，因此身份一律以此为准。
+   */
+  currentAgentId(id: string): Promise<string>
+  /** 读取会话所属项目 id；meta 缺失或损坏视为数据损坏并抛错（与 currentAgentId 对称）。 */
   getProjectId(id: string): Promise<string>
   /** 读取会话的父会话 id；顶层会话返回 null。meta 缺失或损坏视为数据损坏并抛错。 */
   getParentId(id: string): Promise<string | null>

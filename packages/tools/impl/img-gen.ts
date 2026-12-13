@@ -62,13 +62,17 @@ export const generateImage: ToolFactory = (ctx) => ({
     },
     required: ['prompt'],
   },
+  // 常驻：图像生成本身就是任务的第一步，模型不该为一件事先走一遍 query_capabilities。
+  // 与 create-skill 同一档位：favorite 固定，但仍允许用户禁用。
+  favoriteEditable: false,
+  fixedFavorite: true,
   async run(args, execution): Promise<ToolResult | string> {
     if (!ctx.lim) {
-      return '图片生成服务未启用：请在「配置模型」中添加图片模型后重试。'
+      return { ok: false, content: '图片生成服务未启用：请在「配置模型」中添加图片模型后重试。' }
     }
 
     const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : ''
-    if (prompt === '') return 'prompt 不能为空'
+    if (prompt === '') return { ok: false, content: 'prompt 不能为空' }
 
     const size = parseSize(args.width, args.height)
     const watermark = typeof args.watermark === 'boolean' ? args.watermark : undefined
@@ -88,7 +92,7 @@ export const generateImage: ToolFactory = (ctx) => ({
         notes.push(`第 ${index + 1} 张参考图的 URL 无法访问，已改用本地文件；后续可直接只传 path。`)
       }
     } catch (error) {
-      return errorMessage(error)
+      return { ok: false, content: errorMessage(error) }
     }
 
     try {
@@ -99,11 +103,11 @@ export const generateImage: ToolFactory = (ctx) => ({
       const hint = inputs.some((input) => input.kind === 'url')
         ? '\n若失败与参考图 URL 有关，可改为只传 path 重试。'
         : ''
-      return `${errorMessage(error)}${hint}`
+      return { ok: false, content: `${errorMessage(error)}${hint}` }
     }
 
     const images = result.images ?? []
-    if (images.length === 0) return '图片生成成功但未返回任何图片'
+    if (images.length === 0) return { ok: false, content: '图片生成成功但未返回任何图片' }
 
     const artifacts = await persistImages(ctx.fs, images)
     if (artifacts.length === 0) {

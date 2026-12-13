@@ -14,7 +14,6 @@ import { browser } from './impl/browser.ts'
 import { editFile } from './impl/edit-file.ts'
 import { ensureBinary } from './impl/ensure-binary.ts'
 import { executeCode } from './impl/execute-code.ts'
-import { dispatchAgent } from './impl/dispatch.ts'
 import { findFiles } from './impl/find-files.ts'
 import { generateImage } from './impl/img-gen.ts'
 import { understandImage } from './impl/img-understand.ts'
@@ -36,7 +35,6 @@ import type { ToolFactory } from './types.ts'
 export function discoverTools(): ToolFactory[] {
   return [
     queryCapabilities,
-    dispatchAgent,
     loadSkill,
     createSkill,
     ensureBinary,

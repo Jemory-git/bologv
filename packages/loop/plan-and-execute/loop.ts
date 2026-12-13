@@ -75,7 +75,7 @@ export const paeLoopPlugin: PluginObject = {
 
     ctx.effect(loops.register(PAE_LOOP_KIND, {
       async run(input, context) {
-        const { sessionId, modelRef, maxSteps, buildSystemPrompt } = context
+        const { sessionId, agentId, modelRef, maxSteps, buildSystemPrompt } = context
         // 本会话的模型日志：规划/执行/汇总三段的 HTTP 调用写 http.log，body/解码结果写 model.log。
         const logs = sessionManager.modelCallLogs(sessionId)
         if (maxSteps < 3) {
@@ -84,14 +84,23 @@ export const paeLoopPlugin: PluginObject = {
         }
 
         const session = sessionManager.sessionOf(sessionId)
-        const agentId = await sessionManager.getAgentId(sessionId)
-        const references = input.references ?? []
         const turn = (session.events().at(-1)?.turn ?? 0) + 1
         const record = (payload: SessionPayload): void => {
           session.append({ turn, ...payload })
         }
 
-        record({ type: 'user/message', text: input.text, ...(references.length > 0 ? { references: [...references] } : {}) })
+        // 轮开场：用户发言，或从另一个 agent 接手。接手指不伪造用户消息。
+        if (input.kind === 'handoff') {
+          record({
+            type: 'agent/handoff',
+            from: input.from,
+            to: input.to,
+            ...(input.reason !== undefined ? { reason: input.reason } : {}),
+          })
+        } else {
+          const references = input.references ?? []
+          record({ type: 'user/message', text: input.text, ...(references.length > 0 ? { references: [...references] } : {}) })
+        }
 
         const tools = await toolRegistry.forSession(sessionId)
         const allTools = tools.list()
@@ -443,12 +452,12 @@ export const paeLoopPlugin: PluginObject = {
           const finalText = summaryResult.kind === 'text' ? summaryResult.text : (summaryResult.text ?? '')
           record({ step: globalStep, type: 'assistant/message', text: finalText, textRole: 'answer' })
           await checkpoint.commit(session, 'turn-finished')
-          return finalText
+          return { kind: 'done', content: finalText }
         } catch (error) {
           if (!runHandle.signal.aborted) throw error
           record({ type: 'plan/aborted', reason: 'user-abort', text: '已停止本轮任务。' })
           await checkpoint.commit(session, 'turn-finished')
-          return '已停止本轮任务。'
+          return { kind: 'done', content: '已停止本轮任务。' }
         } finally {
           runHandle.end()
         }

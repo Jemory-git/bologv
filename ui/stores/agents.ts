@@ -1,7 +1,7 @@
 /**
  * agent 目录 UI 状态：全局只拉一次，供选择器、会话标签、Agents 弹窗、skill 归属共用。
  *
- * items 是全目录（含 executor）；选择器只消费 conversations。
+ * 全部 agent 都可作为主对话入口与移交目标，目录不再按角色过滤。
  * 只读视图，不含选择态——「本会话用谁」属于 chat store 的会话状态。
  */
 
@@ -17,10 +17,8 @@ export const useAgentsStore = defineStore('agents', () => {
   const error = ref<string | null>(null)
 
   //computed
-  /** 对话 agent：选择器与新建会话的可选范围；executor 只能被 dispatch。 */
-  const conversations = computed<AgentInfo[]>(() => items.value.filter((agent) => agent.role === 'conversation'))
-  /** 首个对话 agent 即默认；新建会话未选择时使用。 */
-  const defaultAgent = computed<AgentInfo | null>(() => conversations.value[0] ?? null)
+  /** 默认 agent 取目录首项；新建会话未选择时使用。 */
+  const defaultAgent = computed<AgentInfo | null>(() => items.value[0] ?? null)
 
   //methods
   async function load(): Promise<void> {
@@ -44,5 +42,5 @@ export const useAgentsStore = defineStore('agents', () => {
     return get(id)?.name ?? id
   }
 
-  return { items, conversations, loading, error, defaultAgent, load, get, nameOf }
+  return { items, loading, error, defaultAgent, load, get, nameOf }
 })

@@ -234,11 +234,13 @@ async function runInSandbox(code: string, sandbox: SandboxContext, timeoutMs: nu
       ...(sandbox.artifacts.length > 0 ? { data: { artifacts: sandbox.artifacts } } : {}),
     }
   } catch (error) {
-    // 执行错误：返回错误信息 + 已输出日志
+    // 执行错误：返回错误信息 + 已输出日志。必须显式 ok:false——
+    // 纯字符串会被循环视为成功，日志与界面就会把失败记成成功。
     const errorMsg = error instanceof Error ? error.message : String(error)
     const output = buildOutput(sandbox.logs, undefined, errorMsg)
 
     return {
+      ok: false,
       content: output,
     }
   }

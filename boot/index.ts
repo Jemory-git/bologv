@@ -11,7 +11,7 @@ import { SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME } from '@pkg
 import { PROJECT_SERVICE_NAME } from '@pkg/projects'
 import { LOOP_REGISTRY_SERVICE_NAME, RUNS_SERVICE_NAME } from '@pkg/loop'
 import { LOG_SERVICE_NAME } from '@pkg/log'
-import { AGENT_REGISTRY_SERVICE_NAME } from '@pkg/agents'
+import { AGENT_REGISTRY_SERVICE_NAME, RUN_ORCHESTRATOR_SERVICE_NAME } from '@pkg/agents'
 import { loadModelPreferences, loadModels, loadSearchConfig, loadToolSettings, resolveDefaultModelRef } from '../service/storage/index.ts'
 import { readUserSkills, removeUserSkill, writeUserSkill } from '../service/storage/skills.ts'
 import { APP_PATHS } from '../service/paths.ts'
@@ -24,7 +24,7 @@ import type { SessionManager, SessionProjectService } from '@pkg/session'
 import type { ProjectManager } from '@pkg/projects'
 import type { LoopRegistry, Runs } from '@pkg/loop'
 import type { LogLevel, LogService } from '@pkg/log'
-import type { AgentRegistry } from '@pkg/agents'
+import type { AgentRegistry, RunOrchestrator } from '@pkg/agents'
 import type { ReferenceReaderApi, SystemInfo } from '@pkg/tools'
 import type { AppEvents, Booted } from '../service/context.ts'
 
@@ -137,6 +137,7 @@ async function doBoot(): Promise<Booted> {
   const runs = root.require<Runs>(RUNS_SERVICE_NAME)
   // agent 注册表由 agent-registry 插件装配并作为服务提供；这里只取用。
   const agents = root.require<AgentRegistry>(AGENT_REGISTRY_SERVICE_NAME)
+  const orchestrator = root.require<RunOrchestrator>(RUN_ORCHESTRATOR_SERVICE_NAME)
 
   return {
     root,
@@ -144,6 +145,7 @@ async function doBoot(): Promise<Booted> {
     projects,
     sessionProjects,
     agents,
+    orchestrator,
     loops,
     runs,
     plugins: [...plugins],

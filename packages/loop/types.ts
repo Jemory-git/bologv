@@ -16,11 +16,15 @@ import type { Tool, ToolActivity, ToolProgress } from '@pkg/tools/types.ts'
 
 // —— 输入与注入 ——
 
-/** 一次用户输入：文本可以为空，但文本与引用不能同时为空。 */
-export interface AgentInput {
-  text: string
-  references?: readonly ReferenceMeta[]
-}
+/**
+ * 一次运行的输入：用户发言，或从另一个 agent 接手。
+ *
+ * 接手指不带用户文本——不伪造用户消息（与「中止通知不冒充 assistant 回复」同一条纪律）。
+ * 接手方在自己的轮开头记录 agent/handoff 事件，作为本轮的锚点。
+ */
+export type AgentInput =
+  | { kind: 'user'; text: string; references?: readonly ReferenceMeta[] }
+  | { kind: 'handoff'; from: string; to: string; reason?: string }
 
 /**
  * 图片多模态片段表：键是**模型实际读取路径**（referenceWorkPath，快照优先），不是用户原始 path。
@@ -76,7 +80,7 @@ export interface PromptPlanContext {
  * （规划/汇总等收尾请求），一旦 prompt 自己按步数推断，就会出现「允许调但没有工具定义」。
  */
 export type SystemPromptBuilder = (input: {
-  callable: readonly Tool[]
+  callable: readonly Callable[]
   catalog: readonly Tool[]
   maxSteps: number
   /** 本轮剩余请求数（含本次）；由循环按当前步计算，prompt 用它提醒模型收尾。 */
@@ -90,6 +94,35 @@ export type SystemPromptBuilder = (input: {
 // —— 契约 ——
 
 /**
+ * 模型侧可调用能力的公共形状：工具与编排动作在下发时是同一件事，
+ * 差别只在循环如何解释它们的执行结果。
+ */
+export interface Callable {
+  name: string
+  uiName: string
+  description: string
+  parameters: Record<string, unknown>
+}
+
+/**
+ * 编排动作：与工具同样下发、同样以 tool_call 发起，但语义是控制流而非内容。
+ *
+ * 执行结果不喂回模型继续推理，而是由循环解释并终止本轮——
+ * 因此它不注册进工具表，不受禁用 / 收藏 / 发现机制支配，由编排层按当前 agent 现算。
+ */
+export type AgentAction = Callable & {
+  run(args: Record<string, unknown>): Promise<ActionOutcome>
+}
+
+/** 动作结局。当前只有移交；delegate 等后续动作在此扩展。 */
+export type ActionOutcome = { kind: 'handoff'; to: string; content: string; reason?: string }
+
+/** 一次 run 的结局：正常完成，或把本会话移交给另一个 agent 继续。 */
+export type LoopOutcome =
+  | { kind: 'done'; content: string }
+  | { kind: 'handoff'; to: string; content: string; reason?: string }
+
+/**
  * 一次运行的 agent 策略：无状态循环由它接收 agent 的 prompt 与步数上限。
  * 循环实例按 kind 单例，因此随 agent 变化的东西必须逐次传入，不能绑在插件上。
  */
@@ -99,15 +132,25 @@ export interface LoopRunContext {
    * 后台运行期间用户可能已切到别的会话。
    */
   sessionId: string
+  /**
+   * 本轮执行的 agent：由编排层解析后显式传入，循环不得自行推断。
+   * 接手轮的事件要等本轮开头才写入日志，循环自己回查会读到上一个 agent。
+   */
+  agentId: string
   modelRef: string
   /** 单轮请求次数上限；收尾步照常下发工具，但该步发起的调用一律拒执行。 */
   maxSteps: number
   buildSystemPrompt?: SystemPromptBuilder
+  /**
+   * 本轮可用的编排动作；由编排层按当前 agent 现算。
+   * 缺席表示本轮不支持动作（例如 dispatch 产生的子会话，v1 不允许移交）。
+   */
+  actions?: readonly AgentAction[]
 }
 
-/** 循环服务契约：run 完成一轮，返回本轮最终文本。不同编排范式共用这一形状。 */
+/** 循环服务契约：run 完成一轮，返回结局。不同编排范式共用这一形状。 */
 export interface LoopService {
-  run(input: AgentInput, context: LoopRunContext): Promise<string>
+  run(input: AgentInput, context: LoopRunContext): Promise<LoopOutcome>
 }
 
 /** 循环类型：注册表的键，也是 agent 声明「用哪种编排」的标识。 */

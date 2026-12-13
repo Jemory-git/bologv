@@ -57,6 +57,9 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
       // 中止通知是界面事实，不进入模型历史：本轮已结束，下一次请求从用户消息重新开始。
       case 'run/aborted':
         break
+      // 移交是轮开场事实：交接说明已落在上一轮的 tool/result 里，模型读得到，不重复回放。
+      case 'agent/handoff':
+        break
       // plan-and-execute 的编排事实：只描述循环自身的计划状态，不属于模型可见历史。
       // ReAct 循环永远不会产生这类事件，但未来同一会话若被 PAE 接过，历史投影也要能正常跑。
       case 'plan/created':

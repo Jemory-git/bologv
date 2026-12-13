@@ -4,7 +4,7 @@
  * 类型放在 service 内，避免服务层反向依赖 boot/index.ts；boot/index.ts 负责构造并返回它。
  */
 
-import type { AgentRegistry } from '@pkg/agents'
+import type { AgentRegistry, RunOrchestrator } from '@pkg/agents'
 import type { Context, CordisEvents } from '@pkg/cordis'
 import type { LoopRegistry, RunEvents, Runs } from '@pkg/loop'
 import type { ProjectManager } from '@pkg/projects'
@@ -22,7 +22,9 @@ export interface Booted {
   sessionProjects: SessionProjectService
   /** agent 注册表：会话与路由据此解析 agent 与循环。 */
   agents: AgentRegistry
-  /** 已注册的循环实现；chat 恒取 ReAct，dispatch 按 executor 的 loopKind 取用。 */
+  /** 运行编排：按当前 agent 选循环，并在移交后接力。路由只发起一次运行。 */
+  orchestrator: RunOrchestrator
+  /** 已注册的循环实现；按 agent 声明的 loopKind 取用。 */
   loops: LoopRegistry
   /** 运行态：历史接口据此恢复刷新后的 pending 与状态快照。 */
   runs: Runs

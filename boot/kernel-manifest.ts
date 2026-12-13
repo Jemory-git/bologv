@@ -12,7 +12,7 @@ import { plugin as languagePlugin } from '@pkg/models/language'
 import { plugin as imagePlugin } from '@pkg/models/image'
 import { projectManagerPlugin } from '@pkg/projects'
 import { checkpointPlugin, sessionManagerPlugin, sessionProjectPlugin } from '@pkg/session'
-import { AGENTS, agentRegistryPlugin, dispatchPlugin, sharedSkillSources } from '@pkg/agents'
+import { AGENTS, agentRegistryPlugin, dispatchPlugin, orchestratorPlugin, sharedSkillSources } from '@pkg/agents'
 import { toolManagerPlugin } from '@pkg/tools'
 import { skillsPlugin } from '@pkg/skills'
 
@@ -117,8 +117,10 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
     { plugin: agentRegistryPlugin, config: {} },
     // 执行器委托：dispatch_agent 的能力实现；子会话与父会话共用语言默认模型。
     { plugin: dispatchPlugin, config: { resolveModelRef } },
-    // 已实现的循环全部装入注册表；executor agent 按 loopKind 取用。
+    // 已实现的循环全部装入注册表；agent 按 loopKind 取用。
     { plugin: raLoopPlugin, config: { resolveImageEmbeds } },
     { plugin: paeLoopPlugin, config: { resolveImageEmbeds } },
+    // 运行编排：按会话当前 agent 选循环，并在移交后接力开下一轮。
+    { plugin: orchestratorPlugin },
   ]
 }

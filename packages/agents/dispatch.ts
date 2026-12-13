@@ -1,10 +1,13 @@
 /**
  * 执行器委托插件：向 dispatch_agent 工具提供 DispatchApi。
  *
- * 对话 agent 是 ReAct 基座；深度任务经 dispatch_agent 委托给 executor agent，
- * 在独立子会话里运行（平铺于 sessionsRoot，meta.parentId 关联父会话）。
+ * 在独立子会话里运行目标 agent（平铺于 sessionsRoot，meta.parentId 关联父会话）。
  * 子会话继承父会话的项目，沙箱 / 暂存 / prompt 工作目录自动一致；
  * 嵌套深度恒为 1——子会话不能再委托。
+ *
+ * 过渡态：handoff 已成为一等的移交能力，dispatch 的语义（子会话 + 并行）与它不同，
+ * 但工具化的委托大概率会被后续重构替换；这里只维持「任何 agent 都可被委托」的最小行为，
+ * 不再按 role 收窄目录。
  *
  * 服务依赖一律 inject + ctx.require；resolveModelRef 是非服务闭包，
  * 由组合根经 config 注入（agents 包不 import service/storage）。
@@ -59,11 +62,11 @@ export const dispatchPlugin: PluginObject = {
     const sessionProjects = ctx.require<SessionProjectService>(SESSION_PROJECT_SERVICE_NAME)
 
     ctx.provide<DispatchApi>(DISPATCH_SERVICE_NAME, {
-      executors: () => agents.executors().map(({ id, name, description }) => ({ id, name, description })),
+      executors: () => agents.list().map(({ id, name, description }) => ({ id, name, description })),
 
       async dispatch({ agentId, task, parentSessionId, report, signal }): Promise<DispatchResult> {
         const runtime = agents.get(agentId)
-        if (runtime === undefined || runtime.definition.role !== 'executor') {
+        if (runtime === undefined) {
           return { ok: false, content: `未知的执行器：${agentId}`, childSessionId: null }
         }
         const { definition } = runtime
@@ -95,8 +98,9 @@ export const dispatchPlugin: PluginObject = {
           const loop = loops.get(definition.loopKind)
           if (loop === undefined) throw new Error(`执行器「${agentId}」使用的循环「${definition.loopKind}」未注册`)
           const project = await sessionProjects.projectOf(childSessionId)
-          const content = await loop.run({ text: task }, {
+          const outcome = await loop.run({ kind: 'user', text: task }, {
             sessionId: childSessionId,
+            agentId: definition.id,
             modelRef,
             maxSteps: definition.maxSteps,
             buildSystemPrompt: (input) =>
@@ -109,7 +113,7 @@ export const dispatchPlugin: PluginObject = {
           })
           // 子循环被中止后照常返回停止通知；对父会话而言这是用户取消，不是委托结果。
           signal?.throwIfAborted()
-          return { ok: true, content, childSessionId }
+          return { ok: true, content: outcome.content, childSessionId }
         } catch (error) {
           if (signal?.aborted === true) throw error
           return { ok: false, content: errorMessage(error), childSessionId }

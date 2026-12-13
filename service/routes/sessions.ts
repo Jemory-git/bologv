@@ -48,9 +48,8 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     const body = (ctx.request.body ?? {}) as Partial<SessionCreateRequest>
     const requested = typeof body.agentId === 'string' ? body.agentId.trim() : ''
     const agent = requested === '' ? booted.agents.default() : booted.agents.get(requested)
-    // 只有对话 agent 能开会话；executor 只能被 dispatch_agent 委托。
-    if (agent === undefined || agent.definition.role !== 'conversation') {
-      throw new ValidationError(`该 agent 不能发起对话：${requested}`)
+    if (agent === undefined) {
+      throw new ValidationError(`未知的 agent：${requested}`)
     }
 
     const requestedProject = typeof body.projectId === 'string' ? body.projectId.trim() : ''
@@ -70,7 +69,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     const booted = await bootedPromise
     const id = requireId(ctx.params.id)
     const [agentId, parentId, events] = await Promise.all([
-      booted.sessionManager.getAgentId(id),
+      booted.sessionManager.currentAgentId(id),
       booted.sessionManager.getParentId(id),
       booted.sessionManager.readEvents(id),
     ])
@@ -156,7 +155,8 @@ function toSummary(facts: SessionFacts, sessionManager: SessionManager): Session
     : truncate(firstText, 40)
   return {
     id: facts.id,
-    agentId: facts.agentId,
+    // 列表展示「当前和谁在对话」：移交后当前 agent 才是用户关心的事实。
+    agentId: facts.currentAgentId,
     projectId: facts.projectId,
     title: facts.title ?? fallbackTitle,
     lastActive: facts.lastActive,

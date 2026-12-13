@@ -56,6 +56,8 @@ export const useChatStore = defineStore('chat', () => {
     const key = `${event.sessionId}:${event.seq}`
     if (seen.has(key)) return
     seen.add(key)
+    // 移交会改变「当前和谁在对话」：随手更新，避免标题栏停在旧 agent 上。
+    if (event.type === 'agent/handoff') currentAgentId.value = event.to
     append({ kind: 'event', event })
   }
 

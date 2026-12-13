@@ -49,10 +49,11 @@ export interface PlanView {
   reasoning?: StepReasoning
 }
 
-/** 渲染行：用户消息 / 一轮助手输出 / 系统通知 / 子会话任务。 */
+/** 渲染行：用户消息 / 一轮助手输出 / 移交分隔 / 系统通知 / 子会话任务。 */
 export type TranscriptRow =
   | { kind: 'notice'; text: string; tone: 'notice' | 'error' }
   | { kind: 'task'; text: string }
+  | { kind: 'handoff'; from: string; to: string; reason?: string }
   | { kind: 'user'; text: string; references?: ReferenceMeta[] }
   | {
       kind: 'assistant-turn'
@@ -175,6 +176,16 @@ export function projectTranscript(
         artifacts.push(...extractArtifacts(event))
         break
       }
+      // 移交是轮开场事实：独立分隔条，声明本会话已换人接手。
+      // 它同时是后续轮次的归属依据——分隔条之后的助手轮次都属于接手方。
+      case 'agent/handoff':
+        rows.push({
+          kind: 'handoff',
+          from: event.from,
+          to: event.to,
+          ...(event.reason !== undefined ? { reason: event.reason } : {}),
+        })
+        break
       // PAE 的编排事件：不进过程步骤，单独聚合成本轮的计划视图。
       case 'plan/created':
         plan = {
