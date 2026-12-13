@@ -6,6 +6,7 @@
  * 左对齐的引用块，与主对话靠右的用户气泡明确区分——这里是任务，不是用户发言。
  */
 import { computed } from 'vue'
+import Collapsible from './Collapsible.vue'
 
 //states
 const props = defineProps<{ text: string }>()
@@ -16,36 +17,28 @@ const preview = computed(() => props.text.split('\n').map((line) => line.trim())
 </script>
 
 <template>
-  <details class="task">
-    <summary>
+  <Collapsible class="task" :chevron="false">
+    <template #summary>
       <span class="label">任务</span>
       <span class="preview">{{ preview }}</span>
-    </summary>
+    </template>
     <p class="text">{{ text }}</p>
-  </details>
+  </Collapsible>
 </template>
 
 <style scoped lang="scss">
 .task {
   max-width: min(86%, 100rem);
 
-  summary {
-    display: flex;
-    align-items: center;
+  :deep(summary) {
     gap: 0.8rem;
     min-width: 0;
-    cursor: pointer;
-    list-style: none;
 
     &:hover,
     &:focus-visible {
       .preview {
         color: var(--muted);
       }
-    }
-
-    &::-webkit-details-marker {
-      display: none;
     }
   }
 

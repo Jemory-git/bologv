@@ -139,12 +139,15 @@ export function projectTranscript(
       case 'assistant/message': {
         const step = ensureStep(steps, event.step)
         if (event.reasoning !== undefined) step.reasoning = { seq: event.seq }
-        if (event.text === '') break
+        // 模型常在过程文本末尾输出多余换行（如「…。\n\n」）：投影时统一去掉，
+        // 既避免 pre-wrap 渲染出可见空行，也避免同 step 多段拼接时换行被放大成 \n\n\n\n。
+        const text = event.text.trimEnd()
+        if (text === '') break
         // 答复渲染在轮次末尾，不进过程块；step 保留思考，供过程块展示「最后一步想了什么」。
         if (event.textRole === 'answer') {
-          answer = answer === undefined ? event.text : `${answer}\n\n${event.text}`
+          answer = answer === undefined ? text : `${answer}\n\n${text}`
         } else {
-          step.text = step.text === undefined ? event.text : `${step.text}\n\n${event.text}`
+          step.text = step.text === undefined ? text : `${step.text}\n\n${text}`
         }
         break
       }

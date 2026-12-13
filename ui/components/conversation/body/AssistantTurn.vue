@@ -8,7 +8,7 @@ import MessageText from './MessageText.vue'
 import PlanBlock from './PlanBlock.vue'
 import ProcessBlock from './ProcessBlock.vue'
 
-import type { TranscriptRow } from './transcript.ts'
+import type { TranscriptRow } from './projection.ts'
 
 type AssistantTurnRow = Extract<TranscriptRow, { kind: 'assistant-turn' }>
 

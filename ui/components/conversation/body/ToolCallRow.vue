@@ -7,10 +7,11 @@
  * 关闭则新行默认收起。切换开关只影响此后出现的调用行，不回填已渲染的存量行。
  */
 import { computed, ref, watch } from 'vue'
+import Collapsible from './Collapsible.vue'
 import { useObserveToolCallStore } from '@ui/stores/observe-tool-call.ts'
 import { useToolsStore } from '@ui/stores/tools.ts'
 
-import type { ToolCallPair } from './transcript.ts'
+import type { ToolCallPair } from './projection.ts'
 
 //states
 const props = defineProps<{ pair: ToolCallPair }>()
@@ -31,11 +32,6 @@ const status = computed(() => {
 
 const args = computed(() => JSON.stringify(props.pair.call.args, null, 2))
 
-//methods
-function onToggle(event: Event): void {
-  expanded.value = (event.target as HTMLDetailsElement).open
-}
-
 //hooks
 /** 拿到结果即收起自己：开关只决定新行出现时是否先展开。 */
 watch(
@@ -47,35 +43,27 @@ watch(
 </script>
 
 <template>
-  <details class="tool-call" :class="status" :open="expanded" @toggle="onToggle">
-    <summary>
+  <Collapsible class="tool-call" :class="status" v-model:open="expanded" :chevron="false">
+    <template #summary>
       <span class="dot" aria-hidden="true" />
       <span class="name" :title="pair.call.name">{{ uiName }}</span>
-    </summary>
+    </template>
     <pre v-if="args !== '{}'" class="block thin-bar">{{ args }}</pre>
     <pre v-if="pair.result !== undefined" class="block thin-bar">{{ pair.result.content }}</pre>
-  </details>
+  </Collapsible>
 </template>
 
 <style scoped lang="scss">
 .tool-call {
-  summary {
-    display: flex;
-    align-items: center;
+  :deep(summary) {
     gap: 0.8rem;
     padding: 0.1rem 0;
-    cursor: pointer;
-    list-style: none;
     color: var(--dim);
     font: 1.1rem var(--mono);
 
     &:hover,
     &:focus-visible {
       color: var(--muted);
-    }
-
-    &::-webkit-details-marker {
-      display: none;
     }
   }
 
@@ -98,6 +86,10 @@ watch(
   .name {
     flex: none;
     color: var(--dim);
+  }
+
+  &:hover .name {
+    color: var(--text);
   }
 
   .block {

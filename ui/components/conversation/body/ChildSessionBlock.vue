@@ -8,12 +8,13 @@
  * 折叠态不显示结果摘要——结论已在父轮次的正文里，这里只表达「有一次子会话运行」。
  */
 import { computed, ref } from 'vue'
+import Collapsible from './Collapsible.vue'
 import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useDrilldownStore } from '@ui/stores/drilldown.ts'
 import { useRunStore } from '@ui/stores/run.ts'
 import ChildSessionTranscript from './ChildSessionTranscript.vue'
 
-import type { ToolCallPair } from './transcript.ts'
+import type { ToolCallPair } from './projection.ts'
 
 //states
 const props = defineProps<{ pair: ToolCallPair }>()
@@ -43,47 +44,35 @@ const status = computed(() => {
 })
 
 //methods
-function onToggle(event: Event): void {
-  if ((event.target as HTMLDetailsElement).open) opened.value = true
-}
-
 function openModal(): void {
   if (sessionId.value !== undefined) drilldown.open(sessionId.value)
 }
 </script>
 
 <template>
-  <details class="child-session" :class="status" @toggle="onToggle">
-    <summary>
+  <Collapsible class="child-session" :class="status" :chevron="false" @first-open="opened = true">
+    <template #summary>
       <span class="dot" aria-hidden="true" />
       <span class="title">{{ label }}</span>
       <button type="button" class="open" @click.stop.prevent="openModal">在窗口中打开</button>
-    </summary>
+    </template>
     <div v-if="opened && sessionId !== undefined" class="content">
       <ChildSessionTranscript :session-id="sessionId" />
     </div>
-  </details>
+  </Collapsible>
 </template>
 
 <style scoped lang="scss">
 .child-session {
-  summary {
-    display: flex;
-    align-items: center;
+  :deep(summary) {
     gap: 0.8rem;
     padding: 0.1rem 0;
-    cursor: pointer;
-    list-style: none;
     color: var(--dim);
     font: 1.1rem var(--mono);
 
     &:hover,
     &:focus-visible {
       color: var(--muted);
-    }
-
-    &::-webkit-details-marker {
-      display: none;
     }
   }
 

@@ -14,7 +14,7 @@ import { useChildSessionTranscript } from '@ui/composables/use-child-session-tra
 import AssistantTurn from './AssistantTurn.vue'
 import SystemNotice from './SystemNotice.vue'
 import TaskRow from './TaskRow.vue'
-import { projectTranscript } from './transcript.ts'
+import { projectTranscript } from './projection.ts'
 
 //states
 const props = defineProps<{ sessionId: string }>()

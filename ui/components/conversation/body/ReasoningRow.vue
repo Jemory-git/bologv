@@ -4,6 +4,7 @@
  * 展开时才按事件 seq 读取全文；全文可能很长，限高滚动，不截断。
  */
 import { ref } from 'vue'
+import Collapsible from './Collapsible.vue'
 import { getSessionReasoning } from '@ui/http/sessions.ts'
 
 /** 会话内已取到的思考全文：展开/收起、行重渲染都不重复请求。 */
@@ -43,33 +44,30 @@ async function load(): Promise<void> {
   cache.set(cacheKey(), body.data.text)
 }
 
-function onToggle(event: Event): void {
-  const open = (event.target as HTMLDetailsElement).open
-  if (open && text.value === null && !loading.value && !failed.value) void load()
+//events
+/** 首次展开才拉取；已缓存 / 加载中 / 已失败都不重复请求。 */
+function onFirstOpen(): void {
+  if (text.value === null && !loading.value && !failed.value) void load()
 }
 </script>
 
 <template>
-  <details class="reasoning" @toggle="onToggle">
-    <summary>
-      <span class="chev" aria-hidden="true">›</span>
+  <Collapsible class="reasoning" @first-open="onFirstOpen">
+    <template #summary>
       <span class="label">{{ label ?? '思考' }}</span>
-    </summary>
+    </template>
     <pre v-if="text !== null" class="full">{{ text }}</pre>
     <p v-else-if="loading" class="hint">读取中…</p>
     <p v-else-if="failed" class="hint error">思考记录读取失败</p>
-  </details>
+  </Collapsible>
 </template>
 
 <style scoped lang="scss">
 .reasoning {
-  summary {
-    display: flex;
+  :deep(summary) {
     align-items: baseline;
     gap: 0.6rem;
     padding: 0.2rem 0;
-    cursor: pointer;
-    list-style: none;
     color: var(--dim);
     font: 1.1rem var(--mono);
 
@@ -77,23 +75,10 @@ function onToggle(event: Event): void {
     &:focus-visible {
       color: var(--muted);
     }
-
-    &::-webkit-details-marker {
-      display: none;
-    }
   }
 
   .label {
     flex: none;
-  }
-
-  .chev {
-    flex: none;
-    transition: transform 120ms ease;
-  }
-
-  &[open] .chev {
-    transform: rotate(90deg);
   }
 
   .full {

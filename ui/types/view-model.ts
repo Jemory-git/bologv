@@ -1,6 +1,6 @@
 /**
  * 渲染进程共享的视图类型。
- * 对话区投影与渲染行类型见 components/conversation/body/transcript.ts。
+ * 对话区投影与渲染行类型见 components/conversation/body/projection.ts。
  */
 
 import type { SessionEvent } from '@pkg/session'

@@ -10,7 +10,7 @@ import AssistantTurn from './AssistantTurn.vue'
 import SystemNotice from './SystemNotice.vue'
 import UserMessage from './UserMessage.vue'
 
-import type { TranscriptRow } from './transcript.ts'
+import type { TranscriptRow } from './projection.ts'
 
 //states
 defineProps<{ rows: readonly TranscriptRow[]; sessionId: string | null; who?: string }>()

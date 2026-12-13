@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
  * 对话记录：把事件行映射成用户消息、助手轮次或系统提示。
- * 分组由同目录 transcript.ts 的 projectTranscript 负责，组件只负责渲染。
+ * 分组由同目录 projection.ts 的 projectTranscript 负责，组件只负责渲染。
  *
  * 滚动交给浏览器默认行为：容器 overflow-y:auto，用户自行滚动，不做位置或高度干预。
  */
 import { computed, useTemplateRef, watch, nextTick } from 'vue'
-import { projectTranscript } from './transcript.ts'
+import { projectTranscript } from './projection.ts'
 import Empty from './Empty.vue'
 import TranscriptRows from './TranscriptRows.vue'
 import TurnStatus from './TurnStatus.vue'
