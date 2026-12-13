@@ -361,8 +361,7 @@ export const paeLoopPlugin: PluginObject = {
                 const reporter = createToolReporter((status) => {
                   runHandle.update(globalStep, {
                     phase: 'tool',
-                    tool: { ...identity, activity: status.activity, detail: status.detail },
-                    progress: status.progress,
+                    tool: { ...identity, activity: status.activity, detail: status.detail, progress: status.progress },
                     plan: {
                       phase: 'executing',
                       currentIndex: itemIndex,
@@ -460,22 +459,26 @@ export const paeLoopPlugin: PluginObject = {
 
 // —— 辅助 ——
 
-interface CallOutcome { ok: boolean; content: string; data?: Record<string, unknown> }
+interface CallOutcome { ok: boolean; content: string; data?: Record<string, unknown>; durationMs: number }
 
 async function invokeCall(
   call: { id: string; name: string; args: Record<string, unknown> },
   tool: Tool | undefined,
   execution?: ToolExecution,
 ): Promise<CallOutcome> {
-  if (tool === undefined) return { ok: false, content: `未知工具：${call.name}` }
+  const startedAt = Date.now()
+  const elapsed = (): number => Date.now() - startedAt
+  if (tool === undefined) return { ok: false, content: `未知工具：${call.name}`, durationMs: elapsed() }
   try {
     const raw = await tool.run(call.args, execution)
-    if (typeof raw === 'string') return { ok: true, content: raw }
+    if (typeof raw === 'string') return { ok: true, content: raw, durationMs: elapsed() }
     const ok = raw.ok ?? true
-    return raw.data === undefined ? { ok, content: raw.content } : { ok, content: raw.content, data: raw.data }
+    return raw.data === undefined
+      ? { ok, content: raw.content, durationMs: elapsed() }
+      : { ok, content: raw.content, data: raw.data, durationMs: elapsed() }
   } catch (error) {
     if (execution?.signal?.aborted === true) throw error
-    return { ok: false, content: errorMessage(error) }
+    return { ok: false, content: errorMessage(error), durationMs: elapsed() }
   }
 }
 

@@ -144,6 +144,28 @@ export const LOOP_REGISTRY_SERVICE_NAME = 'loopRegistry'
 export type RunPhase = 'idle' | 'thinking' | 'tool'
 
 /**
+ * 一个在跑工具的瞬时状态。
+ *
+ * 同一步模型可能并行发起多个工具调用，运行态用数组承载全部在跑工具，按 callId 合并更新、
+ * 互不覆盖——单对象最后写入者胜出会让 UI 在多个工具间抖动、已耗时反复归零。
+ */
+export interface RunToolStatus {
+  callId: string
+  name: string
+  /** 面向用户的短名，由循环从 Tool 上取，UI 不再回查工具表。 */
+  uiName: string
+  /** 工具自报的细分动作；缺省表示尚未自报。 */
+  activity?: ToolActivity
+  detail?: string
+  /**
+   * 该工具自身的进度，与其它工具独立。ratio 只在同一 activity 内有意义：
+   * 多阶段工具（下载→解压→校验）每阶段各自从 0 开始，UI 不得假设全程单调递增；
+   * 完成与否以工具返回为准，不看 ratio。
+   */
+  progress?: ToolProgress
+}
+
+/**
  * 一次运行的状态快照。
  *
  * 广播的是全量快照而非增量：IPC 广播无队列无确认、多窗口、刷新即丢，
@@ -155,15 +177,8 @@ export interface RunStatus {
   /** 工具执行期沿用发起该工具的那一步。 */
   step: number
   phase: RunPhase
-  /** phase === 'tool' 时填充；activity 缺省表示工具尚未自报细分动作。 */
-  tool?: {
-    callId: string
-    name: string
-    /** 面向用户的短名，由循环从 Tool 上取，UI 不再回查工具表。 */
-    uiName: string
-    activity?: ToolActivity
-    detail?: string
-  }
+  /** phase === 'tool' 时的在跑工具集合（并行时多个，按调用顺序）；其余阶段为空数组。 */
+  tools: RunToolStatus[]
   /**
    * plan-and-execute 专属运行态：叠加在 phase 之上，告知 UI 「循环正在规划 / 执行第几项 / 汇总」。
    * ReAct 循环永远不填这个字段，UI 按需检测。
@@ -177,20 +192,23 @@ export interface RunStatus {
     doneCount: number
     totalCount: number
   }
-  /**
-   * 当前动作的进度。ratio 只在同一 activity 内有意义：多阶段工具（下载→解压→校验）
-   * 每阶段各自从 0 开始，UI 不得假设全程单调递增；完成与否以工具返回为准，不看 ratio。
-   */
-  progress?: ToolProgress
-  /** 当前阶段的起始时间，UI 用来显示已耗时。 */
-  since: number
 }
 
-/** 生产端补丁：会话、轮次、步号与阶段起点由运行态服务补全。 */
+/**
+ * 生产端补丁：会话、轮次、步号由运行态服务补全。
+ * tool 按 callId 合并进在跑工具集合，phase 切离 'tool' 时集合自动清空——
+ * 生产者只关心自己这一个工具的状态，不必拼装全量数组。
+ */
 export interface RunStatusPatch {
   phase: RunPhase
-  tool?: RunStatus['tool']
-  progress?: ToolProgress
+  tool?: {
+    callId: string
+    name: string
+    uiName: string
+    activity?: ToolActivity
+    detail?: string
+    progress?: ToolProgress
+  }
   plan?: RunStatus['plan']
 }
 

@@ -63,6 +63,10 @@ export type TranscriptRow =
       artifacts: ToolArtifact[]
       /** 本轮仍在运行：过程块保持展开，摘要显示「处理中」。 */
       active: boolean
+      /** 本轮首个事件（用户消息）的时间戳，用于计算运行总时长。 */
+      startedAt: number
+      /** 本轮最后一个事件的时间戳；轮内事件随运行推进递增，运行中由界面按当前时钟续算。 */
+      endedAt: number
     }
 
 /** 记录用途：主对话把首条 user 显示为用户气泡；子会话把它显示为任务行（不是用户发言）。 */
@@ -88,6 +92,9 @@ export function projectTranscript(
   let artifacts: ToolArtifact[] = []
   let plan: PlanView | undefined
   let answer: string | undefined
+  /** 当前轮的首/末事件时间戳：首条事件（用户消息）到末条事件之差即运行总时长。 */
+  let turnStartedAt = 0
+  let turnEndedAt = 0
 
   /** 结清当前轮：压入一条 assistant-turn（没有内容时不占位）。 */
   const flushTurn = (): void => {
@@ -103,6 +110,8 @@ export function projectTranscript(
         ...(plan !== undefined ? { plan } : {}),
         artifacts,
         active: false,
+        startedAt: turnStartedAt,
+        endedAt: turnEndedAt,
       })
     }
 
@@ -124,7 +133,9 @@ export function projectTranscript(
     if (event.turn !== turn) {
       flushTurn()
       turn = event.turn
+      turnStartedAt = event.ts
     }
+    turnEndedAt = event.ts
 
     switch (event.type) {
       case 'user/message':

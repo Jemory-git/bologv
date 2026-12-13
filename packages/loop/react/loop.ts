@@ -212,51 +212,66 @@ export const raLoopPlugin: PluginObject = {
               return preamble !== '' ? preamble : MAX_STEPS_NOTICE
             }
 
-            // 先记录本轮所有调用（投影合并为一条 assistant.tool_calls），再逐个执行回灌结果。
+            // 先记录本轮所有调用（投影合并为一条 assistant.tool_calls），再并行执行、按原顺序回灌结果。
             // 能走到这里说明还有下一次请求消费结果（step < maxSteps），因此每个调用都必然有真实结果。
+            // 同一轮的多个调用相互独立（parallel tool calls 语义），并行只压缩墙钟时间，不改变
+            // 事件日志形状——结果仍按调用顺序落库，投影按 callId 匹配，与串行逐字一致。
             for (const call of result.calls) {
               record({ step, type: 'tool/call', callId: call.id, name: call.name, args: call.args })
             }
 
-            for (const call of result.calls) {
-              runHandle.signal.throwIfAborted()
-              const tool = allTools.find((t) => t.name === call.name)
-              const identity = { callId: call.id, name: call.name, uiName: tool?.uiName ?? call.name }
-              // 只报「在跑哪个工具」；具体在做下载还是解压由工具自报，循环不猜。
-              runHandle.update(step, { phase: 'tool', tool: identity })
-              // 工具身份由循环补齐，工具自己只知道动作与进度；节流也在这条通道上统一做。
-              const toolReporter = createToolReporter((status) => {
-                runHandle.update(step, {
-                  phase: 'tool',
-                  tool: { ...identity, activity: status.activity, detail: status.detail },
-                  progress: status.progress,
+            // 取消安全点：派发前感知用户停止；并行任务共享同一信号，取消会同时中止所有在跑工具。
+            runHandle.signal.throwIfAborted()
+
+            // 并行执行：allSettled 永不 reject。单个工具的失败由 invokeCall 兜成 outcome；
+            // 只有取消信号触发的抛错会以 rejected 结算（见 invokeCall 的 signal 分支），统一在下方感知。
+            const settled = await Promise.allSettled(
+              result.calls.map(async (call): Promise<CallOutcome> => {
+                const tool = allTools.find((t) => t.name === call.name)
+                const identity = { callId: call.id, name: call.name, uiName: tool?.uiName ?? call.name }
+                // 先报「在跑哪个工具」：多工具按 callId 合并进运行态集合，互不覆盖。
+                runHandle.update(step, { phase: 'tool', tool: identity })
+                // 工具身份由循环补齐，工具自己只知道动作与进度；节流也在这条通道上统一做。
+                const toolReporter = createToolReporter((status) => {
+                  runHandle.update(step, {
+                    phase: 'tool',
+                    tool: { ...identity, activity: status.activity, detail: status.detail, progress: status.progress },
+                  })
                 })
-              })
-              let outcome: CallOutcome
-              // 传给工具的是纯执行上下文；toolReporter 的节流与 dispose 是循环的通道细节，不外泄。
-              const execution: ToolExecution = {
-                sessionId: session.id,
-                agentId,
-                report: toolReporter.report,
-                signal: runHandle.signal,
+                // 传给工具的是纯执行上下文；toolReporter 的节流与 dispose 是循环的通道细节，不外泄。
+                const execution: ToolExecution = {
+                  sessionId: session.id,
+                  agentId,
+                  report: toolReporter.report,
+                  signal: runHandle.signal,
+                }
+                try {
+                  return await invokeCall(call, tool, sentNames, execution)
+                } finally {
+                  // 停表：否则节流定时器可能在本轮结束后还广播过期状态。
+                  toolReporter.dispose()
+                }
+              }),
+            )
+
+            // 按原始调用顺序回写结果。被取消的调用（rejected）不落 tool/result——与串行中止语义
+            // 一致：只为已执行完的调用配对结果。非取消的异常理论上不会发生（invokeCall 已兜住所有
+            // 工具错误），一旦出现就抛出让循环按异常收尾，避免静默留下缺失 tool/result 的不平衡历史。
+            for (let i = 0; i < result.calls.length; i += 1) {
+              const call = result.calls[i]!
+              const s = settled[i]!
+              if (s.status === 'fulfilled') {
+                record({ step, type: 'tool/result', callId: call.id, name: call.name, ...s.value })
+                // 工具产物（生成的图片等）可能很贵且不可复得：结果一出内存就立刻写盘，不等下一个
+                // 检查点。commit 内部的串行 flush 链保证并发提交不打乱 seq、不丢事件。
+                await checkpoint.commit(session, 'tool-outcome')
+              } else if (!runHandle.signal.aborted) {
+                throw s.reason
               }
-              try {
-                outcome = await invokeCall(call, tool, sentNames, execution)
-              } finally {
-                // 停表：否则节流定时器可能在本轮结束后还广播过期状态。
-                toolReporter.dispose()
-              }
-              record({
-                step,
-                type: 'tool/result',
-                callId: call.id,
-                name: call.name,
-                ...outcome,
-              })
-              // 工具产物（生成的图片等）可能很贵且不可复得：结果一出内存就立刻写盘，
-              // 不等下一个检查点——进程被重启时最多丢内存里最后一条，不丢整批成果。
-              await checkpoint.commit(session, 'tool-outcome')
             }
+
+            // 取消感知放在回写之后：已完成的结果先落盘，再抛出让 catch 记 run/aborted 收尾。
+            runHandle.signal.throwIfAborted()
           }
 
           // 预算内每一步都以文本或违约收尾，只可能在 maxSteps < 1 时走到这里（注册表已校验为正整数）。
@@ -283,11 +298,14 @@ interface CallOutcome {
   ok: boolean
   content: string
   data?: Record<string, unknown>
+  /** 执行耗时（毫秒），本函数实测，随结果一并落库。 */
+  durationMs: number
 }
 
 /**
  * 执行一次工具调用。调用方只管落库，不必在每个失败分支里重复 append。
  * 未知名 → 直接失败；未激活 → 回灌激活指引（发现协议）；执行抛错 → 记失败。
+ * 耗时在这里实测（覆盖所有返回分支）：并行时 result.ts − call.ts 会退化成整批墙钟时间。
  */
 async function invokeCall(
   call: { id: string; name: string; args: Record<string, unknown> },
@@ -295,11 +313,15 @@ async function invokeCall(
   sentNames: ReadonlySet<string>,
   execution?: ToolExecution,
 ): Promise<CallOutcome> {
-  if (tool === undefined) return { ok: false, content: `未知工具：${call.name}` }
+  const startedAt = Date.now()
+  const elapsed = (): number => Date.now() - startedAt
+
+  if (tool === undefined) return { ok: false, content: `未知工具：${call.name}`, durationMs: elapsed() }
   if (!sentNames.has(call.name)) {
     return {
       ok: false,
       content: `工具 ${call.name} 未在本轮激活，不能直接调用。先调用 ${QUERY_CAPABILITIES_TOOL_NAME} 查询并激活，再调用。`,
+      durationMs: elapsed(),
     }
   }
 
@@ -307,16 +329,16 @@ async function invokeCall(
     // 通用执行：文本进 content，结构化副产物进 data，原样记录，不认识具体工具。
     const raw = await tool.run(call.args, execution)
     // 纯文本无法表达否定，视为成功；对象结果以工具自报的 ok 为准（缺省成功）。
-    if (typeof raw === 'string') return { ok: true, content: raw }
+    if (typeof raw === 'string') return { ok: true, content: raw, durationMs: elapsed() }
     const ok = raw.ok ?? true
     return raw.data === undefined
-      ? { ok, content: raw.content }
-      : { ok, content: raw.content, data: raw.data }
+      ? { ok, content: raw.content, durationMs: elapsed() }
+      : { ok, content: raw.content, data: raw.data, durationMs: elapsed() }
   } catch (error) {
     // 用户取消不是工具失败：抛给循环按 run/aborted 收尾，不记成一次失败的工具结果。
     if (execution?.signal?.aborted === true) throw error
     // 剥掉 "Error:" / "ModelConfigError:" 之类的类名前缀，只给模型可读消息。
-    return { ok: false, content: errorMessage(error) }
+    return { ok: false, content: errorMessage(error), durationMs: elapsed() }
   }
 }
 

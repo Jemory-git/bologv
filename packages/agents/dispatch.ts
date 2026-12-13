@@ -127,10 +127,12 @@ export const dispatchPlugin: PluginObject = {
 function toToolReport(status: RunStatus): ToolReport {
   const plan = status.plan
   if (plan === undefined) {
+    // 子会话（执行器）可能并行跑多个工具；向父会话转发为单条进度时取首个在跑工具作代表。
+    const tool = status.tools[0]
     return {
       activity: 'dispatch',
-      detail: status.phase === 'tool' ? (status.tool?.detail ?? status.tool?.uiName ?? '') : '思考中',
-      ...(status.progress !== undefined ? { progress: status.progress } : {}),
+      detail: status.phase === 'tool' ? (tool?.detail ?? tool?.uiName ?? '') : '思考中',
+      ...(tool?.progress !== undefined ? { progress: tool.progress } : {}),
     }
   }
   const detail = plan.phase === 'planning'

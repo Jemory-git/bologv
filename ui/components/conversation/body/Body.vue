@@ -20,12 +20,6 @@ const transcriptEl = useTemplateRef('transcript')
 //computed
 const rows = computed(() => projectTranscript(props.entries, props.pending))
 
-// 计划先于首个步骤到达：此时助手轮只有一个计划块，阶段文案仍交给 TurnStatus，
-// 否则「正在执行第几项」会整段空窗，用户只看到一份全是待执行的列表。
-const hasActiveTurn = computed(() =>
-  rows.value.some((row) => row.kind === 'assistant-turn' && row.active && row.steps.length > 0),
-)
-
 //events
 const emit = defineEmits<{ suggest: [text: string] }>()
 
@@ -45,7 +39,9 @@ watch(rows, () => {
     <div class="rows">
       <Empty v-if="rows.length === 0" @suggest="emit('suggest', $event)" />
       <TranscriptRows :rows="rows" :session-id="sessionId" who="BLG" />
-      <TurnStatus v-if="pending && !hasActiveTurn" :session-id="sessionId" />
+      <!-- 运行期始终显示实时状态：过程块只列已完成的步骤，不承载「正在读取/下载…」这类瞬时动作，
+           若在出现步骤后隐藏状态行，整轮运行期间就再也看不到当前在做什么。 -->
+      <TurnStatus v-if="pending" :session-id="sessionId" />
     </div>
   </div>
 </template>

@@ -8,7 +8,7 @@
  * ratio 仅作为没有文本时的百分比兜底，进度条这类图形化展示才直接消费 ratio。
  */
 
-import type { RunStatus } from '@pkg/loop'
+import type { RunStatus, RunToolStatus } from '@pkg/loop'
 import type { ToolActivity, ToolProgress } from '@pkg/tools/types.ts'
 
 const ACTIVITY_LABELS: Record<ToolActivity, string> = {
@@ -34,9 +34,9 @@ export function runStatusLabel(status: RunStatus | undefined): string | undefine
   const plan = planStatusText(status.plan, status.phase === 'thinking')
   if (status.phase === 'thinking') return plan ?? '正在思考'
 
-  const tool = status.tool
-  const toolText = tool === undefined ? undefined : toolStatusText(tool, status.progress)
-  return [plan, toolText].filter(isText).join(' · ') || undefined
+  // 并行执行时可能有多个在跑工具，逐个渲染后用「 · 」连接；顺序即调用顺序。
+  const toolTexts = status.tools.map(toolStatusText)
+  return [plan, ...toolTexts].filter(isText).join(' · ') || undefined
 }
 
 /** PAE 阶段文案；withTitle 只在思考阶段为真，执行中统一用「第几项」定位。 */
@@ -57,9 +57,9 @@ function planStatusText(plan: RunStatus['plan'], withTitle: boolean): string | u
 }
 
 /** 工具动作文案：动作类型 + 工具自报细节 + 量化进度。 */
-function toolStatusText(tool: NonNullable<RunStatus['tool']>, progress: ToolProgress | undefined): string {
+function toolStatusText(tool: RunToolStatus): string {
   const action = tool.activity === undefined ? `正在调用 ${tool.uiName}` : ACTIVITY_LABELS[tool.activity]
-  return [action, tool.detail, progressText(progress)].filter(isText).join(' · ')
+  return [action, tool.detail, progressText(tool.progress)].filter(isText).join(' · ')
 }
 
 /** 优先用工具算好的量化文本；只有 ratio 时退化为百分比；两者皆无则不显示进度。 */

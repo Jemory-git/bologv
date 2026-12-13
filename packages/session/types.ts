@@ -72,7 +72,21 @@ type ModelPayload = { step: number } & (
       providerState?: ProviderState
     }
   | { type: 'tool/call'; callId: string; name: string; args: Record<string, unknown> }
-  | { type: 'tool/result'; callId: string; name: string; ok: boolean; content: string; data?: Record<string, unknown> }
+  | {
+      type: 'tool/result'
+      callId: string
+      name: string
+      ok: boolean
+      content: string
+      data?: Record<string, unknown>
+      /**
+       * 本次工具执行耗时（毫秒），由循环在调用处实测。
+       *
+       * 不能靠 result.ts − call.ts 推导：并行执行时全部调用先落库、结果在批次末统一回写，
+       * 两者之差对每个工具都等于整批墙钟时间，而非各自的执行时长。
+       */
+      durationMs?: number
+    }
 )
 
 /**

@@ -16,6 +16,7 @@ import {
   type RunHandle,
   type RunStatus,
   type RunStatusPatch,
+  type RunToolStatus,
   type Runs,
 } from './types.ts'
 
@@ -23,6 +24,8 @@ interface RunEntry {
   /** 最新快照；null 表示「在跑但尚未发出首个快照」。 */
   status: RunStatus | null
   controller: AbortController
+  /** callId → 在跑工具；phase 切离 'tool' 时清空，按 callId 合并，支持并行多工具。 */
+  tools: Map<string, RunToolStatus>
 }
 
 export const runsPlugin: PluginObject = {
@@ -35,7 +38,7 @@ export const runsPlugin: PluginObject = {
       begin({ sessionId, turn }): RunHandle {
         const controller = new AbortController()
         // 先占位再上报：begin 到首个快照之间也有「运行中」这个事实，刷新恢复要靠它。
-        const entry: RunEntry = { status: null, controller }
+        const entry: RunEntry = { status: null, controller, tools: new Map() }
         entries.set(sessionId, entry)
 
         let latest: RunStatus | undefined
@@ -49,20 +52,31 @@ export const runsPlugin: PluginObject = {
           signal: controller.signal,
 
           update(step, patch: RunStatusPatch): void {
-            // 同阶段同动作的进度刷新沿用原始起点，UI 的耗时才不会每次归零；
-            // 阶段或动作一切换（下载→解压）就重新计时，否则耗时与进度条会对不上当前阶段。
-            const since = latest !== undefined
-              && latest.phase === patch.phase
-              && latest.tool?.activity === patch.tool?.activity
-              ? latest.since
-              : Date.now()
-            publish({ sessionId, turn, step, ...patch, since })
+            // phase === 'tool' 时按 callId 合并单个工具；切到 thinking/idle 即清空集合。
+            // 并行工具各自上报只更新自己那一项，互不覆盖，广播的 tools 数组始终是全量在跑集合。
+            if (patch.phase === 'tool') {
+              if (patch.tool !== undefined) {
+                entry.tools.set(patch.tool.callId, { ...patch.tool })
+              }
+            } else {
+              entry.tools.clear()
+            }
+            const plan = patch.plan ?? latest?.plan
+            publish({
+              sessionId,
+              turn,
+              step,
+              phase: patch.phase,
+              tools: [...entry.tools.values()],
+              ...(plan !== undefined ? { plan } : {}),
+            })
           },
 
           end(): void {
+            entry.tools.clear()
             // 从未上报过状态就不必广播：UI 侧本来就没有可清除的条目。
             if (latest !== undefined) {
-              publish({ sessionId, turn, step: latest.step, phase: 'idle', since: Date.now() })
+              publish({ sessionId, turn, step: latest.step, phase: 'idle', tools: [] })
             }
             entries.delete(sessionId)
           },
