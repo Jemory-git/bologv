@@ -10,7 +10,11 @@ import { DEFAULT_PROJECT_ID } from '../../../shared/contracts/dto.ts'
 import ProjectGroup from './ProjectGroup.vue'
 import ProjectMenu from './ProjectMenu.vue'
 import { sidebarSessions } from './sidebarSessions.ts'
+import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
+import { useService } from '@ui/use/ctx-service.ts'
+
+import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 
 const emit = defineEmits<{
   (e: 'create-project'): void
@@ -18,10 +22,20 @@ const emit = defineEmits<{
 
 // states
 const projects = useProjectsStore()
+const bridge = useService<BridgeService>(BRIDGE_SERVICE)
 const {
   keyword, projectMenu,
   closeProjectMenu, startRenameProject, removeProject,
 } = sidebarSessions
+
+// methods
+/** 在系统文件管理器中打开当前菜单项目的目录；菜单关闭由 ProjectMenu 自身负责。 */
+function openProjectDir(): void {
+  const target = projectMenu.value
+  if (target === null) return
+  const dir = projects.items.find((item) => item.id === target.id)?.dir
+  if (dir !== undefined) void bridge.openPath(dir)
+}
 
 // computed
 const items = computed(() => projects.items.filter((p) => p.id !== DEFAULT_PROJECT_ID))
@@ -47,8 +61,8 @@ const showEmptyHint = computed(() => items.value.length === 0 && keyword.value =
       <p v-if="showEmptyHint" class="hint">暂无项目</p>
     </div>
 
-    <ProjectMenu v-if="projectMenu !== null" :x="projectMenu.x" :y="projectMenu.y" @rename="startRenameProject"
-      @delete="removeProject" @close="closeProjectMenu" />
+    <ProjectMenu v-if="projectMenu !== null" :x="projectMenu.x" :y="projectMenu.y" @open-dir="openProjectDir"
+      @rename="startRenameProject" @delete="removeProject" @close="closeProjectMenu" />
   </section>
 </template>
 

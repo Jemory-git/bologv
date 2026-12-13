@@ -18,7 +18,7 @@ import { ValidationError } from '../errors.ts'
 
 import type { Booted } from '../context.ts'
 import type { SessionCreateRequest, SessionRenameRequest, SessionSummary } from '../../shared/contracts/dto.ts'
-import type { SessionFacts } from '@pkg/session'
+import type { SessionFacts, SessionManager } from '@pkg/session'
 
 /** 标题长度上限（字符）。 */
 const TITLE_MAX = 100
@@ -36,7 +36,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
       .filter((r): r is PromiseFulfilledResult<SessionFacts> => r.status === 'fulfilled')
       // dispatch 产生的子会话不进列表：只经父会话的工具卡下钻读取。
       .filter((r) => r.value.parentId === null)
-      .map((r) => toSummary(r.value))
+      .map((r) => toSummary(r.value, booted.sessionManager))
     // 最近活跃优先；无事件的会话（lastActive=0）按 id（≈ 创建时间）倒序垫底。
     summaries.sort((a, b) => b.lastActive - a.lastActive || b.id.localeCompare(a.id))
     ctx.apiSuccess({ msg: 'ok', data: summaries })
@@ -149,7 +149,7 @@ function requireId(raw: unknown): string {
   return id
 }
 
-function toSummary(facts: SessionFacts): SessionSummary {
+function toSummary(facts: SessionFacts, sessionManager: SessionManager): SessionSummary {
   const firstText = facts.firstUserText?.trim() ?? ''
   const fallbackTitle = firstText === ''
     ? `会话 ${facts.id.slice(-6)}`
@@ -161,6 +161,7 @@ function toSummary(facts: SessionFacts): SessionSummary {
     title: facts.title ?? fallbackTitle,
     lastActive: facts.lastActive,
     preview: truncate(facts.lastPreview, 80),
+    dir: sessionManager.dirOf(facts.id),
   }
 }
 

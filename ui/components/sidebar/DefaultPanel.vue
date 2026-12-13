@@ -10,13 +10,17 @@ import { computed } from 'vue'
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from '../../../shared/contracts/dto.ts'
 import SessionList from './SessionList.vue'
 import { sidebarSessions } from './sidebarSessions.ts'
+import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
+import { useService } from '@ui/use/ctx-service.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
+import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 
 // states
 const projects = useProjectsStore()
+const bridge = useService<BridgeService>(BRIDGE_SERVICE)
 const {
   activeSessionId, panelActive, sessionMenu, sessionEditingId,
-  sessionsOf, selectSession, openSessionMenu, closeSessionMenu,
+  sessionsOf, selectSession, openSessionMenu, closeSessionMenu, openSessionDir,
   startRenameSession, renameSession, removeSession, cancelSessionRename,
 } = sidebarSessions
 
@@ -36,7 +40,8 @@ const sessions = computed(() => sessionsOf(DEFAULT_PROJECT_ID))
       <SessionList :sessions="sessions" :active-session-id="activeSessionId" :panel-active="panelActive"
         :editing-id="sessionEditingId" :menu="sessionMenu" @select="selectSession" @menu="openSessionMenu"
         @rename="renameSession" @cancel-rename="cancelSessionRename" @menu-close="closeSessionMenu"
-        @menu-start-rename="startRenameSession" @menu-delete="removeSession" />
+        @menu-open-dir="() => openSessionDir(bridge)" @menu-start-rename="startRenameSession"
+        @menu-delete="removeSession" />
     </div>
   </section>
 </template>

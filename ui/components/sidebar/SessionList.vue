@@ -27,6 +27,7 @@ const emit = defineEmits<{
   (e: 'rename', id: string, title: string): void
   (e: 'cancel-rename'): void
   (e: 'menu-close'): void
+  (e: 'menu-open-dir'): void
   (e: 'menu-start-rename'): void
   (e: 'menu-delete'): void
 }>()
@@ -47,7 +48,8 @@ const activeMenu = computed(() => {
       @click-more="(id, x, y) => emit('menu', id, x, y)" @rename="(id, title) => emit('rename', id, title)"
       @cancel-rename="emit('cancel-rename')" />
     <p v-if="sessions.length === 0" class="empty">暂无会话</p>
-    <SessionMenu v-if="activeMenu !== null" :x="activeMenu.x" :y="activeMenu.y" @rename="emit('menu-start-rename')"
+    <SessionMenu v-if="activeMenu !== null" :x="activeMenu.x" :y="activeMenu.y"
+      @open-dir="emit('menu-open-dir')" @rename="emit('menu-start-rename')"
       @delete="emit('menu-delete')" @close="emit('menu-close')" />
   </div>
 </template>

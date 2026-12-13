@@ -15,6 +15,7 @@ import { sidebarPanels } from '@ui/slots'
 import { useChatStore } from '@ui/stores/chat.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
 import { useSessionsStore } from '@ui/stores/sessions.ts'
+import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 import type { SessionSummary } from '@ui/types/view-model.ts'
 
 /** 菜单锚点：目标 id + 视口坐标。 */
@@ -82,6 +83,14 @@ function openSessionMenu(id: string, x: number, y: number): void {
 
 function closeSessionMenu(): void {
   sessionMenu.value = null
+}
+
+/** 在系统文件管理器中打开当前菜单会话的目录；菜单关闭由 SessionMenu 自身负责。 */
+async function openSessionDir(bridge: BridgeService): Promise<void> {
+  const target = sessionMenu.value
+  if (target === null) return
+  const dir = useSessionsStore().items.find((s) => s.id === target.id)?.dir
+  if (dir !== undefined) await bridge.openPath(dir)
 }
 
 function startRenameSession(): void {
@@ -161,6 +170,7 @@ export const sidebarSessions = {
   startSession,
   openSessionMenu,
   closeSessionMenu,
+  openSessionDir,
   startRenameSession,
   renameSession,
   removeSession,

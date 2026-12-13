@@ -24,6 +24,8 @@ export interface BologvApi {
   previewReference(reference: ReferenceMeta): Promise<void>
   /** 在系统文件管理器中定位该文件：打开所在目录并选中。 */
   revealPath(path: string): Promise<void>
+  /** 用系统默认方式打开路径：目录在文件管理器中打开，文件用关联程序打开。 */
+  openPath(path: string): Promise<void>
   onWindowMaximizedChanged(callback: (isMaximized: boolean) => void): () => void
   onSessionEvent(callback: (event: SessionEvent) => void): () => void
   /** 订阅运行态快照（「正在思考 / 正在调用某工具」等）；返回退订函数。 */

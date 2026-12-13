@@ -1,6 +1,6 @@
 <script setup lang="ts">
   /**
-   * 项目操作菜单：定位到「⋯」按钮位置，提供重命名 / 删除。
+   * 项目操作菜单：定位到「⋯」按钮位置，提供打开目录 / 重命名 / 删除。
    *
    * - 删除需二次确认：第一次点击只切换文案，第二次才真正删除
    * - 点击菜单外 / Escape 关闭（父组件收 close）
@@ -10,6 +10,7 @@
 
   const props = defineProps<{ x: number; y: number }>()
   const emit = defineEmits<{
+    (e: 'open-dir'): void
     (e: 'rename'): void
     (e: 'delete'): void
     (e: 'close'): void
@@ -58,6 +59,7 @@
 <template>
   <Teleport to="body">
     <div ref="menuRef" class="project-menu" :style="style" role="menu">
+      <button type="button" role="menuitem" @click="emit('open-dir'); emit('close')">打开目录</button>
       <button type="button" role="menuitem" @click="emit('rename'); emit('close')">重命名</button>
       <button type="button" class="danger" role="menuitem" @click="onDelete">
         {{ confirming ? '确认删除？' : '删除项目' }}

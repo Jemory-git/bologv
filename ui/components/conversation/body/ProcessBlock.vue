@@ -53,7 +53,7 @@ watch(() => props.active, (active) => {
 </script>
 
 <template>
-  <details class="process" :class="status" :open="expanded" @toggle="onToggle">
+  <details class="process" :class="[status, { open: expanded }]" :open="expanded" @toggle="onToggle">
     <summary>
       <span class="chev" aria-hidden="true">›</span>
       <span class="title">处理过程</span>
@@ -103,11 +103,11 @@ watch(() => props.active, (active) => {
     font: 1.1rem var(--mono);
   }
 
-  &.running .state {
+  &.running>.state {
     color: var(--accent);
   }
 
-  &.fail .state {
+  &.fail>.state {
     color: var(--fail);
   }
 
@@ -116,7 +116,8 @@ watch(() => props.active, (active) => {
     transition: transform 120ms ease;
   }
 
-  &[open] .chev {
+  // 用直接子 summary 限定：子会话里会嵌套 ProcessBlock，后代选择器会误伤内层 chev。
+  &.open>summary .chev {
     transform: rotate(90deg);
   }
 
@@ -124,7 +125,7 @@ watch(() => props.active, (active) => {
     display: flex;
     flex-direction: column;
     gap: 0.8rem;
-    padding: 0.6rem 0 0.4rem 0.4rem;
+    padding: 0.6rem 0 0.4rem 1rem;
   }
 }
 </style>

@@ -218,6 +218,8 @@ export interface SessionManager {
   summarize(id: string): Promise<SessionFacts>
   /** 只读事件：有驻留实例时返回内存视图，否则直接读日志（不创建实例、不持锁）。 */
   readEvents(id: string): Promise<readonly SessionEvent[]>
+  /** 会话在磁盘上的根目录（<sessionsRoot>/<id>）；用于「在文件管理器中打开」。 */
+  dirOf(id: string): string
   /** 创建新会话：生成唯一 id，并绑定所属 agent 与项目；opts.parentId 标记 dispatch 产生的子会话。 */
   create(agentId: string, projectId: string, opts?: { parentId?: string }): Promise<{ id: string; session: Session }>
   /** 读取会话所属 agent；缺失视为数据损坏并抛错。 */

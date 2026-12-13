@@ -6,7 +6,7 @@
  */
 
 import { REFERENCE_KINDS } from '@pkg/session/references.ts'
-import { ARTIFACTS_DATA_KEY } from '@pkg/tools/types.ts'
+import { ARTIFACTS_DATA_KEY, CHILD_SESSION_DATA_KEY } from '@pkg/tools/types.ts'
 
 import type { ReferenceKind, ReferenceMeta } from '@pkg/session/references.ts'
 import type { SessionEvent } from '@pkg/session'
@@ -17,6 +17,8 @@ import type { ChatEntry } from '@ui/types/view-model.ts'
 export interface ToolCallPair {
   call: Extract<SessionEvent, { type: 'tool/call' }>
   result?: Extract<SessionEvent, { type: 'tool/result' }>
+  /** result.data 携带的子会话 id（dispatch 等委托工具产出）；有它即可下钻/内嵌渲染。 */
+  childSessionId?: string
 }
 
 /** 思考事件 seq：展开时用它换取全文。 */
@@ -47,9 +49,10 @@ export interface PlanView {
   reasoning?: StepReasoning
 }
 
-/** 渲染行：用户消息 / 一轮助手输出 / 系统通知。 */
+/** 渲染行：用户消息 / 一轮助手输出 / 系统通知 / 子会话任务。 */
 export type TranscriptRow =
   | { kind: 'notice'; text: string; tone: 'notice' | 'error' }
+  | { kind: 'task'; text: string }
   | { kind: 'user'; text: string; references?: ReferenceMeta[] }
   | {
       kind: 'assistant-turn'
@@ -62,6 +65,9 @@ export type TranscriptRow =
       active: boolean
     }
 
+/** 记录用途：主对话把首条 user 显示为用户气泡；子会话把它显示为任务行（不是用户发言）。 */
+export type TranscriptVariant = 'main' | 'child'
+
 /**
  * 把对话条目归一化成渲染行。
  *
@@ -70,13 +76,20 @@ export type TranscriptRow =
  * 渲染在过程块之后；调用前说明与项内收尾是 process，留在过程块里。
  * 不按「轮内最后一个无工具调用的 step」推断——那个位置假设只对 ReAct 成立。
  */
-export function projectTranscript(entries: readonly ChatEntry[], pending: boolean): TranscriptRow[] {
+export function projectTranscript(
+  entries: readonly ChatEntry[],
+  pending: boolean,
+  options?: { variant?: TranscriptVariant },
+): TranscriptRow[] {
+  const variant = options?.variant ?? 'main'
   const rows: TranscriptRow[] = []
   let turn: number | null = null
   let steps: ProcessStep[] = []
   let artifacts: ToolArtifact[] = []
   let plan: PlanView | undefined
   let answer: string | undefined
+  /** 子会话首条用户输入即任务；只投影一次，后续 input 仍按用户消息处理（正常不会出现）。 */
+  let taskProjected = false
 
   /** 结清当前轮：压入一条 assistant-turn（没有内容时不占位）。 */
   const flushTurn = (): void => {
@@ -117,7 +130,13 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
 
     switch (event.type) {
       case 'user/message':
-        rows.push({ kind: 'user', text: event.text, references: event.references })
+        // 子会话的首条输入是父 agent 下发的任务，不是用户发言：投影成任务行而非用户气泡。
+        if (variant === 'child' && !taskProjected) {
+          taskProjected = true
+          rows.push({ kind: 'task', text: event.text })
+        } else {
+          rows.push({ kind: 'user', text: event.text, references: event.references })
+        }
         break
       case 'assistant/message': {
         const step = ensureStep(steps, event.step)
@@ -137,7 +156,10 @@ export function projectTranscript(entries: readonly ChatEntry[], pending: boolea
       case 'tool/result': {
         const step = ensureStep(steps, event.step)
         const pair = step.calls.find((item) => item.call.callId === event.callId)
-        if (pair !== undefined) pair.result = event
+        if (pair !== undefined) {
+          pair.result = event
+          pair.childSessionId = extractChildSessionId(event)
+        }
         artifacts.push(...extractArtifacts(event))
         break
       }
@@ -189,6 +211,18 @@ function ensureStep(steps: ProcessStep[], step: number): ProcessStep {
   const created: ProcessStep = { step, calls: [] }
   steps.push(created)
   return created
+}
+
+/**
+ * 从 tool/result.data 里提取子会话 id：只认 CHILD_SESSION_DATA_KEY。
+ *
+ * 与具体工具解耦 —— 任何工具都可以按这个键上报子会话，UI 不问出处（当前是 dispatch_agent）。
+ * data 是自由形状，校验失败返回 undefined，不抛错。
+ */
+function extractChildSessionId(event: SessionEvent): string | undefined {
+  if (event.type !== 'tool/result') return undefined
+  const value = event.data?.[CHILD_SESSION_DATA_KEY]
+  return typeof value === 'string' && value !== '' ? value : undefined
 }
 
 /**

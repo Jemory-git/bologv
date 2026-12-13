@@ -18,4 +18,6 @@ export interface SessionSummary {
   projectId: string
   title: string
   subtitle?: string
+  /** 会话在磁盘上的根目录；供「在文件管理器中打开」使用。 */
+  dir: string
 }

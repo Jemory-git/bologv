@@ -148,7 +148,7 @@ export const sessionManagerPlugin: PluginObject = {
     async function release(id: string): Promise<void> {
       const entry = entries.get(id)
       if (entry === undefined || entry.running || activeId === id) return
-      entries.delete(id)
+      entries.delete(id) // 是否应该下移一步
       await closeSessionEntry(entry)
     }
 
@@ -205,6 +205,11 @@ export const sessionManagerPlugin: PluginObject = {
         const entry = entries.get(id)
         if (entry !== undefined) return entry.session.events()
         return readLogEvents(sessionsRoot, id)
+      },
+
+      dirOf(id): string {
+        assertSessionId(id)
+        return join(sessionsRoot, id)
       },
 
       async create(agentId: string, projectId: string, opts?: { parentId?: string }): Promise<{ id: string; session: Session }> {

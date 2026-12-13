@@ -9,6 +9,7 @@
 
   const props = defineProps<{ x: number; y: number }>()
   const emit = defineEmits<{
+    (e: 'open-dir'): void
     (e: 'rename'): void
     (e: 'delete'): void
     (e: 'close'): void
@@ -20,7 +21,7 @@
   const confirming = ref(false)
   const style = computed(() => ({
     left: `${Math.min(props.x, window.innerWidth - 160)}px`,
-    top: `${Math.min(props.y, window.innerHeight - 56)}px`,
+    top: `${Math.min(props.y, window.innerHeight - 120)}px`,
   }))
 
   //methods
@@ -59,6 +60,7 @@
 <template>
   <Teleport to="body">
     <div ref="menuRef" class="session-menu" :style="style" role="menu">
+      <button type="button" role="menuitem" @click="emit('open-dir'); emit('close')">打开目录</button>
       <button type="button" role="menuitem" @click="emit('rename'); emit('close')">重命名</button>
       <button type="button" class="danger" role="menuitem" @click="onDelete">
         {{ confirming ? '确认删除？' : '删除会话' }}

@@ -84,7 +84,7 @@ export interface SessionSummary {
   id: string
   /** 所属 agent id；会话身份的一部分。 */
   agentId: string
-  /** 所属项目 id；会话身份的一部分。 */
+  /** 所属 project id；会话身份的一部分。 */
   projectId: string
   /** 展示标题：用户重命名 > 首条用户消息 > 「会话 xxxxxx」。 */
   title: string
@@ -92,6 +92,8 @@ export interface SessionSummary {
   lastActive: number
   /** 最后一条消息的截断文本，供列表辅助展示。 */
   preview: string
+  /** 会话在磁盘上的根目录；供「在文件管理器中打开」使用。 */
+  dir: string
 }
 
 /** POST /api/sessions 请求体：可选指定 agent / 项目，省略时用默认 agent 与默认项目。 */

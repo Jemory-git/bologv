@@ -13,16 +13,15 @@ import type { TranscriptRow } from './transcript.ts'
 type AssistantTurnRow = Extract<TranscriptRow, { kind: 'assistant-turn' }>
 
 //states
-defineProps<{ row: AssistantTurnRow; sessionId: string | null }>()
+defineProps<{ row: AssistantTurnRow; sessionId: string | null; who?: string }>()
 </script>
 
 <template>
   <article class="assistant-turn">
-    <div class="who">BLG</div>
+    <div class="who" v-if="who">{{ who }}</div>
     <div class="content">
       <PlanBlock v-if="row.plan !== undefined" :plan="row.plan" :active="row.active" :session-id="sessionId" />
-      <ProcessBlock v-if="row.steps.length > 0" :steps="row.steps" :active="row.active"
-        :session-id="sessionId" />
+      <ProcessBlock v-if="row.steps.length > 0" :steps="row.steps" :active="row.active" :session-id="sessionId" />
       <MessageText v-if="row.answer !== undefined && row.answer !== ''" :text="row.answer" />
       <Artifacts v-if="row.artifacts.length > 0" :files="row.artifacts" />
     </div>

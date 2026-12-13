@@ -106,4 +106,11 @@ export function registerIpc(options: IpcOptions): void {
     if (typeof path !== 'string' || path === '') throw new Error('revealPath 需要非空绝对路径')
     shell.showItemInFolder(path)
   })
+
+  // 用系统默认方式打开路径：目录在文件管理器中打开，文件用关联程序打开。
+  ipcMain.handle(IPC.openPath, async (_event, path: string): Promise<void> => {
+    if (typeof path !== 'string' || path === '') throw new Error('openPath 需要非空绝对路径')
+    const failure = await shell.openPath(path)
+    if (failure !== '') throw new Error(failure)
+  })
 }

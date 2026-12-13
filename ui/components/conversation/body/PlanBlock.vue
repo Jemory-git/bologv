@@ -33,8 +33,7 @@ watch(() => props.active, (active) => {
       <span class="title">计划</span>
       <span class="meta">{{ doneCount }}/{{ plan.items.length }}</span>
     </summary>
-    <ReasoningRow v-if="plan.reasoning !== undefined" :session-id="sessionId" :seq="plan.reasoning.seq"
-      label="规划思路" />
+    <ReasoningRow v-if="plan.reasoning !== undefined" :session-id="sessionId" :seq="plan.reasoning.seq" />
     <ol class="items">
       <li v-for="item in plan.items" :key="item.id" :class="item.status">
         <span class="mark" aria-hidden="true" />

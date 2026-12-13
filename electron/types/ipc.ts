@@ -25,6 +25,7 @@ export const IPC = {
   pickDirectory: 'blg:pick-directory',
   previewReference: 'blg:preview-reference',
   revealPath: 'blg:reveal-path',
+  openPath: 'blg:open-path',
 } as const
 
 // Boot 通道载荷：BootInfo（见 shared/contracts/ipc.ts）

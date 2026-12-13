@@ -37,6 +37,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       projectId: item.projectId,
       title: item.title,
       subtitle: item.lastActive > 0 ? formatActive(item.lastActive) : '',
+      dir: item.dir,
     }))
   }
 

@@ -10,15 +10,19 @@
   import IconMore from '~icons/icon-park-outline/more'
   import SessionList from './SessionList.vue'
   import { sidebarSessions } from './sidebarSessions.ts'
+  import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
+  import { useService } from '@ui/use/ctx-service.ts'
+  import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
   import type { ProjectInfo } from '../../../shared/contracts/dto.ts'
 
   const props = defineProps<{ project: ProjectInfo }>()
 
   // states
+  const bridge = useService<BridgeService>(BRIDGE_SERVICE)
   const {
     activeSessionId, panelActive, sessionMenu, sessionEditingId, projectEditingId,
     isExpanded, toggle, sessionsOf, selectSession, startSession,
-    openSessionMenu, closeSessionMenu, startRenameSession, renameSession, removeSession,
+    openSessionMenu, closeSessionMenu, openSessionDir, startRenameSession, renameSession, removeSession,
     cancelSessionRename, openProjectMenu, commitRenameProject, cancelRenameProject,
   } = sidebarSessions
 
@@ -107,7 +111,8 @@
     <SessionList v-if="expanded" :sessions="sessions" :active-session-id="activeSessionId" :panel-active="panelActive"
       :editing-id="sessionEditingId" :menu="sessionMenu" @select="selectSession" @menu="openSessionMenu"
       @rename="renameSession" @cancel-rename="cancelSessionRename" @menu-close="closeSessionMenu"
-      @menu-start-rename="startRenameSession" @menu-delete="removeSession" />
+      @menu-open-dir="() => openSessionDir(bridge)" @menu-start-rename="startRenameSession"
+      @menu-delete="removeSession" />
   </section>
 </template>
 
