@@ -29,7 +29,7 @@ import ModelPreferencesModal from './views/ModelPreferencesModal.vue'
 import SkillsModal from './views/SkillsModal.vue'
 import ToolsModal from './views/ToolsModal.vue'
 import ProjectModal from './views/ProjectModal.vue'
-import SessionDrilldown from './views/SessionDrilldown.vue'
+import ChildSessionDrilldown from './views/ChildSessionDrilldown.vue'
 
 //states
 const agents = useAgentsStore()
@@ -128,6 +128,6 @@ watch(
   <!-- dispatch 子会话下钻：只读模态，目标由工具卡写入 drilldown store。 -->
   <Modal v-if="drilldown.sessionId !== null" title="执行器运行过程" width="92rem" height="68rem"
     @close="drilldown.close()">
-    <SessionDrilldown :session-id="drilldown.sessionId" />
+    <ChildSessionDrilldown :session-id="drilldown.sessionId" />
   </Modal>
 </template>

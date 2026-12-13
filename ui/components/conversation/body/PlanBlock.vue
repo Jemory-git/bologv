@@ -79,7 +79,8 @@ watch(() => props.active, (active) => {
     transition: transform 120ms ease;
   }
 
-  &[open] .chev {
+  // 用直接子 summary 限定：展开时内部还会渲染 ReasoningRow，后代选择器会误伤内层 chev。
+  &[open] > summary .chev {
     transform: rotate(90deg);
   }
 

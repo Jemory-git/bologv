@@ -1,7 +1,7 @@
 /**
- * 会话记录投影内核：按 sessionId 拉取历史 + 订阅实时事件，seq 去重合并后交给 Body。
+ * 子会话记录加载内核：按 sessionId 拉取历史 + 订阅实时事件，seq 去重合并后交给 ChildSessionTranscript 投影。
  *
- * 模态（SessionDrilldown）与主记录内嵌块（ChildSessionBlock）共用同一份保证：
+ * 模态（ChildSessionDrilldown）与主记录内嵌块（ChildSessionBlock）共用同一份保证：
  *   1. 先订阅再拉历史——拉取期间到达的实时事件直接并入；
  *   2. 按 seq 去重——历史与实时可能重叠、到达顺序也不保证，Map 合并不重不漏；
  *   3. 运行态不在这里订阅，直接读 run store（全局快照已按 sessionId 收齐）。
@@ -20,13 +20,12 @@ import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 import type { ChatEntry } from '@ui/types/view-model.ts'
 import type { SessionEvent } from '@pkg/session'
 
-export function useSessionTranscript(sessionId: string) {
+export function useChildSessionTranscript(sessionId: string) {
   //states
   const bridge = useService<BridgeService>(BRIDGE_SERVICE)
   const run = useRunStore()
   const loading = ref(true)
   const error = ref<string | null>(null)
-  const agentId = ref<string | null>(null)
   const eventsBySeq = ref<ReadonlyMap<number, SessionEvent>>(new Map())
 
   //computed
@@ -56,7 +55,6 @@ export function useSessionTranscript(sessionId: string) {
       error.value = `执行历史加载失败：${body.msg || 'api error'}`
     } else if (body.data !== undefined) {
       merge(body.data.events)
-      agentId.value = body.data.agentId ?? null
       run.restore(sessionId, body.data.running, body.data.runStatus)
     }
     loading.value = false
@@ -64,5 +62,5 @@ export function useSessionTranscript(sessionId: string) {
 
   onUnmounted(off)
 
-  return { entries, pending, loading, error, agentId }
+  return { entries, pending, loading, error }
 }

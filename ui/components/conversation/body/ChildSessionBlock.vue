@@ -2,7 +2,7 @@
 /**
  * 子会话内嵌块：委托类工具（如 dispatch_agent）在过程块里的子会话入口。
  *
- * 默认折叠，只占一行；首次展开才挂载 SessionTranscript（懒加载：拉历史 + 接实时流），
+ * 默认折叠，只占一行；首次展开才挂载 ChildSessionTranscript（懒加载：拉历史 + 接实时流），
  * 之后折叠也保留挂载，避免反复重拉历史。右上角另设入口跳转只读模态专注查看。
  *
  * 折叠态不显示结果摘要——结论已在父轮次的正文里，这里只表达「有一次子会话运行」。
@@ -11,7 +11,7 @@ import { computed, ref } from 'vue'
 import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useDrilldownStore } from '@ui/stores/drilldown.ts'
 import { useRunStore } from '@ui/stores/run.ts'
-import SessionTranscript from './SessionTranscript.vue'
+import ChildSessionTranscript from './ChildSessionTranscript.vue'
 
 import type { ToolCallPair } from './transcript.ts'
 
@@ -60,7 +60,7 @@ function openModal(): void {
       <button type="button" class="open" @click.stop.prevent="openModal">在窗口中打开</button>
     </summary>
     <div v-if="opened && sessionId !== undefined" class="content">
-      <SessionTranscript :session-id="sessionId" />
+      <ChildSessionTranscript :session-id="sessionId" />
     </div>
   </details>
 </template>

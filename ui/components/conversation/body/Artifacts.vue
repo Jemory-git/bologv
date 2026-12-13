@@ -99,8 +99,6 @@ function onReveal(path: string): void {
   flex-direction: column;
   gap: 0.6rem;
   max-width: min(86%, 64rem);
-  // 与消息气泡内容左对齐（头像 2.4rem + 间隙 0.8rem）。
-  margin-left: 3.2rem;
 
   .label {
     color: var(--muted);

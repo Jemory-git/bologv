@@ -88,8 +88,6 @@ export function projectTranscript(
   let artifacts: ToolArtifact[] = []
   let plan: PlanView | undefined
   let answer: string | undefined
-  /** 子会话首条用户输入即任务；只投影一次，后续 input 仍按用户消息处理（正常不会出现）。 */
-  let taskProjected = false
 
   /** 结清当前轮：压入一条 assistant-turn（没有内容时不占位）。 */
   const flushTurn = (): void => {
@@ -130,9 +128,9 @@ export function projectTranscript(
 
     switch (event.type) {
       case 'user/message':
-        // 子会话的首条输入是父 agent 下发的任务，不是用户发言：投影成任务行而非用户气泡。
-        if (variant === 'child' && !taskProjected) {
-          taskProjected = true
+        // 子会话的输入是父 agent 下发的任务，不是用户发言：投影成任务行而非用户气泡。
+        // 子会话只跑一次 run，user/message 有且仅有一条，就是任务书。
+        if (variant === 'child') {
           rows.push({ kind: 'task', text: event.text })
         } else {
           rows.push({ kind: 'user', text: event.text, references: event.references })

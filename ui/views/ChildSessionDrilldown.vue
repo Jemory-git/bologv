@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * 子会话下钻：只读模态外壳，记录渲染交给 SessionTranscript。
+ * 子会话下钻：只读模态外壳，记录渲染交给 ChildSessionTranscript。
  *
  * 没有输入区、不能切换或重命名——子会话的生命周期由父会话的 dispatch 管理。
- * 加载保证（先订阅再拉历史 + seq 去重）收敛在 useSessionTranscript。
+ * 加载保证（先订阅再拉历史 + seq 去重）收敛在 useChildSessionTranscript。
  */
-import SessionTranscript from '@ui/components/conversation/body/SessionTranscript.vue'
+import ChildSessionTranscript from '@ui/components/conversation/body/ChildSessionTranscript.vue'
 
 //states
 defineProps<{ sessionId: string }>()
@@ -13,7 +13,7 @@ defineProps<{ sessionId: string }>()
 
 <template>
   <div class="drilldown thin-bar">
-    <SessionTranscript :session-id="sessionId" />
+    <ChildSessionTranscript :session-id="sessionId" />
   </div>
 </template>
 
