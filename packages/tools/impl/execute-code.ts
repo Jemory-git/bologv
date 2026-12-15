@@ -7,18 +7,20 @@
  *   - 中间结果处理（如解析 JSON、过滤数据）
  *
  * 实现：Node.js 内置 node:vm 模块，进程内沙箱。
- *   - 工具函数注入沙箱全局作用域（async 函数，返回 content 字符串）
- *   - console.log/info/warn/error 捕获输出
+ *   - 工具函数注入沙箱全局作用域（async 函数，优先返回结构化结果）
+ *   - console.log/info/warn/error 捕获输出，按滑动窗口限量
  *   - 支持 return 语句返回最终结果
- *   - 超时限制 30 秒
+ *   - 同步段由 vm timeout 中断，异步段与剩余预算、取消信号竞速
  *   - 收集工具产出的 artifacts
  *
- * 安全说明：node:vm 不是安全边界，仅用于验证 PTC 价值。
- *   生产环境应切换到 isolated-vm 或子进程隔离。
+ * 安全说明：node:vm 不是安全边界，仅用于验证 PTC 价值。注入的宿主函数可经
+ *   `fn.constructor('return process')()` 拿回 Node 环境，逃逸路径是现成的。
+ *   换运行时也只解决一半：worker 与子进程提供强制终止，但逃逸后仍是同一用户权限；
+ *   isolated-vm 有真隔离，却不支持沙箱内 await 工具。真要隔离，方向是子进程 + 能力通道。
  */
 
 import vm from 'node:vm'
-import { STRUCTURED_DATA_KEY } from '../types.ts'
+import { ARTIFACTS_DATA_KEY, STRUCTURED_DATA_KEY } from '../types.ts'
 import type { Tool, ToolExecution, ToolFactory, ToolResult, ToolScratchApi } from '../types.ts'
 
 /** 沙箱超时（毫秒）。 */
@@ -28,6 +30,16 @@ const MAX_TIMEOUT_MS = 300_000
 
 /** 单次输出字符预算：防止超长输出撑爆 context。 */
 const MAX_OUTPUT_CHARS = 16_000
+
+/** 单条日志上限：一条巨型 JSON 不该独自占满整个窗口。 */
+const MAX_LOG_LINE_CHARS = 4_000
+
+/**
+ * 日志缓冲上限 = 展示预算 + 单条上限。
+ * 展示只取缓冲区尾部，回收按整条丢弃；最坏一次丢满一条，
+ * 多留这一条才能保证丢完之后仍有完整一份展示量。
+ */
+const MAX_LOG_CHARS = MAX_OUTPUT_CHARS + MAX_LOG_LINE_CHARS
 
 export const executeCode: ToolFactory = (ctx) => ({
   name: 'execute_code',
@@ -40,12 +52,13 @@ export const executeCode: ToolFactory = (ctx) => ({
 开放式深度任务（深度调研、系统性分析、长报告、对大量文件做内容理解与提炼如逐图 OCR/识别后归纳）改用 dispatch_agent 委托执行器；即便能用代码循环调用工具完成，也不要用本工具代替。
 
 所有已启用工具（不限于本轮发现激活的）已作为 async 函数注入全局作用域，函数名与工具名一致，参数为对象；发现门禁只约束顶层直接调用，沙箱内可组合任意已启用能力。
-工具返回值：find_files 返回 [{path,size}] 数组，read_file 返回纯文本原文，可直接用 JS 处理；shell_exec 返回包含 exit code、stdout、stderr 的格式化字符串，不要读取 .stdout/.stderr。需要结构化进程输出时，使用 scratch.run，它返回 { stdout, stderr, exitCode }。工具失败时抛错而不是返回文本（如抓取 404、URL 非法），用 try/catch 接住；「没有内容」不算失败——搜索零命中返回空数组并附提示文本，照常取值即可。
+工具返回值：find_files 返回 [{path,size}] 数组，read_file 返回纯文本原文，可直接用 JS 处理；返回值来自沙箱外的 realm，判断类型用 Array.isArray / typeof，instanceof 恒为 false。shell_exec 返回包含 exit code、stdout、stderr 的格式化字符串，不要读取 .stdout/.stderr。需要结构化进程输出时，使用 scratch.run，它返回 { stdout, stderr, exitCode }。工具失败时抛错而不是返回文本（如抓取 404、URL 非法），用 try/catch 接住；「没有内容」不算失败——搜索零命中返回空数组并附提示文本，照常取值即可。
 
 代码规范：
   - 文件写入/修改优先用 write_file / edit_file（先激活），不用 shell_exec 的 cp/重定向规避其激活要求与覆盖保护
   - 用 console.log() 输出中间结果（调试用）
   - 用 return 语句返回最终结果（必需）
+  - 输出超过约 1.6 万字符会截断，完整正文同时写入 scratch 并在结果里给出路径，需要时用 scratch.read 分段取
   - 支持 async/await，代码自动包装为 async 函数
   - 沙箱全局只有 console、setTimeout/clearTimeout、Buffer、TextEncoder/TextDecoder、工具函数与 scratch；没有 process、require、fetch、fs 等 Node/浏览器能力——联网用 web_fetch，读写文件用 read_file/write_file
   - 默认超时 30 秒（可传 timeoutMs 调整）；同步死循环可中断，await 的异步操作超时只放弃等待
@@ -97,7 +110,7 @@ return JSON.stringify({ total: files.length, ok: ok.length, failed });
   },
   async run(args, execution) {
     const code = String(args.code ?? '').trim()
-    if (!code) return 'code 不能为空'
+    if (!code) return { ok: false, content: 'code 不能为空' }
 
     const rawTimeout = Number(args.timeoutMs ?? TIMEOUT_MS)
     const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.min(Math.trunc(rawTimeout), MAX_TIMEOUT_MS) : TIMEOUT_MS
@@ -107,59 +120,92 @@ return JSON.stringify({ total: files.length, ok: ok.length, failed });
     // 同一 run 的执行身份透传给被调用工具：会话 / agent 不因包了一层代码而丢失。
     const sandbox = createSandbox(tools, ctx.scratch, execution)
 
-    // 执行代码
-    return runInSandbox(code, sandbox, timeoutMs)
+    // 执行代码：取消信号一并下传，用户停止时不必等满超时。
+    return runInSandbox(code, sandbox, { timeoutMs, signal: execution?.signal, scratch: ctx.scratch })
   },
 })
 
 // —— 沙箱构建 ——
 
-interface SandboxContext {
+interface SandboxGlobals {
   console: {
     log: (...args: unknown[]) => void
     info: (...args: unknown[]) => void
     warn: (...args: unknown[]) => void
     error: (...args: unknown[]) => void
   }
-  logs: string[]
-  artifacts: unknown[]
   [key: string]: unknown
 }
 
-/** 构建沙箱上下文：注入工具函数 + console 捕获 + 会话暂存目录。 */
-function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execution: ToolExecution | undefined): SandboxContext {
+interface Sandbox {
+  /**
+   * 注入 VM 的全局作用域。收集器不放在这里——context 的自有属性会变成沙箱全局，
+   * 既超出 description 承诺的全局清单，也会让沙箱内的一次赋值把属性与闭包掰成两份。
+   */
+  globals: SandboxGlobals
+  /** 执行期累积的 console 输出（宿主侧状态）。 */
+  logs: string[]
+  /** 被调工具上报的产物清单（宿主侧状态）。 */
+  artifacts: unknown[]
+  /**
+   * 执行结束后毒化沙箱：VM 内可能还有没被 await 的残留任务，
+   * 它们不该再产生日志、工具调用、暂存写入或新的定时器。
+   */
+  end(): void
+}
+
+/** 构建沙箱：注入全局与工具，宿主侧持有日志与产物收集器。 */
+function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execution: ToolExecution | undefined): Sandbox {
   const logs: string[] = []
   const artifacts: unknown[] = []
+  let logChars = 0
+  let ended = false
 
-  const sandbox: SandboxContext = {
-    logs,
-    artifacts,
+  // 日志窗口：展示取尾部，回收也从头部整条丢——方向反了会先把最有价值的近期日志挤掉。
+  const pushLog = (prefix: string, args: unknown[]): void => {
+    // 静默丢弃而不是抛错：此时已无观察者，抛错只会变成未处理拒绝。
+    if (ended) return
+
+    const text = formatArgs(args)
+    const line = `${prefix}${text.length > MAX_LOG_LINE_CHARS ? clampLogLine(text) : text}`
+
+    logs.push(line)
+    logChars += line.length
+    while (logChars > MAX_LOG_CHARS) {
+      const dropped = logs.shift()
+      if (dropped === undefined) break
+      logChars -= dropped.length
+    }
+  }
+
+  const globals: SandboxGlobals = {
     // 注入基础全局：VM context 默认没有 Node 全局。定时器用于延时/轮询，
     // Buffer / TextEncoder 用于算字节长度与编解码——这些是最常见的踩空点。
-    setTimeout,
+    setTimeout: (...args: Parameters<typeof setTimeout>) => (ended ? undefined : setTimeout(...args)),
     clearTimeout,
     Buffer,
     TextEncoder,
     TextDecoder,
     console: {
-      log: (...args) => logs.push(formatArgs(args)),
-      info: (...args) => logs.push(`[INFO] ${formatArgs(args)}`),
-      warn: (...args) => logs.push(`[WARN] ${formatArgs(args)}`),
-      error: (...args) => logs.push(`[ERROR] ${formatArgs(args)}`),
+      log: (...args) => pushLog('', args),
+      info: (...args) => pushLog('[INFO] ', args),
+      warn: (...args) => pushLog('[WARN] ', args),
+      error: (...args) => pushLog('[ERROR] ', args),
     },
   }
 
   // 注入工具函数：包装 tool.run，优先返回结构化结果，否则 content 字符串
   for (const tool of tools) {
-    sandbox[tool.name] = async (args: Record<string, unknown>) => {
+    globals[tool.name] = async (args: Record<string, unknown>) => {
+      // 结束后悬停而非抛错：残留调用通常没有被 await，抛错会变成未处理拒绝。
+      if (ended) return frozen()
+
       const result = await tool.run(args, execution)
       if (typeof result === 'string') return result
 
       // 收集 artifacts
-      if (result.data?.artifacts) {
-        const items = result.data.artifacts
-        if (Array.isArray(items)) artifacts.push(...items)
-      }
+      const items = result.data?.[ARTIFACTS_DATA_KEY]
+      if (Array.isArray(items)) artifacts.push(...items)
 
       // 失败抛错而不是回传文本：否则「抓取失败：HTTP 404」这类否定结果会被当成正常数据
       // 继续参与后续处理，调用方的 try/catch 也永远不触发。
@@ -174,16 +220,37 @@ function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execu
   // 注入会话暂存目录：只暴露「取路径 + 读写列举」，越界规则由能力层执行，
   // 沙箱内拿不到任意路径写权限。
   if (scratch !== undefined) {
-    sandbox.scratch = {
+    globals.scratch = {
       dir: () => scratch.dir(),
-      write: (relPath: string, content: string) => scratch.write(relPath, content),
+      write: (relPath: string, content: string) => (ended ? frozen() : scratch.write(relPath, content)),
       read: (relPath: string) => scratch.read(relPath),
       list: () => scratch.list(),
-      run: (relPath: string, args?: string[], options?: { timeoutMs?: number }) => scratch.run(relPath, args, options),
+      run: (relPath: string, args?: string[], options?: { timeoutMs?: number }) =>
+        ended ? frozen() : scratch.run(relPath, args, options),
     }
   }
 
-  return sandbox
+  return {
+    globals,
+    logs,
+    artifacts,
+    end: () => {
+      ended = true
+    },
+  }
+}
+
+/** 单条日志裁剪：保留头尾——开头是结构，结尾常是结论。 */
+function clampLogLine(text: string): string {
+  const note = `\n…（单条日志超过 ${MAX_LOG_LINE_CHARS} 字符，已截断，原始 ${text.length} 字符）…\n`
+  const keep = Math.max(0, MAX_LOG_LINE_CHARS - note.length)
+  const head = Math.ceil(keep / 2)
+  return `${text.slice(0, head)}${note}${text.slice(text.length - (keep - head))}`
+}
+
+/** 悬停 promise：残留代码 await 它会永久停住，既不产生副作用，也不会变成未处理拒绝。 */
+function frozen(): Promise<never> {
+  return new Promise<never>(() => {})
 }
 
 /** 格式化 console 参数：对象转 JSON，其他转字符串。 */
@@ -206,88 +273,212 @@ function formatArgs(args: unknown[]): string {
 
 // —— 代码执行 ——
 
+interface SandboxRunOptions {
+  timeoutMs: number
+  /** 本轮的取消信号；触发即抛错，由循环按取消收尾。 */
+  signal: AbortSignal | undefined
+  /** 输出超预算时用于落盘完整正文；元信息上下文下为 undefined，此时只截断。 */
+  scratch: ToolScratchApi | undefined
+}
+
 /** 在沙箱中执行代码，返回工具结果。 */
-async function runInSandbox(code: string, sandbox: SandboxContext, timeoutMs: number): Promise<ToolResult> {
-  const context = vm.createContext(sandbox)
+async function runInSandbox(code: string, sandbox: Sandbox, options: SandboxRunOptions): Promise<ToolResult> {
+  const { timeoutMs, signal, scratch } = options
+  // 包装成 async 函数，支持 return / await。首尾换行是必需的：单行拼接时，代码以行注释
+  // 结尾会把收尾的 `})()` 一并注释掉；lineOffset 让报错行号对齐模型写下的行号。
+  const wrappedCode = `(async () => {\n${code}\n})()`
+
+  // 编译独立于执行：语法错误意味着一个工具都没调用、一个文件都没写，与「跑到一半失败」
+  // 的重试语义完全不同，必须分开表达，否则模型会把两侧的失败当成同一类。
+  let script: vm.Script
+  try {
+    script = new vm.Script(wrappedCode, {
+      filename: 'execute_code.js',
+      lineOffset: -1,
+    })
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    return {
+      ok: false,
+      content: `--- 代码未能编译 ---\n${reason}\n（未执行任何工具调用，可修正后直接重试；此类报错多为括号或引号未闭合。）`,
+    }
+  }
+
+  const context = vm.createContext(sandbox.globals)
+  // 两段共用一份预算：同步段吃掉的时长要从异步段扣掉，否则实际超时是两倍 timeoutMs。
+  const startedAt = Date.now()
 
   try {
-    // 包装成 async 函数，支持 return 语句
-    const wrappedCode = `(async () => { ${code} })()`
-    const script = new vm.Script(wrappedCode, {
-      filename: 'execute_code.js',
-    })
-
     // 同步段超时：node:vm 的 timeout 只能中断同步执行，await 之后即失效。
     const result = script.runInContext(context, {
       timeout: timeoutMs,
       breakOnSigint: true,
     }) as Promise<unknown>
 
-    // 异步段超时：withTimeout 放弃等待并返回超时错误；无法真正终止 VM 内仍在跑的异步操作。
-    const returnValue = await withTimeout(result, timeoutMs)
+    // 异步段：与剩余预算、取消信号竞速。两者都只放弃等待，无法终止 VM 内仍在跑的异步操作。
+    const returnValue = await untilSettled(result, {
+      remainingMs: Math.max(0, timeoutMs - (Date.now() - startedAt)),
+      totalMs: timeoutMs,
+      signal,
+    })
 
     // 合并输出：logs + return value
-    const output = buildOutput(sandbox.logs, returnValue)
-
     return {
-      content: output,
-      ...(sandbox.artifacts.length > 0 ? { data: { artifacts: sandbox.artifacts } } : {}),
+      content: await buildOutput(sandbox.logs, { returnValue }, scratch),
+      ...artifactData(sandbox.artifacts),
     }
   } catch (error) {
+    // 用户取消不是工具失败：抛给循环按 run/aborted 收尾，不记成一次失败的工具结果。
+    if (signal?.aborted === true) throw error
+
     // 执行错误：返回错误信息 + 已输出日志。必须显式 ok:false——
     // 纯字符串会被循环视为成功，日志与界面就会把失败记成成功。
-    const errorMsg = error instanceof Error ? error.message : String(error)
-    const output = buildOutput(sandbox.logs, undefined, errorMsg)
-
+    // 失败前已经产出的产物照样上报：那段工作确实发生过，不该因为最后一行抛错就消失。
     return {
       ok: false,
-      content: output,
+      content: await buildOutput(sandbox.logs, { errorMsg: describeError(error) }, scratch),
+      ...artifactData(sandbox.artifacts),
     }
+  } finally {
+    // 成功、超时、取消、报错都算结束，一律毒化：残留任务从这里开始不再有任何出口。
+    sandbox.end()
   }
 }
 
-/** 给 Promise 加超时：超时即 reject；timer unref + finally 清理，不泄漏、不阻止进程退出。 */
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+/**
+ * 错误描述：消息 + 第一个指向模型代码的栈帧（lineOffset 已把行号对齐到模型写下的行）。
+ * 沙箱抛出的错误来自 VM realm，`instanceof Error` 在宿主侧恒为 false，只能按字段形状取栈。
+ */
+function describeError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  const stack = (error as { stack?: unknown } | null)?.stack
+  if (typeof stack !== 'string') return message
+
+  const frame = stack.split('\n').find((line) => line.includes('execute_code.js:'))
+  return frame === undefined ? message : `${message}\n${frame.trim()}`
+}
+
+/**
+ * 与剩余预算、取消信号竞速：任一先到即 reject。
+ * timer unref + finally 清理，不泄漏、不阻止进程退出；abort 监听在结算后同样移除。
+ */
+function untilSettled<T>(
+  promise: Promise<T>,
+  guard: { remainingMs: number; totalMs: number; signal: AbortSignal | undefined },
+): Promise<T> {
+  const { signal } = guard
   let timer: NodeJS.Timeout
-  const timeoutPromise = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`执行超时（${timeoutMs}ms）`)), timeoutMs)
-    timer.unref?.()
+  let onAbort: (() => void) | undefined
+
+  const exits: Promise<never>[] = [
+    new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`执行超时（${guard.totalMs}ms 预算用尽）`)), guard.remainingMs)
+      timer.unref?.()
+    }),
+  ]
+
+  if (signal !== undefined) {
+    exits.push(
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(new Error('执行已取消'))
+        signal.addEventListener('abort', onAbort, { once: true })
+      }),
+    )
+  }
+
+  return Promise.race([promise, ...exits]).finally(() => {
+    clearTimeout(timer)
+    if (onAbort !== undefined) signal?.removeEventListener('abort', onAbort)
   })
-  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer))
 }
 
-/** 构建输出：日志 + 返回值 / 错误信息，超长截断。 */
-function buildOutput(logs: string[], returnValue: unknown, errorMsg?: string): string {
-  const parts: string[] = []
+/** 产物清单按约定键挂到 data；没有产物时整个键不出现。 */
+function artifactData(artifacts: unknown[]): Pick<ToolResult, 'data'> {
+  return artifacts.length > 0 ? { data: { [ARTIFACTS_DATA_KEY]: artifacts } } : {}
+}
 
-  // 日志部分
-  if (logs.length > 0) {
-    parts.push('--- console 输出 ---')
-    parts.push(logs.join('\n'))
+/**
+ * 构建输出：结果段优先占预算，日志吃剩余额度并保留尾部，整体受 MAX_OUTPUT_CHARS 约束。
+ * 超预算时把完整正文落盘到会话暂存目录并在正文里给出路径——截断只影响本轮上下文，信息不丢。
+ */
+async function buildOutput(
+  logs: string[],
+  result: { returnValue?: unknown; errorMsg?: string },
+  scratch: ToolScratchApi | undefined,
+): Promise<string> {
+  const resultSection = buildResultSection(result.returnValue, result.errorMsg)
+
+  if (resultSection === '' && logs.length === 0) {
+    return '代码执行完成，无输出。请用 return 语句返回结果，或用 console.log() 输出。'
   }
 
-  // 返回值或错误
-  if (errorMsg !== undefined) {
-    parts.push('--- 执行错误 ---')
-    parts.push(errorMsg)
-  } else if (returnValue !== undefined) {
-    parts.push('--- 返回值 ---')
-    parts.push(
-      typeof returnValue === 'object'
-        ? JSON.stringify(returnValue, null, 2)
-        : String(returnValue),
-    )
-  } else if (logs.length === 0) {
-    // 无日志且无返回值
-    parts.push('代码执行完成，无输出。请用 return 语句返回结果，或用 console.log() 输出。')
+  const full = [buildLogSection(logs, Number.POSITIVE_INFINITY), resultSection]
+    .filter((section) => section !== '')
+    .join('\n')
+  if (full.length <= MAX_OUTPUT_CHARS) return full
+
+  const overflowPath = await dumpOverflow(scratch, full)
+  const note =
+    overflowPath === undefined
+      ? ''
+      : `\n（完整输出共 ${full.length} 字符，已写入 ${overflowPath}；用 execute_code 配合 scratch.read 分段读取，read_file 读不到该目录）`
+
+  // 结果段是交付物，先按总预算裁剪；日志只是调试信息，只能用剩下的额度。
+  const logBudget = MAX_OUTPUT_CHARS - resultSection.length - note.length - (resultSection === '' ? 0 : 1)
+  const body = [buildLogSection(logs, logBudget), truncateFromHead(resultSection, MAX_OUTPUT_CHARS)]
+    .filter((section) => section !== '')
+    .join('\n')
+
+  return `${body}${note}`
+}
+
+/** 完整正文落盘到会话暂存目录；写入失败返回 undefined，退化成纯截断。 */
+async function dumpOverflow(scratch: ToolScratchApi | undefined, text: string): Promise<string | undefined> {
+  if (scratch === undefined) return undefined
+
+  try {
+    return await scratch.write(`execute-output/${Date.now()}.txt`, text)
+  } catch {
+    return undefined
   }
+}
 
-  const output = parts.join('\n')
+/** 结果段：错误信息优先于返回值——出错时返回值不可信。 */
+function buildResultSection(returnValue: unknown, errorMsg?: string): string {
+  if (errorMsg !== undefined) return `--- 执行错误 ---\n${errorMsg}`
+  if (returnValue === undefined) return ''
 
-  // 超长截断
-  if (output.length > MAX_OUTPUT_CHARS) {
-    return `${output.slice(0, MAX_OUTPUT_CHARS)}\n\n（输出过长已截断，共 ${output.length} 字符）`
+  const text = typeof returnValue === 'object' ? formatReturnValue(returnValue) : String(returnValue)
+  return `--- 返回值 ---\n${text}`
+}
+
+/** 序列化返回值：循环引用、BigInt 会抛，降级成字符串——不能因为格式化失败把成功的执行记成失败。 */
+function formatReturnValue(value: object | null): string {
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return `${String(value)}（返回值无法 JSON 序列化，已降级为字符串）`
   }
+}
 
-  return output
+/** 日志段：预算不足时保留尾部——越接近出错点的日志越有诊断价值。 */
+function buildLogSection(logs: string[], budget: number): string {
+  if (logs.length === 0) return ''
+
+  const header = '--- console 输出 ---'
+  const body = logs.join('\n')
+  if (header.length + 1 + body.length <= budget) return `${header}\n${body}`
+
+  const note = `（日志过长已截断，原始 ${body.length} 字符）`
+  // 截断态多占一行说明与一个省略号换行，先扣掉再决定保留多少尾部内容。
+  const keep = Math.max(0, budget - header.length - note.length - 3)
+  return keep === 0 ? `${header}\n${note}` : `${header}\n${note}\n…${body.slice(body.length - keep)}`
+}
+
+/** 从头部裁剪到上限，截断处追加说明。 */
+function truncateFromHead(text: string, limit: number): string {
+  if (text.length <= limit) return text
+
+  const note = `（已截断，原始 ${text.length} 字符）`
+  return `${text.slice(0, Math.max(0, limit - note.length - 1))}\n${note}`
 }

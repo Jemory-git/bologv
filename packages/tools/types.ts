@@ -16,7 +16,7 @@ import type { Skill, SkillCatalog, SkillOwner } from '@pkg/skills'
 
 /** 文件系统工具能力（受沙箱约束，只暴露安全操作）。 */
 export interface ToolFsApi {
-  /** 最近一次解析的沙箱根目录绝对路径（随活跃会话的项目动态变化，切换后即刻生效）。readText/writeText 等接受相对路径。 */
+  /** 沙箱根目录绝对路径：run 开始时绑定该会话的项目，整个 run 不变。readText/writeText 等接受相对路径。 */
   readonly rootDir: string
   /** 读取完整文本内容；超过大小上限抛错。字符截断由工具按自身展示预算处理，能力层不截断。 */
   readText(relPath: string): Promise<string>
@@ -50,11 +50,11 @@ export interface ToolShellApi {
  *
  * 解决「中间产物无处落盘」：PTC 生成的分析结果、临时脚本、抓取数据放这里，
  * 既不污染用户的项目目录，也不会在切换项目后串到别的会话里。
- * 根随活跃会话动态解析——切换会话后即刻指向新会话的目录。
+ * 根在 run 开始时绑定该会话，整个 run 指向同一目录。
  */
 export interface ToolScratchApi {
-  /** 当前活跃会话的暂存目录绝对路径（按需创建）；无活跃会话时返回 null。 */
-  dir(): Promise<string | null>
+  /** 本 run 的会话暂存目录绝对路径。 */
+  dir(): Promise<string>
   /** 写入文本（相对路径基于暂存目录，自动创建父目录）；返回写入的绝对路径。 */
   write(relPath: string, content: string): Promise<string>
   /** 写入二进制（base64 入参，相对路径基于暂存目录，自动创建父目录）；返回写入的绝对路径。用于截图等字节产物。 */
@@ -134,10 +134,6 @@ export interface SystemInfo {
 
 // —— Tool 运行时 context ——
 
-/**
- * 统一包含所有可能的能力字段；未配置的为 undefined。
- * 所有能力在 boot 时确定，不随对话变化 —— 由 ToolManager 构造一次，注入给每个 ToolFactory。
- */
 /** 参考文件读取能力：读任意绝对路径（复用 references 校验规则），不受工具 fs 沙箱约束。 */
 export interface ReferenceReaderApi {
   /** 检查路径返回元信息；无效/不支持抛错。 */
@@ -224,6 +220,12 @@ export const DISPATCH_SERVICE_NAME = 'dispatch'
 /** tool/result.data 中「dispatch 产生的子会话 id」的约定键；UI 下钻据此识别。 */
 export const CHILD_SESSION_DATA_KEY = 'childSessionId'
 
+/**
+ * 统一包含所有可能的能力字段；未配置的为 undefined。
+ * boot 级能力（模型服务、pickModel、配置读取器）在 apply 时确定一次；
+ * 会话级能力（fs / shell / scratch / logs / hasReadFile / workingDir）由 ToolManager
+ * 在每次 run 开始时按会话解析一次，此后整个 run 固定不变。
+ */
 export interface ToolRunContext {
   /** LLM 服务引用 —— tool 内部需要调模型时直接用。 */
   llm: LLMService
@@ -231,16 +233,16 @@ export interface ToolRunContext {
   lim?: LIMService
   /**
    * 本会话的模型日志：工具内部调 llm / lim 时透传两路句柄（http 写 http.log，model 写 model.log）。
-   * 元上下文（buildMetaTools，无 session）下为 undefined，此时模型调用不记日志。
+   * 元信息上下文（metaCtx，无 session）下为 undefined，此时模型调用不记日志。
    */
   logs?: ModelCallLogs
-  /** 文件系统能力；未配置 rootDir 时为 undefined。 */
+  /** 文件系统能力；执行上下文始终注入，元信息上下文为 undefined。 */
   fs?: ToolFsApi
   /** Shell 能力；未启用时为 undefined。 */
   shell?: ToolShellApi
   /** 无头浏览器能力（Electron 离屏渲染）；未启用时为 undefined。 */
   browser?: BrowserApi
-  /** 会话暂存目录能力；始终注入（无活跃会话时各方法给出明确错误）。 */
+  /** 会话暂存目录能力；执行上下文始终注入，元信息上下文为 undefined。 */
   scratch?: ToolScratchApi
   /** 工具注册表只读视图 —— 供 query_capabilities 等元工具枚举可用能力。 */
   tools: ToolRegistry
@@ -257,11 +259,8 @@ export interface ToolRunContext {
   hasReadFile?: (absolutePath: string) => Promise<boolean>
   /** 应用自身信息；未注入时为 undefined。 */
   systemInfo?: SystemInfo
-  /**
-   * 当前会话的工作目录（会话 → 项目 → path），与 fs / shell 同源但按需异步解析。
-   * 供只读工具如实报告目录（见 get_system_info）；未注入时为 undefined。
-   */
-  workingDir?: () => Promise<string>
+  /** 本 run 的工作目录（会话 → 项目 → path），与 fs / shell 同源；未注入时为 undefined。 */
+  workingDir?: string
   /** skill 目录（全局单例）；可见范围由工具按 ToolExecution.agentId 收窄。未注入时 load_skill / create_skill 提示没有可用 skill。 */
   skills?: ToolSkillCatalog
   /** 执行器委托能力；未注入时 dispatch_agent 提示没有可用执行器。 */
@@ -297,7 +296,7 @@ export interface ToolReport {
 
 /**
  * 单次执行的上下文：随每次 run 变化，故不属于 ToolRunContext。
- * 两者分工：ToolRunContext 回答「工具能用什么能力」（boot 时一次性注入），
+ * 两者分工：ToolRunContext 回答「工具能用什么能力」（按 run 解析后注入，构造即固定），
  * ToolExecution 回答「这次执行进行到哪」（report，以及将来的取消信号）。
  *
  * 注意它是个纯能力对象：loop 内部的节流、停表等通道细节不通过它暴露。

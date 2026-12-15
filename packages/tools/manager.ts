@@ -3,7 +3,7 @@
  *
  * 职责：
  *   1. 构造 ToolRunContext：模型/图片模型、pickModel 等 boot 时确定；
- *      会话派生能力（沙箱根、暂存目录、读保护、skill 归属）**按会话**构建，见 forSession。
+ *      会话派生能力（沙箱根、暂存目录、读保护）**按会话**解析一次，见 buildSessionTools。
  *   2. 发现 + 实例化：discoverTools() 返回 ToolFactory 清单。顶层只实例化一份「元信息」
  *      （catalog 与 prompt 只读名称与参数），每次 run 再按会话实例化一套执行用实例。
  *   3. 动态计算生效状态：enabled/favorite 由「框架约束 + 用户配置」合并，每次读取时计算，
@@ -89,11 +89,6 @@ export const toolManagerPlugin: PluginObject = {
     // 执行器委托：dispatch_agent 据此渲染目录并转发运行；实现归 agents 域（dispatchPlugin）。
     const dispatch = ctx.require<DispatchApi>(DISPATCH_SERVICE_NAME)
 
-    // 会话派生能力的解析器：一律按 sessionId，绝不读「当前活跃会话」。
-    const resolveProjectDir = (sessionId: string): Promise<string> =>
-      sessionProject.projectOf(sessionId).then((project) => project.dir)
-    const resolveScratchDir = (sessionId: string): Promise<string> => sessionManager.ensureScratchDir(sessionId)
-
     // 用户配置（可热更新）；框架约束来自 Tool 定义本身，不在此处。
     let currentSettings: ToolSettings = config.settings ?? {}
 
@@ -136,11 +131,14 @@ export const toolManagerPlugin: PluginObject = {
     }
 
     /**
-     * 按会话构建一套执行用工具实例：沙箱根、暂存目录、读保护与 skill 归属都在构造时绑定该会话。
+     * 按会话构建一套执行用工具实例：会话身份在 run 开始时冻结，沙箱根、暂存目录、读保护
+     * 因此一次性解析为常量注入，整个 run 不再重读「当前活跃会话 / 当前项目」。
      * 按 run 构建、run 结束即弃，不做跨会话缓存，避免长期驻留。
      */
     async function buildSessionTools(sessionId: string): Promise<ToolRegistry> {
-      const projectDir = await resolveProjectDir(sessionId)
+      // 项目目录与暂存目录都是「会话 → 固定值」：删除入口均有运行态保护（409），run 期间不会换根。
+      const projectDir = (await sessionProject.projectOf(sessionId)).dir
+      const scratchDir = await sessionManager.ensureScratchDir(sessionId)
       const sessionTools: Tool[] = []
       const scoped: ToolRegistry = {
         list: () => sessionTools.filter((t) => effectiveEnabled(t)),
@@ -161,22 +159,19 @@ export const toolManagerPlugin: PluginObject = {
         lim,
         // 本会话模型日志：工具内部调 llm / lim 时透传两路句柄（http 写 http.log，model 写 model.log）。
         logs: sessionManager.modelCallLogs(sessionId),
-        fs: buildFsApi(() => resolveProjectDir(sessionId), projectDir),
-        // shell 与 scratch 共用同一解析器：命令里的 BLG_SCRATCH_DIR 始终指向本 run 的会话暂存目录。
-        shell: config.enableShell === true
-          ? buildShellApi(() => resolveProjectDir(sessionId), () => resolveScratchDir(sessionId))
-          : undefined,
+        fs: buildFsApi(projectDir),
+        // shell 与 scratch 共用同一个暂存根：命令里的 BLG_SCRATCH_DIR 就是本 run 的暂存目录。
+        shell: config.enableShell === true ? buildShellApi(projectDir, scratchDir) : undefined,
         browser: config.enableBrowser === true ? config.browser : undefined,
-        scratch: buildScratchApi(() => resolveScratchDir(sessionId)),
+        scratch: buildScratchApi(scratchDir),
         tools: scoped,
         pickModel,
         getSearchConfig: config.getSearchConfig,
         referenceReader: config.referenceReader,
-        hasReadFile: (absolutePath) =>
-          resolveProjectDir(sessionId).then((dir) => sessionManager.hasReadFile(sessionId, dir, absolutePath)),
+        hasReadFile: (absolutePath) => sessionManager.hasReadFile(sessionId, projectDir, absolutePath),
         systemInfo: config.systemInfo,
-        // 与 fs / shell 同一个解析器：报告给模型的目录必须就是工具实际生效的目录。
-        workingDir: () => resolveProjectDir(sessionId),
+        // 与 fs / shell 同源：报告给模型的目录就是工具实际生效的目录。
+        workingDir: projectDir,
         skills,
         dispatch,
       }

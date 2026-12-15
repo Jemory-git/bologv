@@ -5,7 +5,7 @@
  * scratch 根是会话目录下的 scratch/（应用自己的数据）。越界规则复用 paths.ts，
  * 因此两个可写区各有明确边界，不会因为「都在磁盘上」而互相穿透。
  *
- * 根在每次操作时解析：切换会话/项目后无需重启，即刻指向新会话的暂存目录。
+ * 根在 run 开始时随会话身份冻结，整个 run 指向同一个暂存目录。
  */
 
 import { spawn } from 'node:child_process'
@@ -23,19 +23,13 @@ const DEFAULT_RUN_TIMEOUT = 60_000
 /** run 单路输出字符预算，超出截断，防止撑爆 context。 */
 const MAX_RUN_OUTPUT = 16_000
 
-export function buildScratchApi(resolveDir: () => Promise<string | null>): ToolScratchApi {
-  /** 取当前会话的暂存根；没有活跃会话时明确报错，而不是退化成某个默认目录。 */
-  async function requireDir(): Promise<string> {
-    const dir = await resolveDir()
-    if (dir === null) throw new Error('当前没有活跃会话，无法使用会话暂存目录')
-    return resolve(dir)
-  }
+export function buildScratchApi(scratchDir: string): ToolScratchApi {
+  const root = resolve(scratchDir)
 
   return {
-    dir: resolveDir,
+    dir: async () => root,
 
     async write(relPath, content) {
-      const root = await requireDir()
       const absolute = resolveWithin(root, relPath, LABEL)
       await mkdir(dirname(absolute), { recursive: true })
       await writeFile(absolute, content, 'utf-8')
@@ -43,7 +37,6 @@ export function buildScratchApi(resolveDir: () => Promise<string | null>): ToolS
     },
 
     async writeBinary(relPath, base64) {
-      const root = await requireDir()
       const absolute = resolveWithin(root, relPath, LABEL)
       await mkdir(dirname(absolute), { recursive: true })
       await writeFile(absolute, Buffer.from(base64, 'base64'))
@@ -51,18 +44,15 @@ export function buildScratchApi(resolveDir: () => Promise<string | null>): ToolS
     },
 
     async read(relPath) {
-      const root = await requireDir()
       return readFile(resolveWithin(root, relPath, LABEL), 'utf-8')
     },
 
     async list() {
-      const root = await requireDir()
       const entries = await readdir(root, { withFileTypes: true })
       return entries.map((entry) => ({ name: entry.name, isDir: entry.isDirectory() }))
     },
 
     async run(relPath, args = [], options = {}) {
-      const root = await requireDir()
       const absolute = resolveWithin(root, relPath, LABEL)
       const timeoutMs = options?.timeoutMs ?? DEFAULT_RUN_TIMEOUT
       // 暂存目录同时是 cwd 与 BLG_SCRATCH_DIR：与 shell_exec 同一语义，脚本内可直接取该变量

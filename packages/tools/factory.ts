@@ -39,30 +39,18 @@ async function verifyRealPath(rootDir: string, absolute: string): Promise<void> 
 // —— FS API ——
 
 /**
- * 构造动态沙箱 fs：rootDir 不再焊死在构造时，而是每次操作时解析当前活跃会话的项目目录。
- *
- * 设计要点：
- *   - getRootDir 每次调用返回最新根（切换项目/会话后即刻生效，无需重启）。
- *   - lastRoot 缓存最近一次解析值，fs.rootDir getter 同步返回它——供 write-file / img-gen
- *     在调用 fs 方法前算绝对路径用；方法执行时会重新解析并刷新缓存，保证实际操作落在最新根。
- *   - initialRoot 是构造时的预解析值，确保首次访问 fs.rootDir（方法尚未执行时）非空。
+ * 构造沙箱 fs：根在 run 开始时随会话身份一并冻结，因此这里持常量，
+ * 所有相对路径解析到同一个根，rootDir 也可被工具同步读取。
  */
-export function buildFsApi(getRootDir: () => Promise<string>, initialRoot: string): ToolFsApi {
-  let lastRoot = resolve(initialRoot)
-  const resolveRoot = async (): Promise<string> => {
-    lastRoot = resolve(await getRootDir())
-    return lastRoot
-  }
+export function buildFsApi(rootDir: string): ToolFsApi {
+  const root = resolve(rootDir)
 
   return {
-    get rootDir(): string {
-      return lastRoot
-    },
+    rootDir: root,
 
     async readText(relPath) {
-      const resolvedRoot = await resolveRoot()
-      const absolute = resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
-      await verifyRealPath(resolvedRoot, absolute)
+      const absolute = resolveWithin(root, relPath, SANDBOX_LABEL)
+      await verifyRealPath(root, absolute)
       const info = await stat(absolute)
       if (info.size > MAX_FILE_BYTES) {
         throw new Error(`文件过大：${info.size} 字节（上限 ${MAX_FILE_BYTES} 字节）`)
@@ -73,9 +61,8 @@ export function buildFsApi(getRootDir: () => Promise<string>, initialRoot: strin
     },
 
     async readAsBase64(relPath) {
-      const resolvedRoot = await resolveRoot()
-      const absolute = resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
-      await verifyRealPath(resolvedRoot, absolute)
+      const absolute = resolveWithin(root, relPath, SANDBOX_LABEL)
+      await verifyRealPath(root, absolute)
       const info = await stat(absolute)
       if (info.size > MAX_FILE_BYTES) {
         throw new Error(`文件过大：${info.size} 字节（上限 ${MAX_FILE_BYTES} 字节）`)
@@ -86,16 +73,14 @@ export function buildFsApi(getRootDir: () => Promise<string>, initialRoot: strin
     },
 
     async writeText(relPath, content) {
-      const resolvedRoot = await resolveRoot()
-      const absolute = resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
+      const absolute = resolveWithin(root, relPath, SANDBOX_LABEL)
       const parent = resolve(absolute, '..')
       await mkdir(parent, { recursive: true })
       await writeFile(absolute, content, 'utf-8')
     },
 
     async writeBinary(relPath, base64) {
-      const resolvedRoot = await resolveRoot()
-      const absolute = resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
+      const absolute = resolveWithin(root, relPath, SANDBOX_LABEL)
       const parent = resolve(absolute, '..')
       await mkdir(parent, { recursive: true })
       // base64 入参（不带 data URL 前缀）；非合法 base64 交给 Buffer 抛错，不静默吞掉。
@@ -103,19 +88,17 @@ export function buildFsApi(getRootDir: () => Promise<string>, initialRoot: strin
     },
 
     async listDir(relPath) {
-      const resolvedRoot = await resolveRoot()
       // 空串表示根目录：walkFiles 从 '' 起遍历，必须能列出根，否则整个扫描静默返回空。
       // 不交给 resolveSafe——它对空串抛「路径必须是非空字符串」，那是针对读具体文件的约束。
-      const absolute = relPath.trim() === '' ? resolvedRoot : resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
-      await verifyRealPath(resolvedRoot, absolute)
+      const absolute = relPath.trim() === '' ? root : resolveWithin(root, relPath, SANDBOX_LABEL)
+      await verifyRealPath(root, absolute)
       const entries = await readdir(absolute, { withFileTypes: true })
       return entries.map((e) => ({ name: e.name, isDir: e.isDirectory() }))
     },
 
     async stat(relPath) {
-      const resolvedRoot = await resolveRoot()
-      const absolute = resolveWithin(resolvedRoot, relPath, SANDBOX_LABEL)
-      await verifyRealPath(resolvedRoot, absolute)
+      const absolute = resolveWithin(root, relPath, SANDBOX_LABEL)
+      await verifyRealPath(root, absolute)
       const info = await stat(absolute)
       return { size: info.size, isDir: info.isDirectory(), modified: info.mtimeMs }
     },
@@ -146,21 +129,15 @@ type ExecFailure = NodeJS.ErrnoException & {
   code?: string | number
 }
 
-export function buildShellApi(
-  getCwd: () => Promise<string>,
-  getScratchDir?: () => Promise<string | null>,
-): ToolShellApi {
+/**
+ * 构造 shell 能力：cwd 与暂存目录都在 run 开始时随会话身份冻结。
+ * 暂存目录只通过环境变量告知，不改变 shell 的路径权限。
+ */
+export function buildShellApi(cwd: string, scratchDir: string): ToolShellApi {
   return {
     async exec(command, options = {}) {
-      // cwd 每次执行时解析：与 fs 沙箱同根，切换项目后即刻落在新目录，无需重启。
-      const cwd = await getCwd()
       const timeout = options.timeoutMs ?? DEFAULT_SHELL_TIMEOUT
-      // 暂存目录只通过环境变量告知，不改变 shell 的路径权限；解析失败时退回原始环境，
-      // 不能因为一个辅助路径让整条命令无法执行。
-      const scratchDir = getScratchDir === undefined
-        ? null
-        : await getScratchDir().catch(() => null)
-      const env = scratchDir === null ? process.env : { ...process.env, BLG_SCRATCH_DIR: scratchDir }
+      const env = { ...process.env, BLG_SCRATCH_DIR: scratchDir }
       try {
         // shell —— 固定为解析出的 bash / PowerShell（见 shell.ts），不再落到 cmd.exe，
         // 避免 cmd 与 Unix 同名命令的语义歧义。命令整体交给它解释，支持管道、重定向、&& 与带引号参数。
