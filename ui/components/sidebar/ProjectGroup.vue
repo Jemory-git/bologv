@@ -20,7 +20,7 @@
   // states
   const bridge = useService<BridgeService>(BRIDGE_SERVICE)
   const {
-    activeSessionId, panelActive, sessionMenu, sessionEditingId, projectEditingId,
+    activeSessionId, panelActive, sessionMenu, sessionMenuRunning, sessionEditingId, projectEditingId,
     isExpanded, toggle, sessionsOf, selectSession, startSession,
     openSessionMenu, closeSessionMenu, openSessionDir, startRenameSession, renameSession, removeSession,
     cancelSessionRename, openProjectMenu, commitRenameProject, cancelRenameProject,
@@ -109,7 +109,8 @@
     </div>
 
     <SessionList v-if="expanded" :sessions="sessions" :active-session-id="activeSessionId" :panel-active="panelActive"
-      :editing-id="sessionEditingId" :menu="sessionMenu" @select="selectSession" @menu="openSessionMenu"
+      :editing-id="sessionEditingId" :menu="sessionMenu" :menu-delete-disabled="sessionMenuRunning"
+      @select="selectSession" @menu="openSessionMenu"
       @rename="renameSession" @cancel-rename="cancelSessionRename" @menu-close="closeSessionMenu"
       @menu-open-dir="() => openSessionDir(bridge)" @menu-start-rename="startRenameSession"
       @menu-delete="removeSession" />

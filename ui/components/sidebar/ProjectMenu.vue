@@ -2,13 +2,14 @@
   /**
    * 项目操作菜单：定位到「⋯」按钮位置，提供打开目录 / 重命名 / 删除。
    *
+   * - 项目下有会话运行中时删除项禁用并就地说明原因（级联删除会被服务端拒绝）
    * - 删除需二次确认：第一次点击只切换文案，第二次才真正删除
    * - 点击菜单外 / Escape 关闭（父组件收 close）
    * - 位置在视口边缘自动收进，避免溢出
    */
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
-  const props = defineProps<{ x: number; y: number }>()
+  const props = defineProps<{ x: number; y: number; deleteDisabled: boolean }>()
   const emit = defineEmits<{
     (e: 'open-dir'): void
     (e: 'rename'): void
@@ -61,8 +62,8 @@
     <div ref="menuRef" class="project-menu" :style="style" role="menu">
       <button type="button" role="menuitem" @click="emit('open-dir'); emit('close')">打开目录</button>
       <button type="button" role="menuitem" @click="emit('rename'); emit('close')">重命名</button>
-      <button type="button" class="danger" role="menuitem" @click="onDelete">
-        {{ confirming ? '确认删除？' : '删除项目' }}
+      <button type="button" class="danger" role="menuitem" :disabled="deleteDisabled" @click="onDelete">
+        {{ deleteDisabled ? '会话运行中，无法删除' : confirming ? '确认删除？' : '删除项目' }}
       </button>
     </div>
   </Teleport>
@@ -99,6 +100,15 @@
 
       &:hover {
         background: rgb(240 115 106 / 12%);
+      }
+
+      &:disabled {
+        color: var(--dim);
+        cursor: default;
+
+        &:hover {
+          background: transparent;
+        }
       }
     }
   }

@@ -162,6 +162,7 @@ function toSummary(facts: SessionFacts, sessionManager: SessionManager): Session
     lastActive: facts.lastActive,
     preview: truncate(facts.lastPreview, 80),
     dir: sessionManager.dirOf(facts.id),
+    running: sessionManager.isRunning(facts.id),
   }
 }
 

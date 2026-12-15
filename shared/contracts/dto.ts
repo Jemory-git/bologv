@@ -94,6 +94,8 @@ export interface SessionSummary {
   preview: string
   /** 会话在磁盘上的根目录；供「在文件管理器中打开」使用。 */
   dir: string
+  /** 是否有一轮在跑：界面据此禁用删除入口（服务端同样拒绝运行中删除）。 */
+  running: boolean
 }
 
 /** POST /api/sessions 请求体：可选指定 agent / 项目，省略时用默认 agent 与默认项目。 */

@@ -19,6 +19,8 @@ const props = defineProps<{
   panelActive: boolean
   editingId: string | null
   menu: MenuAnchor | null
+  /** 菜单目标会话是否运行中：运行中禁止删除（与后端 409 一致）。 */
+  menuDeleteDisabled: boolean
 }>()
 
 const emit = defineEmits<{
@@ -49,8 +51,8 @@ const activeMenu = computed(() => {
       @cancel-rename="emit('cancel-rename')" />
     <p v-if="sessions.length === 0" class="empty">暂无会话</p>
     <SessionMenu v-if="activeMenu !== null" :x="activeMenu.x" :y="activeMenu.y"
-      @open-dir="emit('menu-open-dir')" @rename="emit('menu-start-rename')"
-      @delete="emit('menu-delete')" @close="emit('menu-close')" />
+      :delete-disabled="menuDeleteDisabled" @open-dir="emit('menu-open-dir')"
+      @rename="emit('menu-start-rename')" @delete="emit('menu-delete')" @close="emit('menu-close')" />
   </div>
 </template>
 

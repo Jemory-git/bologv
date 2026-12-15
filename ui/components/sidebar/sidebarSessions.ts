@@ -14,6 +14,7 @@ import { computed, ref } from 'vue'
 import { sidebarPanels } from '@ui/slots'
 import { useChatStore } from '@ui/stores/chat.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
+import { useRunStore } from '@ui/stores/run.ts'
 import { useSessionsStore } from '@ui/stores/sessions.ts'
 import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 import type { SessionSummary } from '@ui/types/view-model.ts'
@@ -40,6 +41,16 @@ const keyword = computed(() => query.value.trim().toLowerCase())
 /** 插件面板激活时会话不高亮（视图已被面板接管）。 */
 const panelActive = computed(() => sidebarPanels.activeId.value !== null)
 const activeSessionId = computed(() => useChatStore().currentSessionId)
+/** 会话菜单目标正在运行：运行中删除会被服务端拒绝（409），因此菜单项直接禁用。 */
+const sessionMenuRunning = computed(() =>
+  sessionMenu.value !== null && useRunStore().isRunning(sessionMenu.value.id))
+/** 项目菜单目标下有会话正在运行：级联删除与单会话删除同一限制，菜单项直接禁用。 */
+const projectMenuRunning = computed(() => {
+  const target = projectMenu.value
+  if (target === null) return false
+  const runs = useRunStore()
+  return useSessionsStore().items.some((item) => item.projectId === target.id && runs.isRunning(item.id))
+})
 
 // methods
 /** 搜索态强制展开，便于看到跨项目的匹配结果。 */
@@ -160,8 +171,10 @@ export const sidebarSessions = {
   panelActive,
   activeSessionId,
   sessionMenu,
+  sessionMenuRunning,
   sessionEditingId,
   projectMenu,
+  projectMenuRunning,
   projectEditingId,
   isExpanded,
   toggle,

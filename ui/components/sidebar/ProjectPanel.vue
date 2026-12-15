@@ -24,7 +24,7 @@ const emit = defineEmits<{
 const projects = useProjectsStore()
 const bridge = useService<BridgeService>(BRIDGE_SERVICE)
 const {
-  keyword, projectMenu,
+  keyword, projectMenu, projectMenuRunning,
   closeProjectMenu, startRenameProject, removeProject,
 } = sidebarSessions
 
@@ -61,7 +61,8 @@ const showEmptyHint = computed(() => items.value.length === 0 && keyword.value =
       <p v-if="showEmptyHint" class="hint">暂无项目</p>
     </div>
 
-    <ProjectMenu v-if="projectMenu !== null" :x="projectMenu.x" :y="projectMenu.y" @open-dir="openProjectDir"
+    <ProjectMenu v-if="projectMenu !== null" :x="projectMenu.x" :y="projectMenu.y"
+      :delete-disabled="projectMenuRunning" @open-dir="openProjectDir"
       @rename="startRenameProject" @delete="removeProject" @close="closeProjectMenu" />
   </section>
 </template>

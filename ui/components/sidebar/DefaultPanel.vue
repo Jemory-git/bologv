@@ -19,7 +19,7 @@ import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 const projects = useProjectsStore()
 const bridge = useService<BridgeService>(BRIDGE_SERVICE)
 const {
-  activeSessionId, panelActive, sessionMenu, sessionEditingId,
+  activeSessionId, panelActive, sessionMenu, sessionMenuRunning, sessionEditingId,
   sessionsOf, selectSession, openSessionMenu, closeSessionMenu, openSessionDir,
   startRenameSession, renameSession, removeSession, cancelSessionRename,
 } = sidebarSessions
@@ -38,7 +38,8 @@ const sessions = computed(() => sessionsOf(DEFAULT_PROJECT_ID))
 
     <div class="scroll">
       <SessionList :sessions="sessions" :active-session-id="activeSessionId" :panel-active="panelActive"
-        :editing-id="sessionEditingId" :menu="sessionMenu" @select="selectSession" @menu="openSessionMenu"
+        :editing-id="sessionEditingId" :menu="sessionMenu" :menu-delete-disabled="sessionMenuRunning"
+        @select="selectSession" @menu="openSessionMenu"
         @rename="renameSession" @cancel-rename="cancelSessionRename" @menu-close="closeSessionMenu"
         @menu-open-dir="() => openSessionDir(bridge)" @menu-start-rename="startRenameSession"
         @menu-delete="removeSession" />

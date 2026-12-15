@@ -12,6 +12,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { deleteSession, getSessions, renameSession } from '@ui/http'
 import { useChatStore } from './chat.ts'
+import { useRunStore } from './run.ts'
 import type { SessionSummary } from '@ui/types/view-model.ts'
 
 export const useSessionsStore = defineStore('sessions', () => {
@@ -31,7 +32,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       return
     }
     error.value = null
-    items.value = (body.data ?? []).map((item) => ({
+    const data = body.data ?? []
+    items.value = data.map((item) => ({
       id: item.id,
       agentId: item.agentId,
       projectId: item.projectId,
@@ -39,6 +41,10 @@ export const useSessionsStore = defineStore('sessions', () => {
       subtitle: item.lastActive > 0 ? formatActive(item.lastActive) : '',
       dir: item.dir,
     }))
+    // 运行态归 run store：刷新后尚未收到任何广播时，用列表自带的快照补齐，
+    // 删除入口据此禁用（否则用户点了才会撞上服务端 409）。
+    const run = useRunStore()
+    for (const item of data) run.restore(item.id, item.running)
   }
 
   async function select(id: string): Promise<void> {
