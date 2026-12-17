@@ -307,16 +307,6 @@ export interface SessionManager {
   finishRun(id: string): Promise<void>
   /** 查询某会话是否正在运行（per-session 单飞锁）。 */
   isRunning(id: string): boolean
-  /**
-   * 覆盖写保护：当前活跃会话是否已通过 read_file 成功读过该绝对路径。
-   * workingDir 用于把事件里记录的相对路径展开成绝对路径再比较（Windows 忽略大小写一并归一）；
-   * 没有活跃会话时返回 false。数据源是会话事件日志，归会话域，工具层不持有会话状态。
-   */
-  /**
-   * 指定会话是否已通过 read_file 成功读过该绝对路径。
-   * 必须传 sessionId：后台运行中的会话可能与「当前活跃会话」不同。
-   */
-  hasReadFile(sessionId: string, workingDir: string, absolutePath: string): Promise<boolean>
 }
 
 /**

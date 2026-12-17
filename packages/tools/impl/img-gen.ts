@@ -285,6 +285,7 @@ async function persistImages(fs: ToolFsApi | undefined, images: GeneratedImage[]
     const ext = extFor(image)
     const name = `gen-${stamp}-${i + 1}.${ext}`
     const relPath = `${GENERATED_DIR}/${name}`
+    // 文件名带时间戳，不会与已有文件重名，因此不参与覆盖前检查。
     try {
       await fs.writeBinary(relPath, base64)
     } catch {

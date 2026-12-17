@@ -10,7 +10,7 @@
  */
 
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { join } from 'node:path'
 import type { PluginObject } from '@pkg/cordis'
 import { LOG_SERVICE_NAME } from '@pkg/log/types.ts'
 import type { LogService, ModelCallLogs, ScopedLog } from '@pkg/log/types.ts'
@@ -72,12 +72,6 @@ function reasoningFileName(turn: number, step: number): string {
 function reasoningPreview(text: string): string {
   const line = text.split('\n').map((item) => item.trim()).find((item) => item !== '') ?? ''
   return line.length > 80 ? `${line.slice(0, 80)}…` : line
-}
-
-/** 路径归一：相对路径按工作目录展开；Windows 文件系统忽略大小写，比较时一并小写。 */
-function normalizePath(workingDir: string, input: string): string {
-  const absolute = isAbsolute(input) ? resolve(input) : resolve(workingDir, input)
-  return process.platform === 'win32' ? absolute.toLowerCase() : absolute
 }
 
 export interface SessionManagerConfig {
@@ -371,27 +365,6 @@ export const sessionManagerPlugin: PluginObject = {
 
       isRunning(id): boolean {
         return entries.get(id)?.running ?? false
-      },
-
-      async hasReadFile(sessionId, workingDir, absolutePath) {
-        const entry = entries.get(sessionId)
-        if (entry === undefined) return false
-        let events: readonly SessionEvent[]
-        try {
-          events = entry.session.events()
-        } catch {
-          // 活跃会话实例尚未就绪（理论上不会发生在工具执行期），按未读过处理。
-          return false
-        }
-        const target = normalizePath(workingDir, absolutePath)
-        const callIds = new Set<string>()
-        for (const event of events) {
-          if (event.type !== 'tool/call' || event.name !== 'read_file') continue
-          const path = typeof event.args.path === 'string' ? event.args.path : ''
-          if (path !== '' && normalizePath(workingDir, path) === target) callIds.add(event.callId)
-        }
-        if (callIds.size === 0) return false
-        return events.some((event) => event.type === 'tool/result' && event.ok && callIds.has(event.callId))
       },
     }
 

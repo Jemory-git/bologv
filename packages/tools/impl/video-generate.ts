@@ -9,6 +9,7 @@
 
 import { resolve } from 'node:path'
 import { resolveBinary } from '../resolve-binary.ts'
+import { prepareStaging, stagedMissingHint, writeRefusal } from '../staging.ts'
 import { ARTIFACTS_DATA_KEY } from '../types.ts'
 import { closeProgressFile, openProgressFile, renderProgress, watchProgress } from './ffmpeg-progress.ts'
 import type { ToolArtifact, ToolFactory, ToolResult } from '../types.ts'
@@ -81,6 +82,8 @@ export const videoGenerate: ToolFactory = (ctx) => ({
     if ((width !== undefined) !== (height !== undefined)) {
       return 'width 和 height 必须同时给出，不能只传一个。'
     }
+    const refusal = await writeRefusal(ctx.fs, output, 'artifact')
+    if (refusal !== undefined) return refusal
 
     // 3. 验证 framesDir 存在且有图片
     let framePattern: string
@@ -100,7 +103,7 @@ export const videoGenerate: ToolFactory = (ctx) => ({
       const ext = match[2]!.toLowerCase().replace('jpeg', 'jpg')
       framePattern = `${framesDir}/%0${pad}d.${ext}`
     } catch {
-      return `无法读取目录 "${framesDir}"：检查路径是否存在。`
+      return `无法读取目录 "${framesDir}"：检查路径是否存在。${await stagedMissingHint(ctx.fs, framesDir)}`
     }
 
     // 4. 验证音频（如有）
@@ -108,13 +111,14 @@ export const videoGenerate: ToolFactory = (ctx) => ({
       try {
         await ctx.fs.stat(audio)
       } catch {
-        return `音频文件 "${audio}" 不存在。`
+        return `音频文件 "${audio}" 不存在。${await stagedMissingHint(ctx.fs, audio)}`
       }
     }
 
     // 5. 组装 ffmpeg 命令
     // 用双引号包裹所有路径，避免包含空格时崩溃。Path separator 用正斜杠兼容 Git Bash。
     const outFullPath = resolve(ctx.fs.rootDir, output).replace(/\\/g, '/')
+    await prepareStaging(ctx.fs, output)
     const framesFullPath = resolve(ctx.fs.rootDir, framePattern).replace(/\\/g, '/')
     const cmdParts: string[] = [
       `"${ffmpegPath.replace(/\\/g, '/')}"`,

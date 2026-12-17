@@ -21,8 +21,8 @@
  *   - settings：tools.json 的内容（enabled / favorite）
  *   - getModels：模型配置读取器，供 ctx.pickModel 按请求时点取最新配置
  *   - referenceReader / systemInfo：boot 构造的闭包与快照
- * 工作目录、hasReadFile、skills 与 dispatch 不走 config：它们是 Cordis 服务，由 inject + ctx.require 获取
- * （沙箱根来自 session-project，已读挡板来自 sessionManager，skills 是跨 prompt / load_skill / HTTP 共享的单例，
+ * 工作目录、skills 与 dispatch 不走 config：它们是 Cordis 服务，由 inject + ctx.require 获取
+ * （沙箱根来自 session-project，skills 是跨 prompt / load_skill / HTTP 共享的单例，
  * dispatch 是 agents 域提供的执行器委托能力）。
  */
 
@@ -80,7 +80,7 @@ export const toolManagerPlugin: PluginObject = {
     const llm = ctx.require<LLMService>(LLM_SERVICE_NAME)
     // 图片模型服务：manifest 中 imagePlugin 与本插件并发加载，inject 等待其 provide 后再取。
     const lim = ctx.require<LIMService>(LIM_SERVICE_NAME)
-    // 会话服务：hasReadFile 从指定会话的事件日志查「是否已读过」，数据源归会话域，工具不持有会话状态。
+    // 会话服务：会话身份、暂存目录与模型日志都按会话解析；工具层不持有会话状态。
     const sessionManager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
     // 会话项目服务：沙箱根 = 该 run 所属会话的项目目录；项目被删时回退默认项目，因此始终可解析。
     const sessionProject = ctx.require<SessionProjectService>(SESSION_PROJECT_SERVICE_NAME)
@@ -168,7 +168,6 @@ export const toolManagerPlugin: PluginObject = {
         pickModel,
         getSearchConfig: config.getSearchConfig,
         referenceReader: config.referenceReader,
-        hasReadFile: (absolutePath) => sessionManager.hasReadFile(sessionId, projectDir, absolutePath),
         systemInfo: config.systemInfo,
         // 与 fs / shell 同源：报告给模型的目录就是工具实际生效的目录。
         workingDir: projectDir,

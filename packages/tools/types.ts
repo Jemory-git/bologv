@@ -223,7 +223,7 @@ export const CHILD_SESSION_DATA_KEY = 'childSessionId'
 /**
  * 统一包含所有可能的能力字段；未配置的为 undefined。
  * boot 级能力（模型服务、pickModel、配置读取器）在 apply 时确定一次；
- * 会话级能力（fs / shell / scratch / logs / hasReadFile / workingDir）由 ToolManager
+ * 会话级能力（fs / shell / scratch / logs / workingDir）由 ToolManager
  * 在每次 run 开始时按会话解析一次，此后整个 run 固定不变。
  */
 export interface ToolRunContext {
@@ -252,11 +252,6 @@ export interface ToolRunContext {
   getSearchConfig?: () => Promise<SearchConfig>
   /** 参考文件读取能力（任意绝对路径）；未注入时为 undefined。 */
   referenceReader?: ReferenceReaderApi
-  /**
-   * 覆盖写保护：本会话是否已通过 read_file 成功读过该绝对路径。
-   * 记录来自会话事件日志，由 toolManager 从 sessionManager 服务获取；未配置 rootDir 时不启用保护。
-   */
-  hasReadFile?: (absolutePath: string) => Promise<boolean>
   /** 应用自身信息；未注入时为 undefined。 */
   systemInfo?: SystemInfo
   /** 本 run 的工作目录（会话 → 项目 → path），与 fs / shell 同源；未注入时为 undefined。 */

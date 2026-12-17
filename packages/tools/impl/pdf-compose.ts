@@ -7,6 +7,7 @@
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { prepareStaging, stagedMissingHint, writeRefusal } from '../staging.ts'
 import { ARTIFACTS_DATA_KEY } from '../types.ts'
 import type { ToolArtifact, ToolFactory, ToolResult } from '../types.ts'
 
@@ -46,6 +47,8 @@ export const pdfCompose: ToolFactory = (ctx) => ({
     if (images.length === 0 && merge.length === 0) {
       return 'images 和 merge 至少传一个。'
     }
+    const refusal = await writeRefusal(ctx.fs, output, 'artifact')
+    if (refusal !== undefined) return refusal
 
     // pdf-lib 动态 import（避免未装时启动就炸）
     const mod: any = await import('pdf-lib')
@@ -60,6 +63,9 @@ export const pdfCompose: ToolFactory = (ctx) => ({
 
     // 1. 先合并现有 PDF（保持 merge 数组的顺序）
     for (const relPath of merge) {
+      try { await ctx.fs.stat(relPath) } catch {
+        return `PDF 合并失败：读不到 "${relPath}"。${await stagedMissingHint(ctx.fs, relPath)}`
+      }
       const absPath = resolve(ctx.fs.rootDir, relPath)
       let bytes: Uint8Array
       try { bytes = readFileSync(absPath) } catch {
@@ -75,6 +81,9 @@ export const pdfCompose: ToolFactory = (ctx) => ({
 
     // 2. 再嵌入图片（每图一页 A4）
     for (const relPath of images) {
+      try { await ctx.fs.stat(relPath) } catch {
+        return `图片嵌入失败：读不到 "${relPath}"。${await stagedMissingHint(ctx.fs, relPath)}`
+      }
       const absPath = resolve(ctx.fs.rootDir, relPath)
       let bytes: Uint8Array
       try { bytes = readFileSync(absPath) } catch {
@@ -125,7 +134,10 @@ export const pdfCompose: ToolFactory = (ctx) => ({
     }
 
     const outAbsPath = resolve(ctx.fs.rootDir, output)
-    try { await ctx.fs.writeBinary(output, Buffer.from(pdfBytes).toString('base64')) } catch {
+    try {
+      await prepareStaging(ctx.fs, output)
+      await ctx.fs.writeBinary(output, Buffer.from(pdfBytes).toString('base64'))
+    } catch {
       return `无法写入 "${output}"。`
     }
 

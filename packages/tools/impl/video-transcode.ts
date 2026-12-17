@@ -7,6 +7,7 @@
 
 import { resolve } from 'node:path'
 import { resolveBinary } from '../resolve-binary.ts'
+import { prepareStaging, stagedMissingHint, writeRefusal } from '../staging.ts'
 import { ARTIFACTS_DATA_KEY } from '../types.ts'
 import { closeProgressFile, openProgressFile, renderProgress, watchProgress } from './ffmpeg-progress.ts'
 import type { ToolArtifact, ToolFactory, ToolResult } from '../types.ts'
@@ -51,7 +52,9 @@ export const videoTranscode: ToolFactory = (ctx) => ({
     if (!input || !output) return 'input 和 output 都不能为空。'
 
     // 验证输入
-    try { await ctx.fs.stat(input) } catch { return `输入文件 "${input}" 不存在。` }
+    try { await ctx.fs.stat(input) } catch { return `输入文件 "${input}" 不存在。${await stagedMissingHint(ctx.fs, input)}` }
+    const refusal = await writeRefusal(ctx.fs, output, 'artifact')
+    if (refusal !== undefined) return refusal
 
     const wRaw = args.width as unknown
     const hRaw = args.height as unknown
@@ -69,6 +72,7 @@ export const videoTranscode: ToolFactory = (ctx) => ({
     // 组装命令
     const inPath = resolve(ctx.fs.rootDir, input).replace(/\\/g, '/')
     const outPath = resolve(ctx.fs.rootDir, output).replace(/\\/g, '/')
+    await prepareStaging(ctx.fs, output)
 
     const parts: string[] = [
       `"${ffmpegPath.replace(/\\/g, '/')}"`,
