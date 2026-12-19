@@ -4,7 +4,7 @@
  * 官方 cordis 的 Fiber 由「Context + Scope」共同承担；这里 Scope 只负责后者。
  * 每个插件 ctx 在自己的 Scope 里注册 effect，卸载时逆序回收。
  * Context.child() 会给每个子 context 创建一个全新的 Scope 实例，
- * 共享父 context 的 services / events。
+ * 共享父 context 的 serviceContainer / eventBus。
  */
 
 import type { Disposer } from './types.ts'

@@ -21,31 +21,32 @@ import type { Disposer, Listener, Plugin, PluginState } from './types.ts'
 import { EventBus, type CordisEvents } from './events.ts'
 import { Scope } from './scope.ts'
 import { ServiceContainer } from './services.ts'
+import { errorMessage } from '@pkg/errors'
 
 /** 全局共享标记：根 context close() 后，所有 use() 都会抛错。 */
-interface DisposedRef {
+interface RootDisposedRef {
   current: boolean
 }
 
 export function createRoot<E extends CordisEvents = CordisEvents>(): Context<E> {
-  const disposed: DisposedRef = { current: false }
-  const services = new ServiceContainer()
-  const events = new EventBus()
-  return new Context<E>(services, events, disposed, 'root')
+  const rootDisposed: RootDisposedRef = { current: false }
+  const serviceContainer = new ServiceContainer()
+  const eventBus = new EventBus()
+  return new Context<E>(serviceContainer, eventBus, rootDisposed, 'root')
 }
 
 export class Context<E extends CordisEvents = CordisEvents> {
   /** 服务容器：全局共享，所有 Context 共用同一张表。 */
-  readonly services: ServiceContainer
+  readonly serviceContainer: ServiceContainer
   /** 事件总线：全局共享。 */
-  readonly events: EventBus
+  readonly eventBus: EventBus
   /** 本 ctx 的 effect 栈；每个 Context（包括子 context）独立拥有。 */
   readonly scope: Scope
   /** ctx 名；根为 'root'，子 context 取 plugin.name。 */
   readonly name: string
 
   /** 指向根 context 的 disposed 标记；全部 context 共享。 */
-  readonly #disposed: DisposedRef
+  readonly #rootDisposed: RootDisposedRef
 
   /** 本 ctx 在父 ctx effect 栈里的 disposer（清理的是本 ctx）；dispose() 时凭它从父栈精确摘除。 */
   #parentScope: Scope | undefined
@@ -65,26 +66,26 @@ export class Context<E extends CordisEvents = CordisEvents> {
   #cleanupPromise: Promise<void> | undefined
 
   constructor(
-    services: ServiceContainer,
-    events: EventBus,
-    disposed: DisposedRef,
+    serviceContainer: ServiceContainer,
+    eventBus: EventBus,
+    rootDisposed: RootDisposedRef,
     name: string,
   ) {
-    this.services = services
-    this.events = events
+    this.serviceContainer = serviceContainer
+    this.eventBus = eventBus
     this.scope = new Scope()
     this.name = name
-    this.#disposed = disposed
+    this.#rootDisposed = rootDisposed
   }
 
   // -- 服务容器委托 ---------------------------------------------------------
 
   get<T>(name: string): T | undefined {
-    return this.services.get<T>(name)
+    return this.serviceContainer.get<T>(name)
   }
 
   require<T>(name: string): T {
-    return this.services.require<T>(name)
+    return this.serviceContainer.require<T>(name)
   }
 
   /**
@@ -92,24 +93,24 @@ export class Context<E extends CordisEvents = CordisEvents> {
    * 返回 disposer 同时登记到本 ctx 的 effect 栈里，卸载时自动回收。
    */
   provide<T>(name: string, value: T): Disposer {
-    const disposer = this.services.provide<T>(name, value)
+    const disposer = this.serviceContainer.provide<T>(name, value)
     return this.scope.effect(disposer)
   }
 
   async wait(names: string[]): Promise<void> {
-    return this.services.wait(names)
+    return this.serviceContainer.wait(names)
   }
 
   // -- 事件总线委托 ---------------------------------------------------------
 
   /** 注册监听器；返回 disposer，同时登记进 Scope 栈。事件名与 payload 受 E 约束。 */
   on<K extends keyof E & string>(event: K, listener: (payload: E[K]) => void): Disposer {
-    const disposer = this.events.on(event, listener as Listener)
+    const disposer = this.eventBus.on(event, listener as Listener)
     return this.scope.effect(disposer)
   }
 
   emit<K extends keyof E & string>(event: K, payload: E[K]): void {
-    this.events.emit(event, payload)
+    this.eventBus.emit(event, payload)
   }
 
   // -- Scope 委托 -----------------------------------------------------------
@@ -167,7 +168,7 @@ export class Context<E extends CordisEvents = CordisEvents> {
       } finally {
         // 先退订依赖索引：本 ctx 可能正作为「服务撤下」的连锁停用者执行，
         // 容器里的同名索引此时已被摘除，untrack 幂等，不会误伤新一代依赖方。
-        this.services.untrack(this.#injected, this)
+        this.serviceContainer.untrack(this.#injected, this)
         this.#injected = []
         // 回收抛错也要摘除，避免父栈残留指向已卸载 ctx 的死闭包。
         if (this.#parentScope !== undefined && this.#parentDisposer !== undefined) {
@@ -189,9 +190,9 @@ export class Context<E extends CordisEvents = CordisEvents> {
 
   // -- 子 ctx + 插件加载 --------------------------------------------------
 
-  /** 创建子 ctx：共享 services + events（含事件契约 E），但独立 effect 栈。 */
+  /** 创建子 ctx：共享 serviceContainer + eventBus（含事件契约 E），但独立 effect 栈。 */
   child(name: string): Context<E> {
-    return new Context<E>(this.services, this.events, this.#disposed, name)
+    return new Context<E>(this.serviceContainer, this.eventBus, this.#rootDisposed, name)
   }
 
   /** 使用插件：等依赖 → 子 ctx apply → 登记依赖与回收。对象插件与函数插件都支持。 */
@@ -200,7 +201,7 @@ export class Context<E extends CordisEvents = CordisEvents> {
     // 否则子 ctx 会挂进一个已回收（或即将回收）的 effect 栈。
     // loading 是合法父状态：插件在自己的 apply 里装配子插件。
     if (
-      this.#disposed.current
+      this.#rootDisposed.current
       || this.scope.isDisposed
       || (this.#state !== 'active' && this.#state !== 'loading')
     ) {
@@ -215,7 +216,7 @@ export class Context<E extends CordisEvents = CordisEvents> {
     const loading = (async () => {
       await pluginCtx.wait(inject)
       // 等待期间根被关闭或本 ctx 已开始卸载：不再进入 apply。
-      if (this.#disposed.current || pluginCtx.#disposePromise !== undefined) {
+      if (this.#rootDisposed.current || pluginCtx.#disposePromise !== undefined) {
         phase = 'closed'
         throw new Error('context is disposed')
       }
@@ -232,7 +233,7 @@ export class Context<E extends CordisEvents = CordisEvents> {
     } catch (error) {
       const failure = phase === 'wait'
         ? new Error(
-            `plugin "${name}" failed to resolve dependencies: ${error instanceof Error ? error.message : String(error)}`,
+            `plugin "${name}" failed to resolve dependencies: ${errorMessage(error)}`,
             { cause: error },
           )
         : error
@@ -249,7 +250,7 @@ export class Context<E extends CordisEvents = CordisEvents> {
     }
 
     // 加载期间根被关闭或本 ctx 已开始卸载：不登记父栈、不进依赖索引，直接回收。
-    if (this.#disposed.current || this.scope.isDisposed || pluginCtx.#disposePromise !== undefined) {
+    if (this.#rootDisposed.current || this.scope.isDisposed || pluginCtx.#disposePromise !== undefined) {
       await pluginCtx.dispose()
       return pluginCtx
     }
@@ -263,16 +264,16 @@ export class Context<E extends CordisEvents = CordisEvents> {
     // 依赖登记先于 active 广播：监听方可能在回调里立即撤下服务，
     // 若此时还没登记，本插件就会带着已失效的依赖继续活着。
     pluginCtx.#injected = inject
-    this.services.track(inject, pluginCtx)
+    this.serviceContainer.track(inject, pluginCtx)
     pluginCtx.#setState('active')
     return pluginCtx
   }
 
   /** 关闭整个应用：标记 disposed → reject 挂起的 waiter → 回收根 ctx 的全部贡献。 */
   async close(): Promise<void> {
-    this.#disposed.current = true
+    this.#rootDisposed.current = true
     // 解除所有挂起的 wait()，让卡住的 use() 抛错而非永久挂起。
-    this.services.rejectAllWaiters('context is disposed')
+    this.serviceContainer.rejectAllWaiters('context is disposed')
     await this.dispose()
   }
 }
