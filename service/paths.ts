@@ -28,6 +28,12 @@ export const APP_PATHS = {
   projectsFile: join(settingsDir, 'projects.json'),
   /** 会话日志根目录：每个会话一个子目录。 */
   sessionsDir: join(userDataDir, 'sessions'),
+  /**
+   * 会话暂存根目录：每个会话一个子目录，与 sessionsDir 分离。
+   * 沙箱写根只授权这一个共享根（而非每会话独立授权），新会话不触发沙箱重建；
+   * 因此这里只放临时产物，会话日志/配置不得落入此目录。
+   */
+  scratchDir: join(userDataDir, 'scratch'),
   /** 外置 skill 根目录：按归属分区存放（shared/ 与 agents/<agentId>/）。 */
   skillsDir,
   /** 外置 skill 的共享区：<skillsDir>/shared/<name>/SKILL.md，所有 agent 可见。 */

@@ -12,6 +12,8 @@ import type { SessionEvent } from '@pkg/session/types.ts'
 import type { Skill, SkillOwner, SkillScope, SkillSummary } from '@pkg/skills'
 import type { ToolCatalogItem, ToolSettingsEntry } from '@pkg/tools'
 import type { ModelPreferences, Vendor } from '@pkg/models'
+import type { SandboxInstallState, SandboxMode, SandboxNetworkSettings, SandboxSettings, SandboxStatus } from '@pkg/sandbox/types.ts'
+import type { ApprovalPolicy, ApprovalRequest } from '@pkg/approval/types.ts'
 
 /** skill 类型原样透出：UI 消费 DTO 即可，不必再认 @pkg 路径。 */
 export type { Skill, SkillOwner, SkillScope, SkillSummary } from '@pkg/skills'
@@ -133,7 +135,7 @@ export interface SessionEventsResponse {
   /** 父会话 id；顶层会话为 null。子会话只经下钻模态读取，不进会话列表。 */
   parentId: string | null
   events: SessionEvent[]
-  /** 该会话是否有一轮在跑：刷新/切换后前端据此恢复 pending。 */
+  /** 该会话是否有一轮在跑：刷新/切换后前端据此恢复运行态。 */
   running: boolean
   /** 当前运行态快照（「正在下载 …」）；运行中但尚未发出首个快照时缺省。 */
   runStatus?: RunStatus
@@ -257,6 +259,53 @@ export interface PluginSettingsPutRequest {
 
 export interface PluginSettingsPutResponse {
   ok: true
+}
+
+// —— Sandbox & Approval ——
+
+/** 沙箱与审批类型原样透出：UI 消费 DTO 即可，不必再认 @pkg 路径。 */
+export type { SandboxInstallState, SandboxMode, SandboxNetworkSettings, SandboxSettings, SandboxStatus } from '@pkg/sandbox/types.ts'
+export { PRESET_ALLOWED_DOMAINS } from '@pkg/sandbox/types.ts'
+export type { ApprovalDecision, ApprovalPolicy, ApprovalRequest, ApprovalScope } from '@pkg/approval/types.ts'
+
+/** GET /api/settings/sandbox：设置现值 + 当前保护状态快照 + Windows 组件安装状态。 */
+export interface SandboxSettingsResponse {
+  settings: SandboxSettings
+  status: SandboxStatus
+  installState?: SandboxInstallState
+}
+
+/** POST /api/settings/sandbox/install：异步发起安装（一次 UAC），结果经状态事件回流。 */
+export interface SandboxInstallResponse {
+  ok: true
+}
+
+/** 局部更新：各字段都可单独提交，服务端与磁盘现值合并后整体校验。 */
+export interface SandboxSettingsPutRequest {
+  mode?: SandboxMode
+  approvalPolicy?: ApprovalPolicy
+  srtWinPath?: string
+  network?: SandboxNetworkSettings
+}
+
+export interface SandboxSettingsPutResponse {
+  ok: true
+}
+
+/** POST /api/approval/:requestId/decide：裁决一条挂起请求。 */
+export interface ApprovalDecideRequest {
+  decision: 'allow' | 'deny'
+  /** session 且 allow 时按工具名记忆到本会话（仅内存，重启失效）。 */
+  scope: 'once' | 'session'
+}
+
+export interface ApprovalDecideResponse {
+  ok: true
+}
+
+/** GET /api/approval/pending：挂起中的请求（刷新后据此判活旧卡片）。 */
+export interface ApprovalPendingResponse {
+  requests: ApprovalRequest[]
 }
 
 // —— Health ——

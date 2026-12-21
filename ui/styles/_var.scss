@@ -21,6 +21,10 @@
   --accent-line: rgba(110, 168, 254, 0.35);
   --ok: #59c98d;
   --fail: #f0736a;
+  /* 警示档：审批等待 / 降级保护，介于正文与失败之间，不与错误混淆。 */
+  --warn: #e2b45a;
+  --warn-soft: rgba(226, 180, 90, 0.1);
+  --warn-line: rgba(226, 180, 90, 0.35);
   --mono: 'Cascadia Code', 'SF Mono', Consolas, monospace;
   --sidebar-width: 26.4rem;
   --titlebar-height: 4.8rem;

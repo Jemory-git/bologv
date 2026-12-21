@@ -40,6 +40,7 @@
     "vue-tsc": "^3.3.14"
   },
   "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.84",
     "@koa/router": "^15.7.1",
     "cheerio": "^1.2.0",
     "koa": "^3.3.0",

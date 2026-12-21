@@ -32,7 +32,7 @@ interface ComposerPayload {
 }
 
 //states
-const props = defineProps<{ pending: boolean }>()
+const props = defineProps<{ busy: boolean }>()
 const bridge = useService<BridgeService>(BRIDGE_SERVICE)
 const chat = useChatStore()
 const projects = useProjectsStore()
@@ -48,10 +48,11 @@ let inflight: { text: string; references: ReferenceMeta[] } | null = null
 const labels = computed(() => referenceLabels(references.value))
 /** 空会话即尚未创建会话的草稿态：此时才可以指定目录（项目）。 */
 const isDraft = computed(() => chat.currentSessionId === null)
-const busy = computed(() => props.pending || inspecting.value || creating.value)
+/** 本会话在跑/请求在途，或输入框自身正在检查参考文件/创建项目。 */
+const locked = computed(() => props.busy || inspecting.value || creating.value)
 const canSend = computed(
   () =>
-    !busy.value &&
+    !locked.value &&
     (text.value.trim() !== '' || references.value.length > 0),
 )
 
@@ -158,7 +159,7 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
-/** 停止本轮：只发取消请求，pending 由后端收尾后的 idle 快照解除。 */
+/** 停止本轮：只发取消请求，运行态由后端收尾后的 idle 快照解除。 */
 function onStop(): void {
   emit('stop')
 }
@@ -179,15 +180,15 @@ defineExpose({ restoreDraft, discardDraft })
           :label="labels[index] ?? ''" removable @remove="removeReference(reference)" />
       </div>
 
-      <textarea v-model="text" class="composer-input thin-bar" rows="1" placeholder="说点什么…" :disabled="pending"
+      <textarea v-model="text" class="composer-input thin-bar" rows="1" placeholder="说点什么…" :disabled="busy"
         @keydown="onKeydown" />
 
       <div class="composer-bar">
         <div class="composer-tools">
-          <button type="button" class="tool" :disabled="busy" title="添加参考文件" aria-label="添加参考文件" @click="addReferences">
+          <button type="button" class="tool" :disabled="locked" title="添加参考文件" aria-label="添加参考文件" @click="addReferences">
             <IconPaperclip class="tool-icon" aria-hidden="true" />
           </button>
-          <button v-if="isDraft" type="button" class="tool" :disabled="busy" title="选择目录" aria-label="选择目录" @click="pickProjectDirectory">
+          <button v-if="isDraft" type="button" class="tool" :disabled="locked" title="选择目录" aria-label="选择目录" @click="pickProjectDirectory">
             <IconFolderPlus class="tool-icon" aria-hidden="true" />
           </button>
           <ListSocket :slot="chatComposerActions" reverse />
@@ -196,7 +197,7 @@ defineExpose({ restoreDraft, discardDraft })
         <div class="composer-actions">
           <ModelPicker />
           <!-- 运行中发送按钮换成停止：本轮只能等它收尾或主动取消。 -->
-          <button v-if="pending" type="button" class="send" title="停止" aria-label="停止" @click="onStop">
+          <button v-if="busy" type="button" class="send" title="停止" aria-label="停止" @click="onStop">
             <IconSquare class="send-icon" aria-hidden="true" />
           </button>
           <button v-else type="button" class="send" :disabled="!canSend" title="发送" aria-label="发送" @click="onSubmit">

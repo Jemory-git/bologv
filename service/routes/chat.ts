@@ -91,7 +91,7 @@ export function createChatRouter(bootedPromise: Promise<Booted>) {
   })
 
   // POST /:sessionId/abort — 请求取消本轮：只触发信号，循环在安全点收尾并记 run/aborted。
-  // 不在此处清状态：pending 由 idle 快照解除，HTTP 返回只表示「取消请求已受理」。
+  // 不在此处清状态：运行态由 idle 快照解除，HTTP 返回只表示「取消请求已受理」。
   router.post('/:sessionId/abort', async (ctx: KoaContext) => {
     const booted = await bootedPromise
     const sessionId = String(ctx.params.sessionId ?? '').trim()

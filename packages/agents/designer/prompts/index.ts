@@ -2,7 +2,7 @@ import identity from './identity.md'
 import behavior from './behavior.md'
 
 import { constitution, environment, renderSections, renderSkillCatalog, renderToolCatalog, rules, skillCatalog as skillCatalogTemplate, toolCatalog as toolCatalogTemplate, toolPolicy } from '../../shared/index.ts'
-import { resolveShell } from '@pkg/tools'
+import { resolveShell, shellNotes } from '@pkg/tools'
 
 import type { SystemPromptInput, SystemPromptParts } from '../../types.ts'
 
@@ -19,6 +19,7 @@ export function buildDesignerPrompt(input: SystemPromptInput): SystemPromptParts
   const values: Record<string, string> = {
     platform: process.platform,
     shell: resolveShell().label,
+    shellNotes: shellNotes(),
     today: new Date().toISOString().slice(0, 10),
     projectName: input.projectName,
     workingDir: input.workingDir,

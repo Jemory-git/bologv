@@ -9,7 +9,7 @@ import { REFERENCE_KINDS } from '@pkg/session/references.ts'
 import { ARTIFACTS_DATA_KEY, CHILD_SESSION_DATA_KEY } from '@pkg/tools/types.ts'
 
 import type { ReferenceKind, ReferenceMeta } from '@pkg/session/references.ts'
-import type { SessionEvent } from '@pkg/session'
+import type { ProtectionSnapshot, SessionEvent } from '@pkg/session'
 import type { ToolArtifact } from '@pkg/tools/types.ts'
 import type { ChatEntry } from '@ui/types/view-model.ts'
 
@@ -19,6 +19,25 @@ export interface ToolCallPair {
   result?: Extract<SessionEvent, { type: 'tool/result' }>
   /** result.data 携带的子会话 id（dispatch 等委托工具产出）；有它即可下钻/内嵌渲染。 */
   childSessionId?: string
+  /**
+   * 审批视图列表：同一次调用可触发多次审批（危险工具卡 + 内部命令的陌生域网络卡，
+   * 或并发多条子命令各自送审），按 requestId 一对多存储，互不覆盖。
+   * 无 decision 且无 result = 挂起待裁决（渲染审批卡）；有 decision = 已结算（渲染裁决行）。
+   */
+  approvals: ApprovalView[]
+}
+
+/** 单条审批的投影视图：requested 事件到达时追加，decided 事件按 requestId 补上裁决。 */
+export interface ApprovalView {
+  requestId: string
+  risk: string
+  /** 审批对象名（'network'＝陌生域网络访问；其余为工具名）；旧记录无此字段。 */
+  name?: string
+  decision?: 'allow' | 'deny'
+  /** abort = 用户取消或插件停用，按拒绝结算。 */
+  scope?: 'once' | 'session' | 'abort'
+  /** 送审时刻的保护快照；旧记录无此字段。 */
+  protection?: ProtectionSnapshot
 }
 
 /** 思考事件 seq：展开时用它换取全文。 */
@@ -83,7 +102,7 @@ export type TranscriptVariant = 'main' | 'child'
  */
 export function projectTranscript(
   entries: readonly ChatEntry[],
-  pending: boolean,
+  active: boolean,
   options?: { variant?: TranscriptVariant },
 ): TranscriptRow[] {
   const variant = options?.variant ?? 'main'
@@ -164,7 +183,7 @@ export function projectTranscript(
         break
       }
       case 'tool/call':
-        ensureStep(steps, event.step).calls.push({ call: event })
+        ensureStep(steps, event.step).calls.push({ call: event, approvals: [] })
         break
       case 'tool/result': {
         const step = ensureStep(steps, event.step)
@@ -174,6 +193,36 @@ export function projectTranscript(
           pair.childSessionId = extractChildSessionId(event)
         }
         artifacts.push(...extractArtifacts(event))
+        break
+      }
+      // 审批事实按 callId 配对到工具调用行、按 requestId 区分同调用内的多次审批：
+      // requested 渲染审批卡，decided 渲染裁决行。
+      // 审批不产生新步骤，step 与发起调用一致；找不到配对（理论不该发生）就忽略。
+      case 'approval/requested': {
+        const pair = ensureStep(steps, event.step).calls.find(
+          (item) => item.call.callId === event.callId,
+        )
+        // 历史恢复与实时推送可能重叠：按 requestId 判重，不重复建卡。
+        if (pair !== undefined && !pair.approvals.some((a) => a.requestId === event.requestId)) {
+          pair.approvals.push({
+            requestId: event.requestId,
+            risk: event.risk,
+            name: event.name,
+            ...(event.protection !== undefined ? { protection: event.protection } : {}),
+          })
+        }
+        break
+      }
+      case 'approval/decided': {
+        const pair = ensureStep(steps, event.step).calls.find(
+          (item) => item.call.callId === event.callId,
+        )
+        // 只按 requestId 结算对应请求：同调用多卡时裁决不会写到别的请求上。
+        const approval = pair?.approvals.find((a) => a.requestId === event.requestId)
+        if (approval !== undefined) {
+          approval.decision = event.decision
+          approval.scope = event.scope
+        }
         break
       }
       // 移交是轮开场事实：独立分隔条，声明本会话已换人接手。
@@ -221,9 +270,9 @@ export function projectTranscript(
 
   flushTurn()
 
-  // 收尾：pending 只标记最后一条助手轮次；还没产生助手事件时由 Body 显示独立状态行。
+  // 收尾：active 只标记最后一条助手轮次；还没产生助手事件时由 Body 显示独立状态行。
   const last = rows.at(-1)
-  if (pending && last?.kind === 'assistant-turn') last.active = true
+  if (active && last?.kind === 'assistant-turn') last.active = true
   return rows
 }
 

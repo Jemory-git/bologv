@@ -14,7 +14,9 @@ import { shallowRef } from 'vue'
 
 import type { ShallowRef } from 'vue'
 import type { Plugin } from '@pkg/cordis'
+import type { ApprovalRequest } from '@pkg/approval/types.ts'
 import type { RunStatus } from '@pkg/loop'
+import type { SandboxStatus } from '@pkg/sandbox/types.ts'
 import type { BootInfo, WindowControlAction } from '@ui/types/ipc.ts'
 import type { ReferenceMeta, SessionEvent } from '@pkg/session'
 
@@ -42,6 +44,10 @@ export interface BridgeService {
   onSessionEvent(listener: (event: SessionEvent) => void): () => void
   /** 订阅运行态快照；返回退订函数。 */
   onRunStatus(listener: (status: RunStatus) => void): () => void
+  /** 订阅沙箱保护状态快照；返回退订函数。 */
+  onSandboxStatus(listener: (status: SandboxStatus) => void): () => void
+  /** 订阅审批挂起清单全量快照；返回退订函数。 */
+  onApprovalPending(listener: (requests: ApprovalRequest[]) => void): () => void
   /** 订阅插件源码变化（仅开发模式产生）；返回退订函数。 */
   onPluginsChanged(listener: () => void): () => void
   /** 启动信息；拉取完成前为 null。 */
@@ -77,6 +83,8 @@ export const electronBridge: Plugin = {
       openPath: (path) => api.openPath(path),
       onSessionEvent: (listener) => api.onSessionEvent(listener),
       onRunStatus: (listener) => api.onRunStatus(listener),
+      onSandboxStatus: (listener) => api.onSandboxStatus(listener),
+      onApprovalPending: (listener) => api.onApprovalPending(listener),
       onPluginsChanged: (listener) => api.onPluginsChanged(listener),
       bootInfo,
     }

@@ -34,7 +34,7 @@ export function useChildSessionTranscript(sessionId: string) {
       .sort((a, b) => a.seq - b.seq)
       .map((event): ChatEntry => ({ kind: 'event', event })),
   )
-  const pending = computed(() => run.isRunning(sessionId))
+  const running = computed(() => run.isRunning(sessionId))
 
   //methods
   function merge(events: readonly SessionEvent[]): void {
@@ -62,5 +62,5 @@ export function useChildSessionTranscript(sessionId: string) {
 
   onUnmounted(off)
 
-  return { entries, pending, loading, error }
+  return { entries, running, loading, error }
 }

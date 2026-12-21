@@ -12,7 +12,9 @@ import { PROJECT_SERVICE_NAME } from '@pkg/projects'
 import { LOOP_REGISTRY_SERVICE_NAME, RUNS_SERVICE_NAME } from '@pkg/loop'
 import { LOG_SERVICE_NAME } from '@pkg/log'
 import { AGENT_REGISTRY_SERVICE_NAME, RUN_ORCHESTRATOR_SERVICE_NAME } from '@pkg/agents'
-import { loadModelPreferences, loadModels, loadSearchConfig, loadToolSettings, resolveDefaultModelRef } from '../service/storage/index.ts'
+import { APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types.ts'
+import { SANDBOX_SERVICE_NAME, type SandboxService } from '@pkg/sandbox/types.ts'
+import { loadModelPreferences, loadModels, loadSandboxConfig, loadSearchConfig, loadToolSettings, resolveDefaultModelRef } from '../service/storage/index.ts'
 import { readUserSkills, removeUserSkill, writeUserSkill } from '../service/storage/skills.ts'
 import { APP_PATHS } from '../service/paths.ts'
 import { resolveImageEmbeds } from '../service/references/image-embed.ts'
@@ -71,6 +73,18 @@ async function doBoot(): Promise<Booted> {
   root.on('checkpoint/flushed', (reason) => {
     bootLog('debug', '会话事件已落盘', { reason })
   })
+  // 沙箱保护状态：降级必须明示（fail-closed 语义的用户可见出口），就绪记 info。
+  root.on('sandbox/status', (status) => {
+    if (status.level === 'active') {
+      bootLog('info', '沙箱强制层就绪', { mode: status.mode, platform: status.platform })
+    } else if (status.level === 'initializing') {
+      bootLog('info', '沙箱初始化中', { mode: status.mode })
+    } else if (status.level === 'degraded' && !status.initialized && status.reason === undefined) {
+      bootLog('info', '沙箱待启动（首条消息时初始化）', { mode: status.mode })
+    } else {
+      bootLog('warn', '沙箱降级：危险操作审批兜底', { mode: status.mode, reason: status.reason })
+    }
+  })
 
   // 项目清单不在 boot 读取：只注入文件与目录，默认项目由项目服务在首次访问时建立。
   const sessionsRoot = APP_PATHS.sessionsDir
@@ -110,12 +124,14 @@ async function doBoot(): Promise<Booted> {
   await Promise.all(
     kernelManifest({
       sessionsRoot,
+      scratchRoot: APP_PATHS.scratchDir,
       logsDir: APP_PATHS.logsDir,
       projectsFile: APP_PATHS.projectsFile,
       defaultProjectDir: APP_PATHS.defaultProjectDir,
       getVendors: loadModels,
       getModelPreferences: loadModelPreferences,
       getSearchConfig: loadSearchConfig,
+      getSandboxConfig: loadSandboxConfig,
       resolveModelRef: () => resolveDefaultModelRef('language'),
       resolveImageEmbeds,
       toolSettings,
@@ -138,6 +154,8 @@ async function doBoot(): Promise<Booted> {
   // agent 注册表由 agent-registry 插件装配并作为服务提供；这里只取用。
   const agents = root.require<AgentRegistry>(AGENT_REGISTRY_SERVICE_NAME)
   const orchestrator = root.require<RunOrchestrator>(RUN_ORCHESTRATOR_SERVICE_NAME)
+  const approval = root.require<ApprovalService>(APPROVAL_SERVICE_NAME)
+  const sandbox = root.require<SandboxService>(SANDBOX_SERVICE_NAME)
 
   return {
     root,
@@ -148,6 +166,8 @@ async function doBoot(): Promise<Booted> {
     orchestrator,
     loops,
     runs,
+    approval,
+    sandbox,
     plugins: [...plugins],
     sessionsRoot,
   }

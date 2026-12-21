@@ -29,6 +29,7 @@ import {
   SESSION_MANAGER_SERVICE_NAME,
   referenceWorkPath,
   type CheckpointService,
+  type ProtectionSnapshot,
   type ReasoningMeta,
   type ReferenceMeta,
   type SessionEvent,
@@ -39,6 +40,7 @@ import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { ChatMessage, LLMResult, LLMService } from '@pkg/models/language/types.ts'
 import type { ImageEmbedResolver } from '../types.ts'
 import { TOOL_REGISTRY_SERVICE_NAME, type Tool, type ToolExecution, type ToolRegistry } from '@pkg/tools'
+import { APPROVAL_DENIED_NOTICE, APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types.ts'
 import {
   LOOP_REGISTRY_SERVICE_NAME,
   PAE_LOOP_KIND,
@@ -63,7 +65,7 @@ import {
 
 export const paeLoopPlugin: PluginObject = {
   name: 'pae-loop',
-  inject: [LLM_SERVICE_NAME, TOOL_REGISTRY_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, CHECKPOINT_SERVICE_NAME, LOOP_REGISTRY_SERVICE_NAME, RUNS_SERVICE_NAME],
+  inject: [LLM_SERVICE_NAME, TOOL_REGISTRY_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, CHECKPOINT_SERVICE_NAME, LOOP_REGISTRY_SERVICE_NAME, RUNS_SERVICE_NAME, APPROVAL_SERVICE_NAME],
   apply(ctx, config) {
     const llmService = ctx.require<LLMService>(LLM_SERVICE_NAME)
     const toolRegistry = ctx.require<ToolRegistry>(TOOL_REGISTRY_SERVICE_NAME)
@@ -71,6 +73,8 @@ export const paeLoopPlugin: PluginObject = {
     const checkpoint = ctx.require<CheckpointService>(CHECKPOINT_SERVICE_NAME)
     const loops = ctx.require<LoopRegistry>(LOOP_REGISTRY_SERVICE_NAME)
     const runs = ctx.require<Runs>(RUNS_SERVICE_NAME)
+    // 窄审批门：危险调用在执行前送审；普通调用零打扰直通。
+    const approval = ctx.require<ApprovalService>(APPROVAL_SERVICE_NAME)
     const resolveImageEmbeds = config?.resolveImageEmbeds as ImageEmbedResolver | undefined
 
     ctx.effect(loops.register(PAE_LOOP_KIND, {
@@ -382,9 +386,35 @@ export const paeLoopPlugin: PluginObject = {
                   })
                 })
                 let outcome: CallOutcome
-                const execution: ToolExecution = { sessionId: session.id, agentId, report: reporter.report, signal: runHandle.signal }
+                const execution: ToolExecution = {
+                  sessionId: session.id,
+                  agentId,
+                  report: reporter.report,
+                  signal: runHandle.signal,
+                  callId: call.id,
+                  step: globalStep,
+                  record,
+                  setWaiting: (waiting) => runHandle.update(globalStep, { phase: 'tool', tool: { ...identity, awaiting: waiting } }),
+                }
                 try {
-                  outcome = await invokeCall(call, tool, execution)
+                  // 窄审批门：与 ReAct 同款——危险调用执行前送审，拒绝回灌失败文案。
+                  // 未知工具不送审（invokeCall 会拒绝，不该让用户批准一次不会执行的调用）。
+                  const { decision, protection } = tool === undefined ? { decision: 'allow' as const, protection: undefined } : await approval.gate({
+                    sessionId: session.id,
+                    callId: call.id,
+                    name: call.name,
+                    uiName: identity.uiName,
+                    args: call.args,
+                    step: globalStep,
+                    record,
+                    signal: runHandle.signal,
+                    setWaiting: (waiting) => runHandle.update(globalStep, { phase: 'tool', tool: { ...identity, awaiting: waiting } }),
+                  })
+                  outcome = decision === 'deny'
+                    ? { ok: false, content: APPROVAL_DENIED_NOTICE, durationMs: 0 }
+                    : await invokeCall(call, tool, execution)
+                  // 保护快照随执行事实落盘：危险调用（含 auto/会话记忆放行）事后可追溯放行依据。
+                  if (protection !== undefined) outcome = { ...outcome, protection }
                 } finally {
                   reporter.dispose()
                 }
@@ -468,7 +498,7 @@ export const paeLoopPlugin: PluginObject = {
 
 // —— 辅助 ——
 
-interface CallOutcome { ok: boolean; content: string; data?: Record<string, unknown>; durationMs: number }
+interface CallOutcome { ok: boolean; content: string; data?: Record<string, unknown>; durationMs: number; protection?: ProtectionSnapshot }
 
 async function invokeCall(
   call: { id: string; name: string; args: Record<string, unknown> },

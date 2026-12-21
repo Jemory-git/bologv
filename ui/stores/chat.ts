@@ -1,5 +1,5 @@
 /**
- * 对话 UI 状态：当前会话 + 对话条目 + 发送锁。
+ * 对话 UI 状态：当前会话 + 对话条目 + 前端请求在途状态。
  *
  * 纯 Pinia store，无任何 Cordis / bridge 依赖。
  * 初始化（HTTP 恢复历史 + 订阅 onEvent）由 @ui/use/session-restore.ts 负责。
@@ -9,7 +9,7 @@
  */
 
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { getSessionEvents } from '@ui/http/sessions.ts'
 import { useRunStore } from '@ui/stores/run.ts'
 import type { ChatEntry } from '@ui/types/view-model.ts'
@@ -25,7 +25,13 @@ export const useChatStore = defineStore('chat', () => {
   /** 草稿态绑定的项目 id；首条消息发送时传给 createSession。null 表示后端回退默认项目。 */
   const draftProjectId = ref<string | null>(null)
   const entries = ref<readonly ChatEntry[]>([])
-  const pending = ref(false)
+  /**
+   * 前端对话请求在途标记：按会话隔离（sessionId 集合），草稿态单独记一位。
+   * 一次 POST /api/chat 的 HTTP 请求贯穿整轮 loop，直到服务端收尾才返回；
+   * 若全局共享一把锁，切到其他会话也会被当成运行中。
+   */
+  const requesting = ref<ReadonlySet<string>>(new Set())
+  const draftRequesting = ref(false)
   /** 已入列事件的 (sessionId, seq)；内部簿记，不需要响应式。 */
   const seen = new Set<string>()
 
@@ -37,6 +43,10 @@ export const useChatStore = defineStore('chat', () => {
   let switchTarget: string | null = null
   let switchBuffer: SessionEvent[] = []
   let switchSeq = 0
+
+  //computed
+  /** 是否存在任意会话/草稿的对话请求在途：App 据此在全部收尾后刷新会话列表。 */
+  const hasRequesting = computed(() => draftRequesting.value || requesting.value.size > 0)
 
   //methods
   function append(entry: ChatEntry): void {
@@ -65,8 +75,21 @@ export const useChatStore = defineStore('chat', () => {
     append({ kind: 'error', text })
   }
 
-  function setPending(value: boolean): void {
-    pending.value = value
+  /** 该会话（null 表示草稿态）是否有前端对话请求在途。 */
+  function isRequesting(sessionId: string | null): boolean {
+    return sessionId === null ? draftRequesting.value : requesting.value.has(sessionId)
+  }
+
+  function setRequesting(sessionId: string | null, value: boolean): void {
+    if (sessionId === null) {
+      draftRequesting.value = value
+      return
+    }
+    if (requesting.value.has(sessionId) === value) return
+    const next = new Set(requesting.value)
+    if (value) next.add(sessionId)
+    else next.delete(sessionId)
+    requesting.value = next
   }
 
   /** 作废在途的切换请求（startNew / openSession 等抢先改变当前会话时调用）。 */
@@ -86,6 +109,7 @@ export const useChatStore = defineStore('chat', () => {
   function startNew(projectId?: string): void {
     cancelSwitch()
     clearEntries()
+    draftRequesting.value = false
     currentSessionId.value = null
     currentAgentId.value = null
     draftAgentId.value = null
@@ -151,8 +175,8 @@ export const useChatStore = defineStore('chat', () => {
     for (const event of switchBuffer) appendEvent(event)
     switchBuffer = []
 
-    // 运行态随历史一起恢复：刷新后本地发送锁已丢，
-    // 正在跑的会话要继续显示 pending 与「正在下载」等状态，而不是看起来空闲。
+    // 运行态随历史一起恢复：刷新后前端请求在途标记已丢，
+    // 正在跑的会话要继续显示运行态与「正在下载」等状态，而不是看起来空闲。
     const data = body.data
     if (data !== undefined) useRunStore().restore(id, data.running, data.runStatus)
   }
@@ -164,11 +188,12 @@ export const useChatStore = defineStore('chat', () => {
     draftAgentId,
     draftProjectId,
     entries,
-    pending,
+    hasRequesting,
+    isRequesting,
     append,
     appendEvent,
     appendError,
-    setPending,
+    setRequesting,
     clearEntries,
     startNew,
     setDraftAgent,

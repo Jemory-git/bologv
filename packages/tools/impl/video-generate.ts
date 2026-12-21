@@ -158,7 +158,7 @@ export const videoGenerate: ToolFactory = (ctx) => ({
 
     let result
     try {
-      result = await ctx.shell.exec(cmd, { timeoutMs: 120_000 })
+      result = await ctx.shell.exec(cmd, { timeoutMs: 120_000, execution })
     } catch (err: any) {
       return `执行失败：${err?.message ?? err}`
     } finally {

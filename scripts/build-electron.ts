@@ -36,6 +36,7 @@ const NODE_MODULES = [
   'koa-bodyparser',
   'koa-static',
   'yauzl',
+  '@anthropic-ai/sandbox-runtime',
 ]
 
 await rm(out, { recursive: true, force: true })

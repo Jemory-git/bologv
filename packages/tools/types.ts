@@ -9,7 +9,9 @@ import type { ModelCallLogs } from '@pkg/log/types.ts'
 import type { ModelCategory, Modality } from '@pkg/models'
 import type { LIMService } from '@pkg/models/image/types.ts'
 import type { LLMService } from '@pkg/models/language/types.ts'
+import type { SandboxInvocation, SandboxService } from '@pkg/sandbox/types.ts'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
+import type { SessionPayload } from '@pkg/session/types.ts'
 import type { Skill, SkillCatalog, SkillOwner } from '@pkg/skills'
 
 // —— 运行时能力接口 ——
@@ -42,14 +44,15 @@ export interface ShellResult {
 /** Shell 工具能力（超时限制 + 输出截断）。 */
 export interface ToolShellApi {
   /** 以 shell 解释整条命令（支持管道、重定向、&&）；超时终止复用退出码语义。 */
-  exec(command: string, options?: { timeoutMs?: number }): Promise<ShellResult>
+  exec(command: string, options?: { timeoutMs?: number; execution?: ToolExecution }): Promise<ShellResult>
 }
 
 /**
- * 会话暂存目录能力：每个会话一个独立的可写目录（<sessionsRoot>/<id>/scratch）。
+ * 会话暂存目录能力：每个会话一个独立目录（<scratchRoot>/<sessionId>）。
  *
  * 解决「中间产物无处落盘」：PTC 生成的分析结果、临时脚本、抓取数据放这里，
  * 既不污染用户的项目目录，也不会在切换项目后串到别的会话里。
+ * 工具层按会话绑定路径；OS 沙箱按共享 scratchRoot 整根授权（会话间不隔离）。
  * 根在 run 开始时绑定该会话，整个 run 指向同一目录。
  */
 export interface ToolScratchApi {
@@ -67,7 +70,7 @@ export interface ToolScratchApi {
    * 执行暂存目录中的脚本：.js/.cjs/.mjs 用 Electron 内置 Node（ELECTRON_RUN_AS_NODE，零外部依赖），.py 用 PATH 的 python。
    * 不经过 shell——脚本路径与参数作为独立 argv 传递，天然免疫引号/空格转义问题。工作目录为暂存根。
    */
-  run(relPath: string, args?: string[], options?: { timeoutMs?: number }): Promise<ShellResult>
+  run(relPath: string, args?: string[], options?: { timeoutMs?: number; execution?: ToolExecution }): Promise<ShellResult>
 }
 
 /**
@@ -244,6 +247,8 @@ export interface ToolRunContext {
   browser?: BrowserApi
   /** 会话暂存目录能力；执行上下文始终注入，元信息上下文为 undefined。 */
   scratch?: ToolScratchApi
+  /** OS 沙箱服务（三档保护）；执行上下文注入，元信息上下文为 undefined。 */
+  sandbox?: SandboxService
   /** 工具注册表只读视图 —— 供 query_capabilities 等元工具枚举可用能力。 */
   tools: ToolRegistry
   /** 按需求挑选一个可用模型的配置 id（读取最新模型配置）；无匹配返回 undefined。 */
@@ -310,6 +315,28 @@ export interface ToolExecution {
    * 循环会把这类抛出识别为「用户取消」而非工具失败。
    */
   signal?: AbortSignal
+  /** 本次调用标识（网络审批归属/落盘）；循环构造时注入。 */
+  callId?: string
+  /** 会话内步号（网络审批事件定位）。 */
+  step?: number
+  /** 落盘会话事件（网络审批 requested/decided）。 */
+  record?: (payload: SessionPayload) => void
+  /** UI 等待态回流（审批挂起时置 awaiting）。 */
+  setWaiting?: (waiting: boolean) => void
+}
+
+/** 提取沙箱调用身份：callId/step/record 齐全才构成（缺身份的网络请求由沙箱侧拒绝）。 */
+export function invocationOf(execution: ToolExecution | undefined): SandboxInvocation | undefined {
+  if (!execution || execution.callId === undefined || execution.step === undefined || !execution.record) {
+    return undefined
+  }
+  return {
+    sessionId: execution.sessionId,
+    callId: execution.callId,
+    step: execution.step,
+    record: execution.record,
+    setWaiting: execution.setWaiting,
+  }
 }
 
 /** 单个工具的完整定义。纯对象，不是 Cordis plugin。 */

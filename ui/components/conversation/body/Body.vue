@@ -14,11 +14,11 @@ import TurnStatus from './TurnStatus.vue'
 import type { ChatEntry } from '@ui/types/view-model.ts'
 
 //states
-const props = defineProps<{ entries: readonly ChatEntry[]; pending: boolean; sessionId: string | null }>()
+const props = defineProps<{ entries: readonly ChatEntry[]; busy: boolean; sessionId: string | null }>()
 const transcriptEl = useTemplateRef('transcript')
 
 //computed
-const rows = computed(() => projectTranscript(props.entries, props.pending))
+const rows = computed(() => projectTranscript(props.entries, props.busy))
 
 //events
 const emit = defineEmits<{ suggest: [text: string] }>()
@@ -41,7 +41,7 @@ watch(rows, () => {
       <TranscriptRows :rows="rows" :session-id="sessionId" who="BLG" />
       <!-- 运行期始终显示实时状态：过程块只列已完成的步骤，不承载「正在读取/下载…」这类瞬时动作，
            若在出现步骤后隐藏状态行，整轮运行期间就再也看不到当前在做什么。 -->
-      <TurnStatus v-if="pending" :session-id="sessionId" />
+      <TurnStatus v-if="busy" :session-id="sessionId" />
     </div>
   </div>
 </template>

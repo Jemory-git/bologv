@@ -73,7 +73,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
       booted.sessionManager.getParentId(id),
       booted.sessionManager.readEvents(id),
     ])
-    // 运行态随历史一起返回：刷新/切换后 UI 据此恢复 pending 与「正在下载」等状态文案。
+    // 运行态随历史一起返回：刷新/切换后 UI 据此恢复运行态与「正在下载」等状态文案。
     const runStatus = booted.runs.current(id)
     ctx.apiSuccess({
       msg: 'ok',

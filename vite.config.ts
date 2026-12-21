@@ -42,6 +42,8 @@ const alias: Record<string, string> = {
   '@pkg/loop': fileURLToPath(new URL('./packages/loop/index.ts', import.meta.url)),
   '@pkg/tools/types.ts': fileURLToPath(new URL('./packages/tools/types.ts', import.meta.url)),
   '@pkg/tools': fileURLToPath(new URL('./packages/tools/index.ts', import.meta.url)),
+  // sandbox 只暴露 types.ts（类型+预置域名常量，无 Node 运行时依赖）；provider/plugin 不得进 UI bundle
+  '@pkg/sandbox/types.ts': fileURLToPath(new URL('./packages/sandbox/types.ts', import.meta.url)),
   '@pkg/agents': fileURLToPath(new URL('./packages/agents/index.ts', import.meta.url)),
 }
 

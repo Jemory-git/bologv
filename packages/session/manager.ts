@@ -37,9 +37,6 @@ function genSessionId(): string {
   return `conv-${ts}-${rand}`
 }
 
-/** 会话暂存目录名：与 meta.json、事件日志同处一个会话目录下。 */
-const SCRATCH_DIR_NAME = 'scratch'
-
 /** 思考全文目录名：与事件日志并列，事件里只存摘要。 */
 const REASONING_DIR_NAME = 'reasoning'
 
@@ -77,6 +74,8 @@ function reasoningPreview(text: string): string {
 export interface SessionManagerConfig {
   /** 会话根目录（每个会话一个子目录）。 */
   sessionsRoot: string
+  /** 会话暂存共享根目录（每个会话一个子目录；沙箱按整根授权）。 */
+  scratchRoot: string
   /** 初始活跃会话 id；不存在时会被自动创建。 */
   initialActiveId?: string
 }
@@ -84,11 +83,15 @@ export interface SessionManagerConfig {
 export const sessionManagerPlugin: PluginObject = {
   name: 'session-manager',
   async apply(ctx, config) {
-    const { sessionsRoot, initialActiveId } = (config ?? {}) as unknown as SessionManagerConfig
+    const { sessionsRoot, scratchRoot, initialActiveId } = (config ?? {}) as unknown as SessionManagerConfig
     if (typeof sessionsRoot !== 'string' || sessionsRoot === '') {
       throw new Error('session-manager: 缺少必需的配置项 sessionsRoot')
     }
+    if (typeof scratchRoot !== 'string' || scratchRoot === '') {
+      throw new Error('session-manager: 缺少必需的配置项 scratchRoot')
+    }
     await mkdir(sessionsRoot, { recursive: true })
+    await mkdir(scratchRoot, { recursive: true })
 
     const entries = new Map<string, InternalEntry>()
     let activeId: string | null = null
@@ -157,6 +160,7 @@ export const sessionManagerPlugin: PluginObject = {
       }
       // Windows 上刚写完的文件可能短暂被占用（AV / 延迟释放），重试几次再放弃。
       await rm(join(sessionsRoot, id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+      await rm(join(scratchRoot, id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     }
 
     /** 磁盘与缓存里已知的全部会话 id；新会话在前。 */
@@ -268,7 +272,7 @@ export const sessionManagerPlugin: PluginObject = {
 
       async ensureScratchDir(id): Promise<string> {
         assertSessionId(id)
-        const dir = join(sessionsRoot, id, SCRATCH_DIR_NAME)
+        const dir = join(scratchRoot, id)
         await mkdir(dir, { recursive: true })
         return dir
       },

@@ -197,6 +197,8 @@ export interface RunToolStatus {
   name: string
   /** 面向用户的短名，由循环从 Tool 上取，UI 不再回查工具表。 */
   uiName: string
+  /** 挂起等待用户审批（窄审批）：工具尚未执行，UI 据此显示等待徽标。 */
+  awaiting?: boolean
   /** 工具自报的细分动作；缺省表示尚未自报。 */
   activity?: ToolActivity
   detail?: string
@@ -248,6 +250,8 @@ export interface RunStatusPatch {
     callId: string
     name: string
     uiName: string
+    /** 挂起等待用户审批；语义见 RunToolStatus.awaiting。 */
+    awaiting?: boolean
     activity?: ToolActivity
     detail?: string
     progress?: ToolProgress

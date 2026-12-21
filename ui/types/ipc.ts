@@ -5,7 +5,9 @@
  * 与主进程、preload 共用同一份定义；这里只描述窗口对象本身的形状。
  * 业务数据（含会话历史）走 HTTP，不走 IPC。
  */
+import type { ApprovalRequest } from '@pkg/approval/types.ts'
 import type { RunStatus } from '@pkg/loop'
+import type { SandboxStatus } from '@pkg/sandbox/types.ts'
 import type { ReferenceMeta, SessionEvent } from '@pkg/session'
 import type { BootInfo, WindowControlAction } from '../../shared/contracts/ipc.ts'
 
@@ -30,6 +32,10 @@ export interface BologvApi {
   onSessionEvent(callback: (event: SessionEvent) => void): () => void
   /** 订阅运行态快照（「正在思考 / 正在调用某工具」等）；返回退订函数。 */
   onRunStatus(callback: (status: RunStatus) => void): () => void
+  /** 订阅沙箱保护状态快照（降级审批必须明示）；返回退订函数。 */
+  onSandboxStatus(callback: (status: SandboxStatus) => void): () => void
+  /** 订阅审批挂起清单全量快照（全局提示跨会话同步）；返回退订函数。 */
+  onApprovalPending(callback: (requests: ApprovalRequest[]) => void): () => void
   /** 开发模式下插件源码变化时触发；返回退订函数。 */
   onPluginsChanged(callback: () => void): () => void
 }

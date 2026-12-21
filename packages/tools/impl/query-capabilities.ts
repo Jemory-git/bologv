@@ -16,7 +16,7 @@ export const queryCapabilities: ToolFactory = (ctx) => ({
   name: QUERY_CAPABILITIES_TOOL_NAME,
   uiName: '查询和启用工具',
   description:
-    '查询并激活当前环境的工具。本轮 tools 参数已声明的工具直接调用，无需查询；需要工具目录中列出但本轮未声明的工具，或不确定环境是否具备某种能力时，先调用本工具查询激活，命中的工具下一轮起可直接调用。',
+    '查询并激活当前环境的工具。本轮 tools 参数已声明的工具直接调用，无需查询；需要工具目录中列出但本轮未声明的工具，或不确定环境是否具备某种能力时，先调用本工具查询激活，命中的工具在本轮内后续步骤即可直接调用。',
   parameters: {
     type: 'object',
     properties: {
@@ -41,7 +41,7 @@ export const queryCapabilities: ToolFactory = (ctx) => ({
     // 完整 schema 由循环下一轮随 tools 参数下发，不在结果里重复。
     const content =
       names.length > 0
-        ? `已检索到 ${names.length} 个工具（${names.join('、')}），下一轮起可直接调用。命中仅表示关键词相关，是否满足需求请核对工具描述；没有合适的就如实告诉用户不具备该能力。`
+        ? `已检索到 ${names.length} 个工具（${names.join('、')}），本轮内后续步骤可直接调用。命中仅表示关键词相关，是否满足需求请核对工具描述；没有合适的就如实告诉用户不具备该能力。`
         : '未检索到匹配的工具。可换更短、更泛的关键词（如 "file"、"image"）重试，或留空 filter 查看全部可激活工具。'
     return {
       content,

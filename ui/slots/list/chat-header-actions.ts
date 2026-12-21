@@ -5,7 +5,7 @@
 import { ListSlot } from '../slots.ts'
 
 export interface ChatHeaderActionsProps {
-  pending: boolean
+  busy: boolean
 }
 
 export const chatHeaderActions = new ListSlot<ChatHeaderActionsProps>({

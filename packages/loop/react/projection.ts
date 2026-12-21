@@ -67,6 +67,11 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
       case 'plan/item-finished':
       case 'plan/aborted':
         break
+      // 审批事实：卡片由 UI 投影渲染；模型只看到拒绝时的 tool/result（ok:false），
+      // 审批过程本身不进历史——与 run/aborted 同性质，是给人看的编排记录。
+      case 'approval/requested':
+      case 'approval/decided':
+        break
       default:
         assertNever(event)
     }

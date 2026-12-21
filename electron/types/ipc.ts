@@ -17,6 +17,10 @@ export const IPC = {
   sessionEvent: 'blg:session-event',
   /** 运行态快照：只在运行期间推送，phase 为 idle 表示本轮收尾。 */
   runStatus: 'blg:run-status',
+  /** 沙箱保护状态快照：降级必须明示，UI 据此显示保护等级徽标。 */
+  sandboxStatus: 'blg:sandbox-status',
+  /** 审批挂起清单全量快照：全局提示跨会话可见，刷新后经 GET /pending 补齐。 */
+  approvalPending: 'blg:approval-pending',
   pluginsChanged: 'blg:plugins-changed',
   windowControl: 'blg:window-control',
   windowIsMaximized: 'blg:window-is-maximized',

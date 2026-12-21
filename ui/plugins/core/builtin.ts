@@ -18,6 +18,7 @@ import { versionItem } from '@ui/plugins/statusbar/version/version.ts'
 import { reloadBtn } from '@ui/plugins/statusbar/reload/reload.ts'
 import { workingDirItem } from '@ui/plugins/statusbar/working-dir/working-dir.ts'
 import { observeToolCall } from '@ui/plugins/statusbar/observe-tool-call/observe-tool-call.ts'
+import { sandboxItem } from '@ui/plugins/statusbar/sandbox/sandbox.ts'
 import { adPosition } from '@ui/plugins/ad-position/ad-position.ts'
 
 export const BUILTIN_PLUGINS: BuiltinPluginMeta[] = [
@@ -106,6 +107,15 @@ export const BUILTIN_PLUGINS: BuiltinPluginMeta[] = [
     fixed: false,
     defaultEnabled: true,
     description: '状态栏条目：开启后新出现的工具调用先展开，结束即收起',
+  },
+  {
+    origin: 'builtin',
+    id: sandboxItem.name,
+    plugin: sandboxItem,
+    label: '沙箱保护状态',
+    fixed: false,
+    defaultEnabled: true,
+    description: '状态栏条目：当前保护档位与等级，降级/关闭时警示',
   },
 
   // —— 可切换插件（功能页）——

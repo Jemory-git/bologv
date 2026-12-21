@@ -30,6 +30,10 @@
       "@pkg/skills/types.ts": ["./packages/skills/types.ts"],
       "@pkg/tools/types.ts": ["./packages/tools/types.ts"],
       "@pkg/tools": ["./packages/tools/index.ts"],
+      "@pkg/sandbox/types.ts": ["./packages/sandbox/types.ts"],
+      "@pkg/sandbox": ["./packages/sandbox/index.ts"],
+      "@pkg/approval/types.ts": ["./packages/approval/types.ts"],
+      "@pkg/approval": ["./packages/approval/index.ts"],
       "@pkg/agents": ["./packages/agents/index.ts"]
     }
   }

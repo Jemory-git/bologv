@@ -10,7 +10,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '../types/ipc.ts'
 
+import type { ApprovalRequest } from '@pkg/approval/types.ts'
 import type { RunStatus } from '@pkg/loop'
+import type { SandboxStatus } from '@pkg/sandbox/types.ts'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { WindowControlAction } from '../types/ipc.ts'
 
@@ -46,6 +48,16 @@ contextBridge.exposeInMainWorld('bologv', {
     const listener = (_event: unknown, payload: RunStatus) => callback(payload)
     ipcRenderer.on(IPC.runStatus, listener)
     return () => ipcRenderer.removeListener(IPC.runStatus, listener)
+  },
+  onSandboxStatus: (callback: (status: SandboxStatus) => void) => {
+    const listener = (_event: unknown, payload: SandboxStatus) => callback(payload)
+    ipcRenderer.on(IPC.sandboxStatus, listener)
+    return () => ipcRenderer.removeListener(IPC.sandboxStatus, listener)
+  },
+  onApprovalPending: (callback: (requests: ApprovalRequest[]) => void) => {
+    const listener = (_event: unknown, payload: ApprovalRequest[]) => callback(payload)
+    ipcRenderer.on(IPC.approvalPending, listener)
+    return () => ipcRenderer.removeListener(IPC.approvalPending, listener)
   },
   onPluginsChanged: (callback: () => void) => {
     const listener = () => callback()

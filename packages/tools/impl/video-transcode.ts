@@ -106,7 +106,7 @@ export const videoTranscode: ToolFactory = (ctx) => ({
 
     let result
     try {
-      result = await ctx.shell.exec(parts.join(' '), { timeoutMs: 300_000 })
+      result = await ctx.shell.exec(parts.join(' '), { timeoutMs: 300_000, execution })
     } catch (err: any) {
       return `执行失败：${err?.message ?? err}`
     } finally {

@@ -25,6 +25,7 @@
     (e: 'open-agents'): void
     (e: 'open-tools'): void
     (e: 'open-skills'): void
+    (e: 'open-sandbox'): void
     (e: 'create-project'): void
   }>()
 </script>
@@ -37,7 +38,8 @@
     <ProjectPanel @create-project="emit('create-project')" />
     <DefaultPanel />
     <SidebarFooter @open-model="emit('open-model')" @open-model-preferences="emit('open-model-preferences')"
-      @open-agents="emit('open-agents')" @open-tools="emit('open-tools')" @open-skills="emit('open-skills')" />
+      @open-agents="emit('open-agents')" @open-tools="emit('open-tools')" @open-skills="emit('open-skills')"
+      @open-sandbox="emit('open-sandbox')" />
   </div>
 </template>
 

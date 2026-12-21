@@ -21,12 +21,14 @@ import Sidebar from './components/layout/Sidebar.vue'
 import StatusBar from './components/layout/StatusBar.vue'
 import StorageAlert from './components/layout/StorageAlert.vue'
 import TitleBar from './components/layout/TitleBar.vue'
+import ApprovalPrompt from './components/layout/ApprovalPrompt.vue'
 import Modal from './components/modal/Modal.vue'
 import AgentsModal from './views/AgentsModal.vue'
 import Main from './views/Main.vue'
 import ModelModal from './views/ModelModal.vue'
 import ModelPreferencesModal from './views/ModelPreferencesModal.vue'
 import SkillsModal from './views/SkillsModal.vue'
+import SandboxModal from './views/SandboxModal.vue'
 import ToolsModal from './views/ToolsModal.vue'
 import ProjectModal from './views/ProjectModal.vue'
 import ChildSessionDrilldown from './views/ChildSessionDrilldown.vue'
@@ -46,6 +48,7 @@ type ModalKind =
   | 'agents'
   | 'tools'
   | 'skills'
+  | 'sandbox'
   | 'project'
   | null
 const activeModal = ref<ModalKind>(null)
@@ -68,7 +71,7 @@ onMounted(() => {
   void tools.loadCatalog()
 })
 // 新会话创建（草稿态 → 真实 id）后补进列表；
-// 已存在的会话切换不重复拉取，列表的活跃时间由 pending 结束时的刷新维护。
+// 已存在的会话切换不重复拉取，列表的活跃时间由对话请求结束时的刷新维护。
 watch(
   () => chat.currentSessionId,
   (id) => {
@@ -76,9 +79,9 @@ watch(
   },
 )
 watch(
-  () => chat.pending,
-  (pending) => {
-    if (!pending) void sessions.load()
+  () => chat.hasRequesting,
+  (requesting) => {
+    if (!requesting) void sessions.load()
   },
 )
 </script>
@@ -91,7 +94,7 @@ watch(
     <template #sidebar>
       <Sidebar @open-model="activeModal = 'model'" @open-model-preferences="activeModal = 'model-preferences'"
         @open-agents="activeModal = 'agents'" @open-tools="activeModal = 'tools'" @open-skills="activeModal = 'skills'"
-        @create-project="activeModal = 'project'" />
+        @open-sandbox="activeModal = 'sandbox'" @create-project="activeModal = 'project'" />
     </template>
     <Main />
     <template #statusbar>
@@ -99,6 +102,8 @@ watch(
       <StatusBar />
     </template>
   </AppShell>
+
+  <ApprovalPrompt />
 
   <Modal v-if="activeModal === 'model'" title="配置模型" width="92rem" height="68rem" @close="activeModal = null">
     <ModelModal />
@@ -119,6 +124,10 @@ watch(
 
   <Modal v-if="activeModal === 'skills'" title="skill" width="100rem" height="80rem" @close="activeModal = null">
     <SkillsModal />
+  </Modal>
+
+  <Modal v-if="activeModal === 'sandbox'" title="沙箱与审批" width="64rem" @close="activeModal = null">
+    <SandboxModal />
   </Modal>
 
   <Modal v-if="activeModal === 'project'" title="新建项目" @close="activeModal = null">

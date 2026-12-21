@@ -39,6 +39,12 @@ export function run(options: RunOptions): void {
     // 运行态是瞬时快照，不进会话日志，走独立通道——UI 不必解析事件去猜「现在在做什么」。
     options.booted.root.on('run/status', (status) => broadcast(IPC.runStatus, status))
 
+    // 沙箱保护状态同为瞬时快照：降级（审批模式）必须让 UI 立即明示，走独立通道。
+    options.booted.root.on('sandbox/status', (status) => broadcast(IPC.sandboxStatus, status))
+
+    // 审批挂起清单全量快照：全局提示不绑会话，任何会话新增/结算都同步到所有窗口。
+    options.booted.root.on('approval/pending', (requests) => broadcast(IPC.approvalPending, requests))
+
     // 开发模式：插件源码变动 → 通知渲染进程自动重扫并重载
     const stopWatching = process.env.NODE_ENV === 'production'
       ? undefined

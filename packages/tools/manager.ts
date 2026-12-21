@@ -32,6 +32,7 @@ import { LIM_SERVICE_NAME } from '@pkg/models/image/types.ts'
 import type { LIMService } from '@pkg/models/image/types.ts'
 import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { LLMService } from '@pkg/models/language/types.ts'
+import { SANDBOX_SERVICE_NAME, type SandboxService } from '@pkg/sandbox/types.ts'
 import { SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME, type SessionManager, type SessionProjectService } from '@pkg/session'
 import { SKILL_CATALOG_SERVICE_NAME, type SkillCatalogService } from '@pkg/skills'
 import { discoverTools } from './discover.ts'
@@ -62,6 +63,8 @@ import {
 interface ManagerConfig {
   enableShell?: boolean
   enableBrowser?: boolean
+  /** 会话暂存共享根（沙箱写根之一，不随会话变化）。 */
+  scratchRoot: string
   settings?: ToolSettings
   getModels?: () => Promise<Vendor[]>
   getSearchConfig?: () => Promise<SearchConfig>
@@ -74,9 +77,12 @@ interface ManagerConfig {
 
 export const toolManagerPlugin: PluginObject = {
   name: 'tool-manager',
-  inject: [LLM_SERVICE_NAME, LIM_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME, SKILL_CATALOG_SERVICE_NAME, DISPATCH_SERVICE_NAME],
+  inject: [LLM_SERVICE_NAME, LIM_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME, SKILL_CATALOG_SERVICE_NAME, DISPATCH_SERVICE_NAME, SANDBOX_SERVICE_NAME],
   async apply(ctx, rawConfig) {
-    const config = (rawConfig ?? {}) as ManagerConfig
+    const config = (rawConfig ?? {}) as unknown as ManagerConfig
+    if (typeof config.scratchRoot !== 'string' || config.scratchRoot === '') {
+      throw new Error('tool-manager: 缺少必需的配置项 scratchRoot')
+    }
     const llm = ctx.require<LLMService>(LLM_SERVICE_NAME)
     // 图片模型服务：manifest 中 imagePlugin 与本插件并发加载，inject 等待其 provide 后再取。
     const lim = ctx.require<LIMService>(LIM_SERVICE_NAME)
@@ -88,6 +94,8 @@ export const toolManagerPlugin: PluginObject = {
     const skills = ctx.require<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME)
     // 执行器委托：dispatch_agent 据此渲染目录并转发运行；实现归 agents 域（dispatchPlugin）。
     const dispatch = ctx.require<DispatchApi>(DISPATCH_SERVICE_NAME)
+    // OS 沙箱：shell / scratch 的执行包裹与写根授权都经它；降级状态由 sandbox/status 事件明示。
+    const sandbox = ctx.require<SandboxService>(SANDBOX_SERVICE_NAME)
 
     // 用户配置（可热更新）；框架约束来自 Tool 定义本身，不在此处。
     let currentSettings: ToolSettings = config.settings ?? {}
@@ -139,6 +147,9 @@ export const toolManagerPlugin: PluginObject = {
       // 项目目录与暂存目录都是「会话 → 固定值」：删除入口均有运行态保护（409），run 期间不会换根。
       const projectDir = (await sessionProject.projectOf(sessionId)).dir
       const scratchDir = await sessionManager.ensureScratchDir(sessionId)
+      // 写根并集授权（懒初始化）：项目根 + 共享暂存根。共享根不随会话变化，
+      // 新会话不会触发沙箱重建；失败降级且已发 sandbox/status 事件，不阻断会话构建。
+      await sandbox.ensureReady([projectDir, config.scratchRoot]).catch(() => { })
       const sessionTools: Tool[] = []
       const scoped: ToolRegistry = {
         list: () => sessionTools.filter((t) => effectiveEnabled(t)),
@@ -161,9 +172,10 @@ export const toolManagerPlugin: PluginObject = {
         logs: sessionManager.modelCallLogs(sessionId),
         fs: buildFsApi(projectDir),
         // shell 与 scratch 共用同一个暂存根：命令里的 BLG_SCRATCH_DIR 就是本 run 的暂存目录。
-        shell: config.enableShell === true ? buildShellApi(projectDir, scratchDir) : undefined,
+        shell: config.enableShell === true ? buildShellApi(projectDir, scratchDir, sandbox) : undefined,
         browser: config.enableBrowser === true ? config.browser : undefined,
-        scratch: buildScratchApi(scratchDir),
+        scratch: buildScratchApi(scratchDir, sandbox),
+        sandbox,
         tools: scoped,
         pickModel,
         getSearchConfig: config.getSearchConfig,

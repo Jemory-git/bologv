@@ -10,6 +10,7 @@
 
 import type { ModelCallLogs, ScopedLog } from '@pkg/log/types.ts'
 import type { ProviderState } from '@pkg/models/language/types.ts'
+import type { SandboxLevel, SandboxMode, SandboxSettings } from '@pkg/sandbox/types.ts'
 import type { ReferenceMeta } from './references.ts'
 
 /**
@@ -36,6 +37,7 @@ export type SessionPayload =
   | ModelPayload
   | RunPayload
   | PlanPayload
+  | ApprovalPayload
 
 /**
  * 移交事实：上一轮末尾由 handoff 动作发起，由接手方的循环在本轮开头记录。
@@ -104,6 +106,8 @@ type ModelPayload = { step: number } & (
        * 两者之差对每个工具都等于整批墙钟时间，而非各自的执行时长。
        */
       durationMs?: number
+      /** 送审门放行时刻的保护快照；仅经 gate 且判为危险的调用携带。 */
+      protection?: ProtectionSnapshot
     }
 )
 
@@ -163,6 +167,45 @@ export type PlanPayload =
       reason: 'dependency-failed' | 'deadlock' | 'budget-exhausted' | 'user-abort'
       text: string
     }
+
+/**
+ * 保护快照：gate 放行/送审时刻的沙箱等级、档位与审批策略。
+ * 随执行事实落盘（tool/result / approval/requested），事后可追溯
+ * 「这次执行为什么送审/放行」；不进模型历史投影。
+ */
+export interface ProtectionSnapshot {
+  sandboxLevel: SandboxLevel
+  mode: SandboxMode
+  policy: NonNullable<SandboxSettings['approvalPolicy']>
+}
+
+/**
+ * 审批事实：窄审批门的请求与结算，step 是发起调用的那次模型请求步号。
+ * 不进模型可见历史——拒绝时经 tool/result（ok:false）回灌；审批过程本身是给人看的
+ * 编排记录，UI 据此渲染审批卡（与 run/aborted 同性质）。
+ */
+export type ApprovalPayload = { step: number } & (
+  | {
+      type: 'approval/requested'
+      requestId: string
+      callId: string
+      name: string
+      uiName: string
+      args: Record<string, unknown>
+      /** 分类器给出的风险短语（中文，审批卡展示）。 */
+      risk: string
+      /** 送审时刻的保护快照。旧记录无此字段。 */
+      protection?: ProtectionSnapshot
+    }
+  | {
+      type: 'approval/decided'
+      requestId: string
+      callId: string
+      decision: 'allow' | 'deny'
+      /** abort = 用户取消或插件停用，按拒绝结算（不是用户显式裁决）。 */
+      scope: 'once' | 'session' | 'abort'
+    }
+)
 
 /**
  * append 的输入 = 轮次 + 载荷。
@@ -272,10 +315,10 @@ export interface SessionManager {
    */
   listProjectSessions(projectId: string): Promise<string[]>
   /**
-   * 确保会话暂存目录存在，返回其绝对路径（<sessionsRoot>/<id>/scratch）。
+   * 确保会话暂存目录存在，返回其绝对路径（<scratchRoot>/<id>）。
    *
    * 暂存目录是模型可写、与用户项目目录隔离的区域：中间产物、临时脚本落这里，
-   * 不污染仓库；删除会话时随会话目录一并清理。按需创建，未使用过就没有空目录。
+   * 不污染仓库；删除会话时一并清理对应子目录。按需创建，未使用过就没有空目录。
    */
   ensureScratchDir(id: string): Promise<string>
   /**

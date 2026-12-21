@@ -19,10 +19,10 @@ import { projectTranscript } from './projection.ts'
 //states
 const props = defineProps<{ sessionId: string }>()
 
-const { entries, pending, loading, error } = useChildSessionTranscript(props.sessionId)
+const { entries, running, loading, error } = useChildSessionTranscript(props.sessionId)
 
 //computed
-const rows = computed(() => projectTranscript(entries.value, pending.value, { variant: 'child' }))
+const rows = computed(() => projectTranscript(entries.value, running.value, { variant: 'child' }))
 </script>
 
 <template>

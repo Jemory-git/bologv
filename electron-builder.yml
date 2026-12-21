@@ -5,6 +5,11 @@ directories:
 files:
   - dist/**/*
   - resources/**/*
+# srt-win.exe 必须落真实磁盘（asar 内不可执行、沙箱账户不可读）；按打包 arch 取 vendor 副本。
+# 运行时由 provider 部署到 C:\Users\Public\bologv\bin\（用户 profile 下 CreateProcess 拒绝）。
+extraResources:
+  - from: node_modules/@anthropic-ai/sandbox-runtime/vendor/srt-win/${arch}/srt-win.exe
+    to: srt-win/srt-win.exe
 win:
   target:
     - target: nsis

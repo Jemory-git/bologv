@@ -19,7 +19,7 @@ export const shellExec: ToolFactory = (ctx) => ({
     },
     required: ['command'],
   },
-  async run(args) {
+  async run(args, execution) {
     if (!ctx.shell) {
       return 'Tool 未配置 Shell 能力'
     }
@@ -27,7 +27,7 @@ export const shellExec: ToolFactory = (ctx) => ({
     if (!command) return 'command 不能为空'
 
     const timeoutMs = args.timeoutMs !== undefined ? Number(args.timeoutMs) : undefined
-    const result = await ctx.shell.exec(command, { timeoutMs })
+    const result = await ctx.shell.exec(command, { timeoutMs, execution })
 
     const lines = [
       `exit code: ${result.exitCode}`,

@@ -4,16 +4,18 @@
  * 所有能力都有沙箱/安全约束：
  *   - fs：只允许读写 rootDir 之内，超出路径直接报错
  *   - shell：以 rootDir 为工作目录执行，默认 30s 超时，输出截断 20KB；
- *     进程权限与用户本机一致（可自行 cd），仅通过 BLG_SCRATCH_DIR 告知会话暂存目录
+ *     沙箱生效时经 SandboxService 包裹为受限进程（fail-closed：包裹失败抛错，不静默直跑），
+ *     off/降级档直跑；BLG_SCRATCH_DIR 告知会话暂存目录
  */
 
 import { resolve } from 'node:path'
-import { execFile } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { readFile, realpath, stat, writeFile, mkdir, readdir } from 'node:fs/promises'
-import { promisify } from 'node:util'
 import { isInside, resolveWithin } from './paths.ts'
 import { decodeOutput, resolveShell } from './shell.ts'
-import type { ToolFsApi, ToolShellApi } from './types.ts'
+import { invocationOf, type ShellResult, type ToolFsApi, type ToolShellApi } from './types.ts'
+import type { ShellKind } from './shell.ts'
+import type { SandboxService } from '@pkg/sandbox/types.ts'
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024     // 2MB
 const MAX_SHELL_CAPTURE = 4 * 1024 * 1024  // maxBuffer：兜住意外的大输出，超过即终止子进程
@@ -21,8 +23,6 @@ const MAX_SHELL_HEAD = 12 * 1024           // 回灌时保留的头部长度（�
 const MAX_SHELL_TAIL = 8 * 1024            // 回灌时保留的尾部长度（错误摘要、统计行）
 const MAX_SHELL_OUTPUT = MAX_SHELL_HEAD + MAX_SHELL_TAIL
 const DEFAULT_SHELL_TIMEOUT = 30_000
-
-const execFileAsync = promisify(execFile)
 
 // —— 路径安全检查 ——
 
@@ -121,71 +121,174 @@ function guessMime(path: string): string {
 
 // —— Shell API ——
 
-/** execFile 的失败对象：spawn 级失败只有字符串 code，进程级失败才有数字 code。 */
-type ExecFailure = NodeJS.ErrnoException & {
-  stdout?: Buffer
-  stderr?: Buffer
-  killed?: boolean
-  code?: string | number
+/** shell 类别 → 解释整条命令的旗标（sandbox 包裹时由 srt 内部处理，直跑时显式拼接）。 */
+function shellFlags(kind: ShellKind): string[] {
+  switch (kind) {
+    case 'bash':
+    case 'posix':
+      return ['-c']
+    case 'cmd':
+      return ['/d', '/s', '/c']
+    case 'powershell':
+    case 'powershell5':
+      return ['-NoProfile', '-Command']
+  }
 }
 
 /**
  * 构造 shell 能力：cwd 与暂存目录都在 run 开始时随会话身份冻结。
- * 暂存目录只通过环境变量告知，不改变 shell 的路径权限。
+ * 沙箱生效时命令经 SandboxService 包裹为受限进程；off/降级档直跑（行为同改造前）。
  */
-export function buildShellApi(cwd: string, scratchDir: string): ToolShellApi {
+export function buildShellApi(cwd: string, scratchDir: string, sandbox?: SandboxService): ToolShellApi {
   return {
     async exec(command, options = {}) {
+      options.execution?.signal?.throwIfAborted()
       const timeout = options.timeoutMs ?? DEFAULT_SHELL_TIMEOUT
-      const env = { ...process.env, BLG_SCRATCH_DIR: scratchDir }
+      const shell = resolveShell()
+      let commandId: string | undefined
       try {
-        // shell —— 固定为解析出的 bash / PowerShell（见 shell.ts），不再落到 cmd.exe，
-        // 避免 cmd 与 Unix 同名命令的语义歧义。命令整体交给它解释，支持管道、重定向、&& 与带引号参数。
-        // cwd —— 与 fs 沙箱同根，模型在 shell 与 fs 工具中看到的是同一个坐标系。
-        // encoding: 'buffer' —— 输出编码由 decodeOutput 判断，不预设 UTF-8。
-        const { stdout, stderr } = await execFileAsync(command, {
-          timeout,
+        // 沙箱包裹：level=sandbox 时失败抛错（fail-closed），绝不静默直跑。
+        const wrapped = await sandbox?.wrapCommand(command, {
           cwd,
-          env,
-          encoding: 'buffer',
-          maxBuffer: MAX_SHELL_CAPTURE,
-          shell: resolveShell().path,
-          windowsHide: true,
+          binShell: shell.path,
+          env: { BLG_SCRATCH_DIR: scratchDir },
+          signal: options.execution?.signal,
+          invocation: invocationOf(options.execution),
         })
-        return { stdout: truncate(decodeOutput(stdout)), stderr: truncate(decodeOutput(stderr)), exitCode: 0 }
-      } catch (error: unknown) {
-        const e = error as ExecFailure
-
-        // 输出超过 maxBuffer：命令跑起来了、只是输出过大被终止，已捕获的部分仍有效。
-        // 截断回灌并给出收窄建议——若按「命令无法启动」报错，模型会误以为命令本身不可用。
-        if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
-          const notice =
-            `输出超过上限（${MAX_SHELL_CAPTURE / 1024 / 1024}MB）被终止，` +
-            `仅保留首尾共 ${MAX_SHELL_OUTPUT / 1024}KB，请缩小输出范围（如限定路径、加 | head）后重试`
-          return {
-            stdout: truncate(decodeOutput(e.stdout ?? Buffer.alloc(0))),
-            stderr: truncate([notice, decodeOutput(e.stderr ?? Buffer.alloc(0))].filter(Boolean).join('\n')),
-            exitCode: -1,
-          }
-        }
-
-        // 其余字符串 code 表示进程根本没起来（命令不存在、无执行权限）：
-        // 这不是「命令执行失败」，而是工具能力失败，必须抛错让模型换做法，而非伪装成 exit code。
-        if (typeof e.code === 'string') {
-          throw new Error(`命令无法启动（${e.code}）：${e.message}`)
-        }
-        // 非零退出码与超时终止都算「跑完了但有结果」，连同输出一起回灌。
-        const stderr = e.killed === true
-          ? `命令超时（${timeout}ms）被终止`
-          : decodeOutput(e.stderr ?? Buffer.alloc(0)) || e.message
-        return {
-          stdout: truncate(decodeOutput(e.stdout ?? Buffer.alloc(0))),
-          stderr: truncate(stderr),
-          exitCode: typeof e.code === 'number' ? e.code : -1,
-        }
+        commandId = wrapped?.commandId
+        // cwd 与 fs 沙箱同根；命令整体交给内壳解释，支持管道、重定向、&& 与带引号参数。
+        const argv = wrapped === null || wrapped === undefined
+          ? [shell.path, ...shellFlags(shell.kind), command]
+          : wrapped.argv
+        const env = wrapped?.env ?? { ...process.env, BLG_SCRATCH_DIR: scratchDir }
+        return await runShell(argv, env, cwd, timeout, options.execution?.signal)
+      } finally {
+        sandbox?.cleanupAfterCommand(commandId)
       }
     },
   }
+}
+
+/**
+ * 终止整棵子进程树：child.kill() 只杀直接子进程，Windows 上孙进程继承 stdio
+ * 管道句柄会让 close 永不触发（promise 挂死）、命令继续跑。
+ * Windows 用 taskkill /T /F 按 pid 杀树；POSIX 以独立进程组 spawn、按组负 pid 杀。
+ * 树终止失败退回 kill 直接子进程（best-effort，上层另有兜底结算）。
+ */
+export function killTree(child: ChildProcess): void {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+    child.kill()
+    return
+  }
+  if (process.platform === 'win32') {
+    const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+    killer.on('error', () => child.kill())
+  } else {
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+    } catch {
+      child.kill()
+    }
+  }
+}
+
+/**
+ * 统一 spawn 通道（shell:false）：自管每流捕获上限与超时，错误语义与旧 execFile 版一致——
+ * 启动失败抛错（工具能力失败，模型须换做法）；超限/超时/非零退出连同已捕获输出回灌。
+ * 取消信号触发即杀进程树并抛 AbortError（循环按 run/aborted 收尾，不记失败结果）。
+ * 输出先攒 Buffer、结束后整段解码（decodeOutput），不预设 UTF-8。
+ */
+function runShell(
+  argv: string[],
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ShellResult> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    // POSIX 独立进程组：killTree 按组杀，孙进程不漏网。
+    const child: ChildProcess = spawn(argv[0] ?? '', argv.slice(1), {
+      cwd, env, shell: false, windowsHide: true, detached: process.platform !== 'win32',
+    })
+    const stdout: Buffer[] = []
+    const stderr: Buffer[] = []
+    let stdoutBytes = 0
+    let stderrBytes = 0
+    let overflow = false
+    let timedOut = false
+    let settled = false
+
+    // 兜底结算：树终止后管道仍被逃逸孙进程持有时 close 不来，不能让 promise 挂死。
+    let fallback: NodeJS.Timeout | undefined
+    const armFallback = (): void => {
+      fallback = setTimeout(() => finish(timedOut ? 124 : -1), 5_000)
+    }
+
+    const onAbort = (): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (fallback !== undefined) clearTimeout(fallback)
+      signal?.removeEventListener('abort', onAbort)
+      killTree(child)
+      rejectPromise(signal?.reason ?? new DOMException('aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+
+    const timer = setTimeout(() => {
+      timedOut = true
+      killTree(child)
+      armFallback()
+    }, timeoutMs)
+    // 包裹阶段（wrapCommand await）用户已停止：abort 事件先于监听注册，补查一次。
+    if (signal?.aborted === true) onAbort()
+
+    function finish(exitCode: number): void {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (fallback !== undefined) clearTimeout(fallback)
+      signal?.removeEventListener('abort', onAbort)
+      let errText = decodeOutput(Buffer.concat(stderr))
+      // 输出超限：命令跑起来了、只是输出过大被终止，已捕获部分仍有效；截断回灌并给收窄建议。
+      if (overflow) {
+        const notice =
+          `输出超过上限（${MAX_SHELL_CAPTURE / 1024 / 1024}MB）被终止，` +
+          `仅保留首尾共 ${MAX_SHELL_OUTPUT / 1024}KB，请缩小输出范围（如限定路径、加 | head）后重试`
+        errText = [notice, errText].filter(Boolean).join('\n')
+      }
+      if (timedOut) errText = `命令超时（${timeoutMs}ms）被终止`
+      resolvePromise({
+        stdout: truncate(decodeOutput(Buffer.concat(stdout))),
+        stderr: truncate(errText),
+        exitCode,
+      })
+    }
+
+    function capture(stream: Buffer[], chunk: Buffer, bytes: number): number {
+      const total = bytes + chunk.length
+      if (!overflow && total > MAX_SHELL_CAPTURE) {
+        overflow = true
+        killTree(child)
+        armFallback()
+      }
+      stream.push(chunk)
+      return total
+    }
+
+    child.stdout?.on('data', (chunk: Buffer) => { stdoutBytes = capture(stdout, chunk, stdoutBytes) })
+    child.stderr?.on('data', (chunk: Buffer) => { stderrBytes = capture(stderr, chunk, stderrBytes) })
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (fallback !== undefined) clearTimeout(fallback)
+      signal?.removeEventListener('abort', onAbort)
+      // 进程根本没起来（命令不存在、无执行权限）：工具能力失败，抛错而非伪装成退出码。
+      rejectPromise(new Error(`命令无法启动（${error.code ?? 'UNKNOWN'}）：${error.message}`))
+    })
+    child.on('close', (code) => finish(code ?? -1))
+  })
 }
 
 /**

@@ -226,7 +226,7 @@ function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execu
       read: (relPath: string) => scratch.read(relPath),
       list: () => scratch.list(),
       run: (relPath: string, args?: string[], options?: { timeoutMs?: number }) =>
-        ended ? frozen() : scratch.run(relPath, args, options),
+        ended ? frozen() : scratch.run(relPath, args, { ...options, execution }),
     }
   }
 

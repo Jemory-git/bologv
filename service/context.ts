@@ -8,10 +8,12 @@ import type { AgentRegistry, RunOrchestrator } from '@pkg/agents'
 import type { Context, CordisEvents } from '@pkg/cordis'
 import type { LoopRegistry, RunEvents, Runs } from '@pkg/loop'
 import type { ProjectManager } from '@pkg/projects'
+import type { ApprovalEvents, ApprovalService } from '@pkg/approval/types.ts'
+import type { SandboxEvents, SandboxService } from '@pkg/sandbox/types.ts'
 import type { SessionEvents, SessionManager, SessionProjectService } from '@pkg/session'
 
-/** 主进程事件契约：内核事件 + 会话域事件（落盘事实） + 循环域事件（瞬时运行态）。 */
-export type AppEvents = CordisEvents & SessionEvents & RunEvents
+/** 主进程事件契约：内核事件 + 会话域事件（落盘事实） + 循环域事件（瞬时运行态） + 沙箱/审批域事件（保护状态与挂起清单）。 */
+export type AppEvents = CordisEvents & SessionEvents & RunEvents & SandboxEvents & ApprovalEvents
 
 export interface Booted {
   root: Context<AppEvents>
@@ -26,8 +28,12 @@ export interface Booted {
   orchestrator: RunOrchestrator
   /** 已注册的循环实现；按 agent 声明的 loopKind 取用。 */
   loops: LoopRegistry
-  /** 运行态：历史接口据此恢复刷新后的 pending 与状态快照。 */
+  /** 运行态：历史接口据此恢复刷新后的运行状态与快照。 */
   runs: Runs
+  /** 窄审批：HTTP 裁决与挂起查询的唯一入口。 */
+  approval: ApprovalService
+  /** OS 沙箱：设置路由读保护状态、切换档位。 */
+  sandbox: SandboxService
   plugins: string[]
   /** 会话根目录；每个会话一个子目录。 */
   sessionsRoot: string

@@ -58,6 +58,8 @@ function planStatusText(plan: RunStatus['plan'], withTitle: boolean): string | u
 
 /** 工具动作文案：动作类型 + 工具自报细节 + 量化进度。 */
 function toolStatusText(tool: RunToolStatus): string {
+  // 挂起待审批不是「正在执行」：明示等待用户裁决，避免用户以为卡住了。
+  if (tool.awaiting === true) return `等待审批：${tool.uiName}`
   const action = tool.activity === undefined ? `正在调用 ${tool.uiName}` : ACTIVITY_LABELS[tool.activity]
   return [action, tool.detail, progressText(tool.progress)].filter(isText).join(' · ')
 }

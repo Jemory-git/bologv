@@ -30,6 +30,7 @@ const NODE_MODULES = [
   'koa-bodyparser',
   'koa-static',
   'yauzl',
+  '@anthropic-ai/sandbox-runtime',
 ]
 
 // Windows 的 node_modules/.bin/electron 是 .cmd，spawn 不走 shell 时无法直接执行
@@ -48,10 +49,7 @@ if (!port || Number.isNaN(port)) {
 
 function startElectron(): void {
   if (electronProc !== undefined) return
-  electronProc = spawn(ELECTRON_BIN, ['.'], {
-    stdio: 'inherit',
-    env: { ...process.env },
-  })
+  electronProc = spawn(ELECTRON_BIN, ['.'], { stdio: 'inherit' })
   electronProc.on('exit', (code) => {
     electronProc = undefined
     // 重启流程会提前移除该监听；走到这里代表 Electron 自行退出，CLI 应一并结束。

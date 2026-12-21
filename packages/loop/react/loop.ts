@@ -31,6 +31,7 @@ import {
   SESSION_MANAGER_SERVICE_NAME,
   referenceWorkPath,
   type CheckpointService,
+  type ProtectionSnapshot,
   type ReasoningMeta,
   type ReferenceMeta,
   type SessionEvent,
@@ -40,6 +41,7 @@ import {
 import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { ChatMessage, LLMResult, LLMService } from '@pkg/models/language/types.ts'
 import { DISCOVERED_TOOLS_DATA_KEY, QUERY_CAPABILITIES_TOOL_NAME, TOOL_REGISTRY_SERVICE_NAME, type Tool, type ToolExecution, type ToolRegistry } from '@pkg/tools'
+import { APPROVAL_DENIED_NOTICE, APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types.ts'
 import {
   LOOP_REGISTRY_SERVICE_NAME,
   RA_LOOP_KIND,
@@ -62,7 +64,7 @@ const MAX_STEPS_NOTICE = '本轮步数已用尽，未执行的调用已取消；
 
 export const raLoopPlugin: PluginObject = {
   name: 'ra-loop',
-  inject: [LLM_SERVICE_NAME, TOOL_REGISTRY_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, CHECKPOINT_SERVICE_NAME, LOOP_REGISTRY_SERVICE_NAME, RUNS_SERVICE_NAME],
+  inject: [LLM_SERVICE_NAME, TOOL_REGISTRY_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, CHECKPOINT_SERVICE_NAME, LOOP_REGISTRY_SERVICE_NAME, RUNS_SERVICE_NAME, APPROVAL_SERVICE_NAME],
   apply(ctx, config) {
     const llmService = ctx.require<LLMService>(LLM_SERVICE_NAME)
     const toolRegistry = ctx.require<ToolRegistry>(TOOL_REGISTRY_SERVICE_NAME)
@@ -72,6 +74,8 @@ export const raLoopPlugin: PluginObject = {
     const loops = ctx.require<LoopRegistry>(LOOP_REGISTRY_SERVICE_NAME)
     // 运行态：本循环只上报「在等模型 / 在跑工具」，工具内部动作由工具自己补。
     const runs = ctx.require<Runs>(RUNS_SERVICE_NAME)
+    // 窄审批门：危险调用在执行前送审；普通调用零打扰直通。
+    const approval = ctx.require<ApprovalService>(APPROVAL_SERVICE_NAME)
     const resolveImageEmbeds = config?.resolveImageEmbeds as ImageEmbedResolver | undefined
 
     ctx.effect(loops.register(RA_LOOP_KIND, {
@@ -278,8 +282,33 @@ export const raLoopPlugin: PluginObject = {
                   agentId,
                   report: toolReporter.report,
                   signal: runHandle.signal,
+                  callId: call.id,
+                  step,
+                  record,
+                  setWaiting: (waiting) => runHandle.update(step, { phase: 'tool', tool: { ...identity, awaiting: waiting } }),
                 }
                 try {
+                  // 窄审批门：只拦真正会执行的工具调用——移交动作、未知/未激活工具不送审
+                  //（后者反正会被 invokeCall 拒绝，不该让用户批准一次不会执行的调用）。
+                  if (action === undefined && tool !== undefined && sentNames.has(call.name)) {
+                    const { decision, protection } = await approval.gate({
+                      sessionId: session.id,
+                      callId: call.id,
+                      name: call.name,
+                      uiName: identity.uiName,
+                      args: call.args,
+                      step,
+                      record,
+                      signal: runHandle.signal,
+                      setWaiting: (waiting) => runHandle.update(step, { phase: 'tool', tool: { ...identity, awaiting: waiting } }),
+                    })
+                    if (decision === 'deny') {
+                      return { kind: 'tool', ok: false, content: APPROVAL_DENIED_NOTICE, durationMs: 0, ...(protection !== undefined ? { protection } : {}) }
+                    }
+                    const outcome = await invokeCall(call, tool, action, sentNames, execution)
+                    // 保护快照随执行事实落盘：危险调用（含 auto/会话记忆放行）事后可追溯放行依据。
+                    return protection === undefined ? outcome : { ...outcome, protection }
+                  }
                   return await invokeCall(call, tool, action, sentNames, execution)
                 } finally {
                   // 停表：否则节流定时器可能在本轮结束后还广播过期状态。
@@ -325,6 +354,7 @@ export const raLoopPlugin: PluginObject = {
                   content: value.content,
                   ...(value.data !== undefined ? { data: value.data } : {}),
                   durationMs: value.durationMs,
+                  ...(value.protection !== undefined ? { protection: value.protection } : {}),
                 })
                 // 工具产物（生成的图片等）可能很贵且不可复得：结果一出内存就立刻写盘，不等下一个
                 // 检查点。commit 内部的串行 flush 链保证并发提交不打乱 seq、不丢事件。
@@ -359,8 +389,8 @@ export const raLoopPlugin: PluginObject = {
 
 /** 一次调用的结局：工具成功 / 失败，或一次移交。移交不是失败——它结束本轮，由编排层接力。 */
 type CallOutcome =
-  | { kind: 'tool'; ok: boolean; content: string; data?: Record<string, unknown>; durationMs: number }
-  | { kind: 'handoff'; to: string; content: string; reason?: string; durationMs: number }
+  | { kind: 'tool'; ok: boolean; content: string; data?: Record<string, unknown>; durationMs: number; protection?: ProtectionSnapshot }
+  | { kind: 'handoff'; to: string; content: string; reason?: string; durationMs: number; protection?: ProtectionSnapshot }
 
 /**
  * 执行一次调用。调用方只管落库，不必在每个失败分支里重复 append。

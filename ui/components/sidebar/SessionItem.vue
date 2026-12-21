@@ -6,9 +6,10 @@
  * - 选中态由父组件传入 active prop（比对 chat.currentSessionId）
  * - 重命名提交 emit('rename', id, title)；取消 emit('cancel-rename')
  */
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import IconMore from '~icons/icon-park-outline/more'
 import AgentTag from './AgentTag.vue'
+import { useRunStore } from '@ui/stores/run.ts'
 import type { SessionSummary } from '@ui/types/view-model.ts'
 
 const props = defineProps<{
@@ -25,6 +26,17 @@ const emit = defineEmits<{
   (e: 'rename', id: string, title: string): void
   (e: 'cancel-rename'): void
 }>()
+
+const run = useRunStore()
+
+//computed
+/** 该会话有工具挂起等待审批：网络审批可能归因到后台会话，徽标让用户知道去哪裁决。
+ *  当前会话不显示——对话区的审批卡已直接可见。 */
+const awaitingApproval = computed(
+  () =>
+    !props.active &&
+    run.statusOf(props.session.id)?.tools.some((tool) => tool.awaiting === true) === true,
+)
 
 //states
 const draft = ref('')
@@ -80,6 +92,7 @@ watch(
       <input v-if="editing" ref="inputRef" v-model="draft" class="title-input" type="text" maxlength="100"
         @keydown.enter.prevent="commit" @keydown.esc.prevent="cancel" @blur="commit" @click.stop />
       <span v-else class="title">{{ props.session.title }}</span>
+      <span v-if="awaitingApproval" class="await-tag">等待审批</span>
       <span v-if="props.session.agentId || props.session.subtitle" class="subtitle">
         <AgentTag :agent-id="props.session.agentId" />
         <span v-if="props.session.subtitle" class="time">{{ props.session.subtitle }}</span>
@@ -153,6 +166,13 @@ watch(
     &:focus {
       outline: none;
     }
+  }
+
+  .await-tag {
+    align-self: flex-start;
+    color: var(--warn);
+    font-size: 1rem;
+    line-height: 1.4;
   }
 
   .subtitle {

@@ -13,12 +13,15 @@ import { plugin as imagePlugin } from '@pkg/models/image'
 import { projectManagerPlugin } from '@pkg/projects'
 import { checkpointPlugin, sessionManagerPlugin, sessionProjectPlugin } from '@pkg/session'
 import { AGENTS, agentRegistryPlugin, dispatchPlugin, orchestratorPlugin, sharedSkillSources } from '@pkg/agents'
+import { sandboxPlugin } from '@pkg/sandbox'
+import { approvalPlugin } from '@pkg/approval'
 import { toolManagerPlugin } from '@pkg/tools'
 import { skillsPlugin } from '@pkg/skills'
 
 import type { Plugin } from '@pkg/cordis'
 import type { ImageEmbedResolver } from '@pkg/loop'
 import type { ModelPreferences, Vendor } from '@pkg/models'
+import type { SandboxSettings } from '@pkg/sandbox/types.ts'
 import type { BrowserApi, ReferenceReaderApi, SearchConfig, SystemInfo, ToolSettings } from '@pkg/tools'
 import type { OwnedSkill, Skill, SkillOwner } from '@pkg/skills'
 
@@ -31,6 +34,8 @@ export interface PluginEntry {
 export interface KernelManifestOptions {
   /** 会话根目录（每个会话一个子目录）。 */
   sessionsRoot: string
+  /** 会话暂存共享根目录（每个会话一个子目录；沙箱写根只授权这一个共享根）。 */
+  scratchRoot: string
   /** 普通日志目录；日志插件把调用记录写到这里。 */
   logsDir: string
   /** 项目清单文件（projects.json）绝对路径。 */
@@ -41,6 +46,8 @@ export interface KernelManifestOptions {
   getVendors: () => Promise<Vendor[]>
   /** 搜索配置读取器；web_search 按请求时点读取最新 provider 与 apiKeyEnv。 */
   getSearchConfig: () => Promise<SearchConfig>
+  /** 沙箱配置读取器；sandbox 插件装配时读取档位与 srt-win 路径。 */
+  getSandboxConfig: () => Promise<SandboxSettings>
   /** 生效模型偏好读取器；图片分发器用它解析默认模型与默认参数。 */
   getModelPreferences: () => Promise<ModelPreferences>
   /** 语言默认模型解析器；dispatch 子会话与 chat 路由共用同一份模型偏好。 */
@@ -68,7 +75,7 @@ export interface KernelManifestOptions {
  * 因此任意排列都不会改变加载结果。
  */
 export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
-  const { sessionsRoot, logsDir, projectsFile, defaultProjectDir, getVendors, getSearchConfig, getModelPreferences, resolveModelRef, resolveImageEmbeds, toolSettings, referenceReader, browser, systemInfo, readUserSkills, saveUserSkill, removeUserSkill } = options
+  const { sessionsRoot, scratchRoot, logsDir, projectsFile, defaultProjectDir, getVendors, getSearchConfig, getSandboxConfig, getModelPreferences, resolveModelRef, resolveImageEmbeds, toolSettings, referenceReader, browser, systemInfo, readUserSkills, saveUserSkill, removeUserSkill } = options
 
   // 聚合各 agent 声明的私有内置 skill 源（按 agentId 分组）；公共内置源直接取自 shared。
   // skills 包不能 import agents（会成环），因此由组合根在编译期静态聚合后经 config 注入。
@@ -101,7 +108,7 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
     },
     // 项目域：会话只记 projectId，名称与工作目录都由项目服务给出；默认项目在此建立。
     { plugin: projectManagerPlugin, config: { file: projectsFile, defaultDir: defaultProjectDir } },
-    { plugin: sessionManagerPlugin, config: { sessionsRoot } },
+    { plugin: sessionManagerPlugin, config: { sessionsRoot, scratchRoot } },
     // 会话 → 项目：沙箱根、shell cwd、prompt 工作目录都从这里取，避免组合根持有可变绑定。
     { plugin: sessionProjectPlugin },
     { plugin: checkpointPlugin },
@@ -109,9 +116,13 @@ export function kernelManifest(options: KernelManifestOptions): PluginEntry[] {
     { plugin: imagePlugin, config: { getVendors, getModelPreferences } },
     // skill 目录：公共内置 + 各 agent 私有内置 + 外置合并为运行时单例，供 prompt / load_skill / HTTP 共用。
     { plugin: skillsPlugin, config: { sharedSources: sharedSkillSources, agentSources, loadUser: readUserSkills, saveUser: saveUserSkill, removeUser: removeUserSkill } },
+    // OS 沙箱：三档保护服务；toolManager inject 它，须先装配。
+    { plugin: sandboxPlugin, config: { getSettings: getSandboxConfig } },
+    // 窄审批：危险调用执行前送审；inject sandbox 判定保护等级，两个循环 inject 它。
+    { plugin: approvalPlugin, config: { getSettings: getSandboxConfig } },
     {
       plugin: toolManagerPlugin,
-      config: { enableShell: true, enableBrowser: true, settings: toolSettings, getModels: getVendors, getSearchConfig, referenceReader, browser, systemInfo },
+      config: { enableShell: true, enableBrowser: true, scratchRoot, settings: toolSettings, getModels: getVendors, getSearchConfig, referenceReader, browser, systemInfo },
     },
     // agent 注册表：把静态定义与 skill 目录绑成运行期视图；workingDir 由 chat 路由按会话传入。
     { plugin: agentRegistryPlugin, config: {} },
