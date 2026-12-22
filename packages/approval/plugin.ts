@@ -57,7 +57,7 @@ export const approvalPlugin: PluginObject = {
     /** sessionId → 用户选择「本会话总是允许」的工具名集合。仅内存，不落盘，重启失效。 */
     const sessionAllows = new Map<string, Set<string>>()
 
-    /** 挂起清单全量快照：任何增删都对 UI 广播，全局提示据此保持同步。 */
+    /** 挂起清单全量快照：任何增删都对 UI 广播，内联审批卡据此判活。 */
     const emitPending = (): void => {
       ctx.emit('approval/pending', [...pendingEntries.values()].map((entry) => entry.request))
     }
@@ -162,19 +162,12 @@ export const approvalPlugin: PluginObject = {
       },
 
       async gateNetwork(input) {
-        // 归因：先剔除已取消的候选（用户已停止/超时的命令不该再接管审批卡，
-        // 否则挂起卡记到死命令的会话上，当前会话看不见、取消信号还可能已失效）。
-        // fail-closed：认证请求必须能唯一归属到一个调用身份；存在无身份候选或跨会话/调用
-        // 多个身份时直接拒绝，避免把挂起记录和裁判事实写到错误的会话。
-        const candidates = input.candidates.filter((c) => c.signal?.aborted !== true)
-        const first = candidates[0]
-
-        if (first === undefined) return false
-        if (candidates.some((c) => c.invocation === undefined)) return false
-
-        const identities = new Set(candidates.map((c) => `${c.invocation!.sessionId}:${c.invocation!.callId}`))
-        const owner = first.invocation
-        if (owner === undefined || identities.size !== 1) return false
+        // target 由沙箱按代理连接的命令标识精确解析，已归属到唯一在飞命令；
+        // 缺调用身份或目标已取消（用户已停止/超时）时不建卡，直接按拒绝处理。
+        const { target } = input
+        if (target.signal?.aborted === true) return false
+        const owner = target.invocation
+        if (owner === undefined) return false
 
         const status = sandbox.status()
         const protection = { sandboxLevel: status.level, mode: status.mode, policy }
@@ -184,10 +177,9 @@ export const approvalPlugin: PluginObject = {
         if (!degraded && sessionAllows.get(owner.sessionId)?.has(memoryKey) === true) return true
         if (!degraded && policy === 'auto') return true
 
-        const signals = [...new Set(candidates.map((c) => c.signal).filter((s): s is AbortSignal => s !== undefined))]
-        const signal = signals.length === 0 ? undefined : AbortSignal.any(signals)
+        const signal = target.signal
         const requestId = randomBytes(16).toString('hex')
-        const args = { host: input.host, port: input.port, commands: candidates.map((c) => c.command) }
+        const args = { host: input.host, port: input.port, commands: [target.command] }
         const risk = `访问白名单外的域名：${input.host}`
         const request: ApprovalRequest = {
           requestId,

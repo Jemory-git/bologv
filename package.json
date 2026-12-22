@@ -10,6 +10,7 @@
     "node": ">=24.9.0"
   },
   "scripts": {
+    "postinstall": "patch-package",
     "typecheck": "tsc -p tsconfig.json && tsc -p electron/tsconfig.json && vue-tsc -p ui/tsconfig.json",
     "build:electron": "cross-env NODE_ENV=production tsx scripts/build-electron.ts",
     "electron": "npm run build:electron && cross-env NODE_ENV=production electron .",
@@ -30,6 +31,7 @@
     "electron": "44.7.0",
     "electron-builder": "26.17.0",
     "esbuild": "0.25.12",
+    "patch-package": "^8.0.1",
     "pinia": "^4.1.0",
     "sass": "^1.108.2",
     "tsx": "^4.23.15",

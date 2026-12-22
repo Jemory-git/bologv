@@ -1,0 +1,29 @@
+diff --git a/node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-manager.js b/node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-manager.js
+index f282441..2072c5d 100644
+--- a/node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-manager.js
++++ b/node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-manager.js
+@@ -594,8 +594,10 @@ async function filterNetworkRequest(port, host, sandboxAskCallback, encodedComma
+     }
+     logForDebugging(`No matching rule, asking user: ${host}:${port}`);
+     try {
++        // bologv patch: surface the per-command id so the host can attribute the request.
++        const commandId = encodedCommand ? decodeSandboxedCommand(encodedCommand) : undefined;
+         // Held as unknown: a JavaScript caller is not bound by the declared type.
+-        const answer = await sandboxAskCallback({ host, port });
++        const answer = await sandboxAskCallback({ host, port, commandId });
+         // Only `true` allows: an object is how a callback denies with a reason,
+         // and a truthiness test here would read every such denial as an allow.
+         if (answer === true) {
+diff --git a/node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-schemas.d.ts b/node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-schemas.d.ts
+index 3ccb679..6becd43 100644
+--- a/node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-schemas.d.ts
++++ b/node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-schemas.d.ts
+@@ -135,6 +135,8 @@ export interface NetworkRestrictionConfig {
+ export type NetworkHostPattern = {
+     host: string;
+     port: number | undefined;
++    /** bologv patch: per-command id carried by the proxy connection username. */
++    commandId?: string;
+ };
+ /**
+  * Asked about a host that no configured rule and no per-command allow list

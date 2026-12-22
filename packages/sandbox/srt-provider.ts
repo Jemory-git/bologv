@@ -13,8 +13,8 @@
  *
  * 阶段3网络语义：network 真传（allowlist＝预置+自定义白名单直放，陌生域经
  * askCallback 送审批；deny-all＝deniedDomains:['*'] 硬拒，先于 ask 判定）。
- * 审批归因用在飞候选启发式：单命令在飞时精确，并行时审批卡列全部候选；
- * 无候选/无审批通道/命令已结束一律拒（fail-closed）。
+ * 审批归因依赖 patches/@anthropic-ai+sandbox-runtime 透传的 commandId：按代理连接上的
+ * 命令标识精确查 #inflight；缺标识/无对应在飞命令/无审批通道/命令已结束一律拒（fail-closed）。
  * 代理拦普通工具流量非绝对隔离；off 档不包裹自然无网络控制。
  */
 
@@ -38,7 +38,7 @@ import { errorMessage } from '@pkg/errors'
 import { setShellOverride } from '@pkg/tools'
 import {
   PRESET_ALLOWED_DOMAINS,
-  type NetworkAskCandidate,
+  type NetworkAskTarget,
   type SandboxInstallState,
   type SandboxMode,
   type SandboxNetworkAsk,
@@ -444,22 +444,25 @@ export class SrtSandboxProvider {
   }
 
   /**
-   * 陌生域裁决：查在飞候选 → 交装配层审批通道；无候选/无通道/异常一律拒。
-   * 命令已结束（abort）时拒绝理由明示，挂起审批卡由 approval 侧结算。
+   * 陌生域裁决：按代理透传的 commandId 查在飞命令 → 交装配层审批通道；
+   * 缺标识/无对应命令/无通道/异常一律拒。命令已结束（abort）时审批由 approval 侧结算。
    */
   async #askHost(params: NetworkHostPattern): Promise<boolean | { allow: false; reason: string }> {
     const deny = (reason: string) => ({ allow: false as const, reason })
     if (!this.#onNetworkAsk) return deny('网络审批通道未启用，白名单外访问一律拒绝')
-    const candidates: NetworkAskCandidate[] = [...this.#inflight.values()].map(entry => ({
+    const commandId = params.commandId
+    if (commandId === undefined) return deny('无法归属发起命令（缺少命令标识），网络请求按拒绝处理')
+    const entry = this.#inflight.get(commandId)
+    if (entry === undefined) return deny('无法归属发起命令，网络请求按拒绝处理')
+    const target: NetworkAskTarget = {
       command: entry.command,
       invocation: entry.invocation,
       signal: AbortSignal.any(
         [entry.signal, entry.controller.signal].filter((s): s is AbortSignal => s !== undefined),
       ),
-    }))
-    if (candidates.length === 0) return deny('无法归属发起命令，网络请求按拒绝处理')
+    }
     try {
-      const allowed = await this.#onNetworkAsk({ host: params.host, port: params.port, candidates })
+      const allowed = await this.#onNetworkAsk({ host: params.host, port: params.port, target })
       return allowed === true ? true : deny('用户已拒绝访问该域名，请改用白名单内地址或征询用户')
     } catch (error) {
       if ((error as { name?: string })?.name === 'AbortError') {

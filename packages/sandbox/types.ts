@@ -47,8 +47,8 @@ export interface SandboxInvocation {
   setWaiting?: (waiting: boolean) => void
 }
 
-/** 陌生域审批的在飞候选（并行调用时可能多个；审批卡列全部候选）。 */
-export interface NetworkAskCandidate {
+/** 陌生域网络请求的归属：由代理连接携带的命令标识精确解析出的在飞命令。 */
+export interface NetworkAskTarget {
   /** 命令文本（截断展示用）。 */
   command: string
   invocation?: SandboxInvocation
@@ -60,7 +60,7 @@ export interface NetworkAskCandidate {
 export type SandboxNetworkAsk = (input: {
   host: string
   port: number | undefined
-  candidates: NetworkAskCandidate[]
+  target: NetworkAskTarget
 }) => Promise<boolean | { allow: false; reason: string }>
 
 /** 保护等级：强制层生效 / 降级（待启动或不可用）/ 初始化过渡 / 显式关闭。 */
