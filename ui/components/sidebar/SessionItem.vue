@@ -30,12 +30,12 @@ const emit = defineEmits<{
 const run = useRunStore()
 
 //computed
-/** 该会话有工具挂起等待审批：网络审批可能归因到后台会话，徽标让用户知道去哪裁决。
- *  当前会话不显示——对话区的审批卡已直接可见。 */
+/** 该会话有一轮在跑（含后台会话）：左侧圆点带脉冲动效。 */
+const running = computed(() => run.isRunning(props.session.id))
+
+/** 该会话有工具挂起等待审批：圆点转为警示色，提示用户去裁决。 */
 const awaitingApproval = computed(
-  () =>
-    !props.active &&
-    run.statusOf(props.session.id)?.tools.some((tool) => tool.awaiting === true) === true,
+  () => run.statusOf(props.session.id)?.tools.some((tool) => tool.awaiting === true) === true,
 )
 
 //states
@@ -87,12 +87,11 @@ watch(
 <template>
   <div class="session-item" :class="{ active }" role="button" tabindex="0" @click="onSelect"
     @keydown.enter.prevent="onSelect" @keydown.space.prevent="onSelect">
-    <span class="mark" aria-hidden="true" />
+    <span class="mark" :class="{ running, awaiting: awaitingApproval }" aria-hidden="true" />
     <span class="body">
       <input v-if="editing" ref="inputRef" v-model="draft" class="title-input" type="text" maxlength="100"
         @keydown.enter.prevent="commit" @keydown.esc.prevent="cancel" @blur="commit" @click.stop />
       <span v-else class="title">{{ props.session.title }}</span>
-      <span v-if="awaitingApproval" class="await-tag">等待审批</span>
       <span v-if="props.session.agentId || props.session.subtitle" class="subtitle">
         <AgentTag :agent-id="props.session.agentId" />
         <span v-if="props.session.subtitle" class="time">{{ props.session.subtitle }}</span>
@@ -136,8 +135,13 @@ watch(
     background: transparent;
   }
 
-  &.active .mark {
+  &.active .mark,
+  .mark.running {
     background: var(--accent);
+  }
+
+  .mark.awaiting {
+    background: var(--warn);
   }
 
   .body {
@@ -166,13 +170,6 @@ watch(
     &:focus {
       outline: none;
     }
-  }
-
-  .await-tag {
-    align-self: flex-start;
-    color: var(--warn);
-    font-size: 1rem;
-    line-height: 1.4;
   }
 
   .subtitle {
@@ -217,6 +214,24 @@ watch(
   &:hover .more,
   &:focus-within .more {
     opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mark.running {
+    animation: pulse 1.1s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+
+    0%,
+    100% {
+      opacity: 0.35;
+    }
+
+    50% {
+      opacity: 1;
+    }
   }
 }
 </style>

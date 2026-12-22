@@ -66,7 +66,6 @@ async function decide(decision: 'allow' | 'deny', scope: 'once' | 'session'): Pr
 
 <style scoped lang="scss">
 .approval {
-  margin: 0.4rem 0 0;
   padding: 0.8rem;
   border: 0.1rem solid var(--warn-line);
   border-radius: 0.5rem;
