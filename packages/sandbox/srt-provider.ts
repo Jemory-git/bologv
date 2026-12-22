@@ -406,7 +406,9 @@ export class SrtSandboxProvider {
       // Windows：仅清崩溃残留（best-effort）。持久写根保留复用——initialize 无闸门，
       // 已授权根重授只花一次 DACL 读；热路径 forget 全清曾致每次会话多付 30s+。
       if (process.platform === 'win32') await this.#srtWinCli(['acl', 'recover'])
+
       await SandboxManager.initialize(await this.#translateConfig(), params => this.#askHost(params))
+
       this.#initialized = true
       this.#level = 'active'
       this.#reason = undefined

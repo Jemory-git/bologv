@@ -14,7 +14,8 @@ import { dirname, extname, resolve } from 'node:path'
 import { killTree } from './factory.ts'
 import { resolveWithin } from './paths.ts'
 import { decodeOutput, findOnPath, resolveShell } from './shell.ts'
-import { invocationOf, type ShellResult, type ToolScratchApi } from './types.ts'
+import { invocationOf, type ApprovalWaitState, type ShellResult, type ToolScratchApi } from './types.ts'
+import { createPausableTimer } from './wait.ts'
 import type { SandboxService } from '@pkg/sandbox/types.ts'
 
 /** 越界报错文案中的边界名。 */
@@ -98,7 +99,7 @@ export function buildScratchApi(scratchDir: string, sandbox?: SandboxService): T
         commandId = wrapped?.commandId
         const argv = wrapped === null || wrapped === undefined ? [command, absolute, ...args] : wrapped.argv
         const spawnEnv = wrapped?.env ?? { ...process.env, ...env }
-        return await spawnCollect(argv, spawnEnv, root, timeoutMs, options.execution?.signal)
+        return await spawnCollect(argv, spawnEnv, root, timeoutMs, options.execution?.signal, options.execution?.approvalWait)
       } finally {
         sandbox?.cleanupAfterCommand(commandId)
       }
@@ -119,6 +120,7 @@ function spawnCollect(
   cwd: string,
   timeoutMs: number,
   signal?: AbortSignal,
+  approvalWait?: ApprovalWaitState,
 ): Promise<ShellResult> {
   return new Promise((resolvePromise, rejectPromise) => {
     // POSIX 独立进程组：killTree 按组杀，孙进程不漏网。
@@ -131,31 +133,39 @@ function spawnCollect(
     let settled = false
     let fallback: NodeJS.Timeout | undefined
 
-    const onAbort = (): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
+    // 审批挂起期间暂停超时计时：只累计脚本实际运行的有效时间。
+    const timer = createPausableTimer(timeoutMs, () => {
+      stderr.push(Buffer.from(`\n执行超时（${timeoutMs}ms），已终止`))
+      killTree(child)
+      fallback = setTimeout(() => finish(124), 5_000)
+    })
+    const unsubscribeWait = approvalWait?.subscribe((waiting) => {
+      if (waiting) timer.pause()
+      else timer.resume()
+    }) ?? (() => {})
+
+    const detach = (): void => {
+      timer.stop()
+      unsubscribeWait()
       if (fallback !== undefined) clearTimeout(fallback)
       signal?.removeEventListener('abort', onAbort)
+    }
+
+    function onAbort(): void {
+      if (settled) return
+      settled = true
+      detach()
       killTree(child)
       rejectPromise(signal?.reason ?? new DOMException('aborted', 'AbortError'))
     }
     signal?.addEventListener('abort', onAbort, { once: true })
-
-    const timer = setTimeout(() => {
-      stderr.push(Buffer.from(`\n执行超时（${timeoutMs}ms），已终止`))
-      killTree(child)
-      fallback = setTimeout(() => finish(124), 5_000)
-    }, timeoutMs)
     // 包裹阶段用户已停止：abort 事件先于监听注册，补查一次。
     if (signal?.aborted === true) onAbort()
 
     function finish(exitCode: number): void {
       if (settled) return
       settled = true
-      clearTimeout(timer)
-      if (fallback !== undefined) clearTimeout(fallback)
-      signal?.removeEventListener('abort', onAbort)
+      detach()
       resolvePromise({
         stdout: truncate(decodeOutput(Buffer.concat(stdout))),
         stderr: truncate(decodeOutput(Buffer.concat(stderr))),

@@ -39,7 +39,7 @@ import {
 import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { ChatMessage, LLMResult, LLMService } from '@pkg/models/language/types.ts'
 import type { ImageEmbedResolver } from '../types.ts'
-import { TOOL_REGISTRY_SERVICE_NAME, type Tool, type ToolExecution, type ToolRegistry } from '@pkg/tools'
+import { TOOL_REGISTRY_SERVICE_NAME, createApprovalWait, type Tool, type ToolExecution, type ToolRegistry } from '@pkg/tools'
 import { APPROVAL_DENIED_NOTICE, APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types.ts'
 import {
   LOOP_REGISTRY_SERVICE_NAME,
@@ -359,6 +359,11 @@ export const paeLoopPlugin: PluginObject = {
                 runHandle.signal.throwIfAborted()
                 const tool = allTools.find((t) => t.name === call.name)
                 const identity = { callId: call.id, name: call.name, uiName: tool?.uiName ?? call.name }
+                const approvalWait = createApprovalWait()
+                const setWaiting = (waiting: boolean): void => {
+                  approvalWait.setWaiting(waiting)
+                  runHandle.update(globalStep, { phase: 'tool', tool: { ...identity, awaiting: approvalWait.state.isWaiting() } })
+                }
                 runHandle.update(globalStep, {
                   phase: 'tool',
                   tool: identity,
@@ -394,7 +399,8 @@ export const paeLoopPlugin: PluginObject = {
                   callId: call.id,
                   step: globalStep,
                   record,
-                  setWaiting: (waiting) => runHandle.update(globalStep, { phase: 'tool', tool: { ...identity, awaiting: waiting } }),
+                  setWaiting,
+                  approvalWait: approvalWait.state,
                 }
                 try {
                   // 窄审批门：与 ReAct 同款——危险调用执行前送审，拒绝回灌失败文案。
@@ -408,7 +414,7 @@ export const paeLoopPlugin: PluginObject = {
                     step: globalStep,
                     record,
                     signal: runHandle.signal,
-                    setWaiting: (waiting) => runHandle.update(globalStep, { phase: 'tool', tool: { ...identity, awaiting: waiting } }),
+                    setWaiting,
                   })
                   outcome = decision === 'deny'
                     ? { ok: false, content: APPROVAL_DENIED_NOTICE, durationMs: 0 }

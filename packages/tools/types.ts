@@ -323,6 +323,15 @@ export interface ToolExecution {
   record?: (payload: SessionPayload) => void
   /** UI 等待态回流（审批挂起时置 awaiting）。 */
   setWaiting?: (waiting: boolean) => void
+  /** 本次调用的审批挂起状态；执行期超时按有效运行时间计算，不含审批等待。 */
+  approvalWait?: ApprovalWaitState
+}
+
+/** 单次工具调用的审批挂起状态；由循环创建并驱动，工具只读取与订阅。 */
+export interface ApprovalWaitState {
+  isWaiting(): boolean
+  /** 订阅挂起状态变化，并立即收到一次当前状态；返回取消订阅函数。 */
+  subscribe(listener: (waiting: boolean) => void): () => void
 }
 
 /** 提取沙箱调用身份：callId/step/record 齐全才构成（缺身份的网络请求由沙箱侧拒绝）。 */

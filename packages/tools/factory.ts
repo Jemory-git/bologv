@@ -13,7 +13,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { readFile, realpath, stat, writeFile, mkdir, readdir } from 'node:fs/promises'
 import { isInside, resolveWithin } from './paths.ts'
 import { decodeOutput, resolveShell } from './shell.ts'
-import { invocationOf, type ShellResult, type ToolFsApi, type ToolShellApi } from './types.ts'
+import { invocationOf, type ApprovalWaitState, type ShellResult, type ToolFsApi, type ToolShellApi } from './types.ts'
+import { createPausableTimer } from './wait.ts'
 import type { ShellKind } from './shell.ts'
 import type { SandboxService } from '@pkg/sandbox/types.ts'
 
@@ -146,6 +147,7 @@ export function buildShellApi(cwd: string, scratchDir: string, sandbox?: Sandbox
       const timeout = options.timeoutMs ?? DEFAULT_SHELL_TIMEOUT
       const shell = resolveShell()
       let commandId: string | undefined
+
       try {
         // 沙箱包裹：level=sandbox 时失败抛错（fail-closed），绝不静默直跑。
         const wrapped = await sandbox?.wrapCommand(command, {
@@ -161,7 +163,8 @@ export function buildShellApi(cwd: string, scratchDir: string, sandbox?: Sandbox
           ? [shell.path, ...shellFlags(shell.kind), command]
           : wrapped.argv
         const env = wrapped?.env ?? { ...process.env, BLG_SCRATCH_DIR: scratchDir }
-        return await runShell(argv, env, cwd, timeout, options.execution?.signal)
+
+        return await runShell(argv, env, cwd, timeout, options.execution?.signal, options.execution?.approvalWait)
       } finally {
         sandbox?.cleanupAfterCommand(commandId)
       }
@@ -204,6 +207,7 @@ function runShell(
   cwd: string,
   timeoutMs: number,
   signal?: AbortSignal,
+  approvalWait?: ApprovalWaitState,
 ): Promise<ShellResult> {
   return new Promise((resolvePromise, rejectPromise) => {
     // POSIX 独立进程组：killTree 按组杀，孙进程不漏网。
@@ -224,31 +228,39 @@ function runShell(
       fallback = setTimeout(() => finish(timedOut ? 124 : -1), 5_000)
     }
 
-    const onAbort = (): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
+    // 审批挂起期间暂停命令超时计时：只累计命令实际运行的有效时间。
+    const timer = createPausableTimer(timeoutMs, () => {
+      timedOut = true
+      killTree(child)
+      armFallback()
+    })
+    const unsubscribeWait = approvalWait?.subscribe((waiting) => {
+      if (waiting) timer.pause()
+      else timer.resume()
+    }) ?? (() => {})
+
+    const detach = (): void => {
+      timer.stop()
+      unsubscribeWait()
       if (fallback !== undefined) clearTimeout(fallback)
       signal?.removeEventListener('abort', onAbort)
+    }
+
+    function onAbort(): void {
+      if (settled) return
+      settled = true
+      detach()
       killTree(child)
       rejectPromise(signal?.reason ?? new DOMException('aborted', 'AbortError'))
     }
     signal?.addEventListener('abort', onAbort, { once: true })
-
-    const timer = setTimeout(() => {
-      timedOut = true
-      killTree(child)
-      armFallback()
-    }, timeoutMs)
     // 包裹阶段（wrapCommand await）用户已停止：abort 事件先于监听注册，补查一次。
     if (signal?.aborted === true) onAbort()
 
     function finish(exitCode: number): void {
       if (settled) return
       settled = true
-      clearTimeout(timer)
-      if (fallback !== undefined) clearTimeout(fallback)
-      signal?.removeEventListener('abort', onAbort)
+      detach()
       let errText = decodeOutput(Buffer.concat(stderr))
       // 输出超限：命令跑起来了、只是输出过大被终止，已捕获部分仍有效；截断回灌并给收窄建议。
       if (overflow) {
@@ -281,9 +293,7 @@ function runShell(
     child.on('error', (error: NodeJS.ErrnoException) => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
-      if (fallback !== undefined) clearTimeout(fallback)
-      signal?.removeEventListener('abort', onAbort)
+      detach()
       // 进程根本没起来（命令不存在、无执行权限）：工具能力失败，抛错而非伪装成退出码。
       rejectPromise(new Error(`命令无法启动（${error.code ?? 'UNKNOWN'}）：${error.message}`))
     })

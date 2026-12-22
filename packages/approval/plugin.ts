@@ -93,6 +93,7 @@ export const approvalPlugin: PluginObject = {
       async gate(input) {
         const risk = classifyRisk(input.name, input.args)
         if (risk === null) return { decision: 'allow' }
+
         const status = sandbox.status()
         // 危险调用统一取保护快照：随裁决返回（循环附到 tool/result），送审时随 requested 落盘。
         const protection = { sandboxLevel: status.level, mode: status.mode, policy }
@@ -114,6 +115,7 @@ export const approvalPlugin: PluginObject = {
           step: input.step,
           createdAt: Date.now(),
         }
+
         input.record({
           step: input.step,
           type: 'approval/requested',
@@ -137,6 +139,7 @@ export const approvalPlugin: PluginObject = {
         }
 
         input.setWaiting?.(true)
+
         const decision = await new Promise<ApprovalDecision>((resolve, reject) => {
           const onAbort = (): void => {
             const entry = pendingEntries.get(requestId)
@@ -154,6 +157,7 @@ export const approvalPlugin: PluginObject = {
           })
           emitPending()
         })
+
         return { decision, protection }
       },
 
@@ -164,11 +168,14 @@ export const approvalPlugin: PluginObject = {
         // 多个身份时直接拒绝，避免把挂起记录和裁判事实写到错误的会话。
         const candidates = input.candidates.filter((c) => c.signal?.aborted !== true)
         const first = candidates[0]
+
         if (first === undefined) return false
         if (candidates.some((c) => c.invocation === undefined)) return false
+
         const identities = new Set(candidates.map((c) => `${c.invocation!.sessionId}:${c.invocation!.callId}`))
         const owner = first.invocation
         if (owner === undefined || identities.size !== 1) return false
+
         const status = sandbox.status()
         const protection = { sandboxLevel: status.level, mode: status.mode, policy }
         const memoryKey = `network:${input.host}`

@@ -21,7 +21,8 @@
 
 import vm from 'node:vm'
 import { ARTIFACTS_DATA_KEY, STRUCTURED_DATA_KEY } from '../types.ts'
-import type { Tool, ToolExecution, ToolFactory, ToolResult, ToolScratchApi } from '../types.ts'
+import type { ApprovalWaitState, Tool, ToolExecution, ToolFactory, ToolResult, ToolScratchApi } from '../types.ts'
+import { createPausableTimer, type PausableTimer } from '../wait.ts'
 
 /** 沙箱超时（毫秒）。 */
 const TIMEOUT_MS = 30_000
@@ -121,7 +122,12 @@ return JSON.stringify({ total: files.length, ok: ok.length, failed });
     const sandbox = createSandbox(tools, ctx.scratch, execution)
 
     // 执行代码：取消信号一并下传，用户停止时不必等满超时。
-    return runInSandbox(code, sandbox, { timeoutMs, signal: execution?.signal, scratch: ctx.scratch })
+    return runInSandbox(code, sandbox, {
+      timeoutMs,
+      signal: execution?.signal,
+      scratch: ctx.scratch,
+      approvalWait: execution?.approvalWait,
+    })
   },
 })
 
@@ -279,11 +285,13 @@ interface SandboxRunOptions {
   signal: AbortSignal | undefined
   /** 输出超预算时用于落盘完整正文；元信息上下文下为 undefined，此时只截断。 */
   scratch: ToolScratchApi | undefined
+  /** 审批挂起期间暂停异步预算计时。 */
+  approvalWait: ApprovalWaitState | undefined
 }
 
 /** 在沙箱中执行代码，返回工具结果。 */
 async function runInSandbox(code: string, sandbox: Sandbox, options: SandboxRunOptions): Promise<ToolResult> {
-  const { timeoutMs, signal, scratch } = options
+  const { timeoutMs, signal, scratch, approvalWait } = options
   // 包装成 async 函数，支持 return / await。首尾换行是必需的：单行拼接时，代码以行注释
   // 结尾会把收尾的 `})()` 一并注释掉；lineOffset 让报错行号对齐模型写下的行号。
   const wrappedCode = `(async () => {\n${code}\n})()`
@@ -320,6 +328,7 @@ async function runInSandbox(code: string, sandbox: Sandbox, options: SandboxRunO
       remainingMs: Math.max(0, timeoutMs - (Date.now() - startedAt)),
       totalMs: timeoutMs,
       signal,
+      approvalWait,
     })
 
     // 合并输出：logs + return value
@@ -364,18 +373,25 @@ function describeError(error: unknown): string {
  */
 function untilSettled<T>(
   promise: Promise<T>,
-  guard: { remainingMs: number; totalMs: number; signal: AbortSignal | undefined },
+  guard: { remainingMs: number; totalMs: number; signal: AbortSignal | undefined; approvalWait: ApprovalWaitState | undefined },
 ): Promise<T> {
-  const { signal } = guard
-  let timer: NodeJS.Timeout
+  const { signal, approvalWait } = guard
+  let timer: PausableTimer
   let onAbort: (() => void) | undefined
 
   const exits: Promise<never>[] = [
     new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(`执行超时（${guard.totalMs}ms 预算用尽）`)), guard.remainingMs)
-      timer.unref?.()
+      timer = createPausableTimer(
+        guard.remainingMs,
+        () => reject(new Error(`执行超时（${guard.totalMs}ms 预算用尽）`)),
+        { unref: true },
+      )
     }),
   ]
+  const unsubscribeWait = approvalWait?.subscribe((waiting) => {
+    if (waiting) timer.pause()
+    else timer.resume()
+  }) ?? (() => {})
 
   if (signal !== undefined) {
     exits.push(
@@ -387,7 +403,8 @@ function untilSettled<T>(
   }
 
   return Promise.race([promise, ...exits]).finally(() => {
-    clearTimeout(timer)
+    timer.stop()
+    unsubscribeWait()
     if (onAbort !== undefined) signal?.removeEventListener('abort', onAbort)
   })
 }

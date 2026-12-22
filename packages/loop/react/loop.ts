@@ -40,7 +40,7 @@ import {
 } from '@pkg/session'
 import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { ChatMessage, LLMResult, LLMService } from '@pkg/models/language/types.ts'
-import { DISCOVERED_TOOLS_DATA_KEY, QUERY_CAPABILITIES_TOOL_NAME, TOOL_REGISTRY_SERVICE_NAME, type Tool, type ToolExecution, type ToolRegistry } from '@pkg/tools'
+import { DISCOVERED_TOOLS_DATA_KEY, QUERY_CAPABILITIES_TOOL_NAME, TOOL_REGISTRY_SERVICE_NAME, createApprovalWait, type Tool, type ToolExecution, type ToolRegistry } from '@pkg/tools'
 import { APPROVAL_DENIED_NOTICE, APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types.ts'
 import {
   LOOP_REGISTRY_SERVICE_NAME,
@@ -267,8 +267,15 @@ export const raLoopPlugin: PluginObject = {
                 const action = actionMap.get(call.name)
                 const tool = allTools.find((t) => t.name === call.name)
                 const identity = { callId: call.id, name: call.name, uiName: action?.uiName ?? tool?.uiName ?? call.name }
+                const approvalWait = createApprovalWait()
+                const setWaiting = (waiting: boolean): void => {
+                  approvalWait.setWaiting(waiting)
+                  runHandle.update(step, { phase: 'tool', tool: { ...identity, awaiting: approvalWait.state.isWaiting() } })
+                }
+
                 // 先报「在跑哪个工具」：多工具按 callId 合并进运行态集合，互不覆盖。
                 runHandle.update(step, { phase: 'tool', tool: identity })
+
                 // 工具身份由循环补齐，工具自己只知道动作与进度；节流也在这条通道上统一做。
                 const toolReporter = createToolReporter((status) => {
                   runHandle.update(step, {
@@ -285,7 +292,8 @@ export const raLoopPlugin: PluginObject = {
                   callId: call.id,
                   step,
                   record,
-                  setWaiting: (waiting) => runHandle.update(step, { phase: 'tool', tool: { ...identity, awaiting: waiting } }),
+                  setWaiting,
+                  approvalWait: approvalWait.state,
                 }
                 try {
                   // 窄审批门：只拦真正会执行的工具调用——移交动作、未知/未激活工具不送审
@@ -300,11 +308,12 @@ export const raLoopPlugin: PluginObject = {
                       step,
                       record,
                       signal: runHandle.signal,
-                      setWaiting: (waiting) => runHandle.update(step, { phase: 'tool', tool: { ...identity, awaiting: waiting } }),
+                      setWaiting,
                     })
                     if (decision === 'deny') {
                       return { kind: 'tool', ok: false, content: APPROVAL_DENIED_NOTICE, durationMs: 0, ...(protection !== undefined ? { protection } : {}) }
                     }
+
                     const outcome = await invokeCall(call, tool, action, sentNames, execution)
                     // 保护快照随执行事实落盘：危险调用（含 auto/会话记忆放行）事后可追溯放行依据。
                     return protection === undefined ? outcome : { ...outcome, protection }
