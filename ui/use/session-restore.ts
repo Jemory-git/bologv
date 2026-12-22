@@ -66,7 +66,7 @@ export function useSessionRestore(): void {
   onMounted(async () => {
     // 沙箱设置与状态初始化不阻塞会话恢复：失败只影响徽标/设置页，就近展示。
     void sandbox.load()
-    // 刷新后恢复挂起审批（跨会话全局提示）；失败不影响会话恢复。
+    // 刷新后恢复挂起清单（内联审批卡据此判活）；失败不影响会话恢复。
     void approvals.load()
     try {
       await sessions.load()

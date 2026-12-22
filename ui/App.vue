@@ -21,7 +21,6 @@ import Sidebar from './components/layout/Sidebar.vue'
 import StatusBar from './components/layout/StatusBar.vue'
 import StorageAlert from './components/layout/StorageAlert.vue'
 import TitleBar from './components/layout/TitleBar.vue'
-import ApprovalPrompt from './components/layout/ApprovalPrompt.vue'
 import Modal from './components/modal/Modal.vue'
 import AgentsModal from './views/AgentsModal.vue'
 import Main from './views/Main.vue'
@@ -102,8 +101,6 @@ watch(
       <StatusBar />
     </template>
   </AppShell>
-
-  <ApprovalPrompt />
 
   <Modal v-if="activeModal === 'model'" title="配置模型" width="92rem" height="68rem" @close="activeModal = null">
     <ModelModal />

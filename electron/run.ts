@@ -42,7 +42,7 @@ export function run(options: RunOptions): void {
     // 沙箱保护状态同为瞬时快照：降级（审批模式）必须让 UI 立即明示，走独立通道。
     options.booted.root.on('sandbox/status', (status) => broadcast(IPC.sandboxStatus, status))
 
-    // 审批挂起清单全量快照：全局提示不绑会话，任何会话新增/结算都同步到所有窗口。
+    // 审批挂起清单全量快照：内联审批卡判活用，任何会话新增/结算都同步到所有窗口。
     options.booted.root.on('approval/pending', (requests) => broadcast(IPC.approvalPending, requests))
 
     // 开发模式：插件源码变动 → 通知渲染进程自动重扫并重载

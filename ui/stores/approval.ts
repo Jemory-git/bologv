@@ -1,15 +1,15 @@
 /**
- * 全局审批挂起清单（渲染层缓存）。
+ * 审批挂起清单（渲染层缓存）。
  *
  * 事实源在主进程 approval 服务：挂起新增/结算经 IPC 推送全量快照，刷新后经
- * GET /api/approval/pending 补齐。这里只是 UI 镜像，不落盘、不绑定当前会话；
- * 内联审批卡与全局提示共用同一份 pending 集合判断「是否仍在等待裁决」。
+ * GET /api/approval/pending 补齐。这里只是 UI 镜像，不落盘；各会话的时间线内联卡
+ * 用同一份 pending 集合判断「是否仍在等待裁决」或已失效。
  */
 
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { decideApproval, getPendingApprovals } from '@ui/http'
-import type { ApprovalDecision, ApprovalRequest, ApprovalScope } from '../../shared/contracts/dto.ts'
+import { getPendingApprovals } from '@ui/http'
+import type { ApprovalRequest } from '../../shared/contracts/dto.ts'
 
 export const useApprovalStore = defineStore('approval', () => {
   //states
@@ -44,34 +44,6 @@ export const useApprovalStore = defineStore('approval', () => {
     ready.value = true
   }
 
-  /** 从挂起清单移除（本地确认已结算/已失效）。 */
-  function remove(requestId: string): void {
-    if (!pending.value.some((request) => request.requestId === requestId)) return
-    version += 1
-    pending.value = pending.value.filter((request) => request.requestId !== requestId)
-  }
-
-  /**
-   * 提交裁决；成功或 409（已结算/不存在）都从挂起清单移除。
-   * 其他失败保留卡片并返回错误文案，供就地展示。
-   */
-  async function decide(
-    requestId: string,
-    decision: ApprovalDecision,
-    scope: ApprovalScope,
-  ): Promise<string | null> {
-    const [err, body] = await decideApproval(requestId, decision, scope)
-    if (err === null && body.code === 0) {
-      remove(requestId)
-      return null
-    }
-    if (err?.message === 'HTTP 409') {
-      remove(requestId)
-      return null
-    }
-    return body.msg || err?.message || '裁决提交失败'
-  }
-
   //expose
-  return { pending, ready, pendingIds, load, apply, remove, decide }
+  return { ready, pendingIds, load, apply }
 })

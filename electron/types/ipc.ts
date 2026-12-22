@@ -19,7 +19,7 @@ export const IPC = {
   runStatus: 'blg:run-status',
   /** 沙箱保护状态快照：降级必须明示，UI 据此显示保护等级徽标。 */
   sandboxStatus: 'blg:sandbox-status',
-  /** 审批挂起清单全量快照：全局提示跨会话可见，刷新后经 GET /pending 补齐。 */
+  /** 审批挂起清单全量快照：内联审批卡判活用，刷新后经 GET /pending 补齐。 */
   approvalPending: 'blg:approval-pending',
   pluginsChanged: 'blg:plugins-changed',
   windowControl: 'blg:window-control',

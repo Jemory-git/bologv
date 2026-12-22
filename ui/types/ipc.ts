@@ -34,7 +34,7 @@ export interface BologvApi {
   onRunStatus(callback: (status: RunStatus) => void): () => void
   /** 订阅沙箱保护状态快照（降级审批必须明示）；返回退订函数。 */
   onSandboxStatus(callback: (status: SandboxStatus) => void): () => void
-  /** 订阅审批挂起清单全量快照（全局提示跨会话同步）；返回退订函数。 */
+  /** 订阅审批挂起清单全量快照（内联审批卡判活用）；返回退订函数。 */
   onApprovalPending(callback: (requests: ApprovalRequest[]) => void): () => void
   /** 开发模式下插件源码变化时触发；返回退订函数。 */
   onPluginsChanged(callback: () => void): () => void
