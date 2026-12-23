@@ -14,7 +14,7 @@
 import Router from '@koa/router'
 import { DEFAULT_PROJECT_ID } from '@pkg/projects'
 import { isValidSessionId } from '@pkg/session'
-import { ValidationError } from '../errors.ts'
+import { ConflictError, NotFoundError, ValidationError } from '../errors.ts'
 
 import type { Booted } from '../context.ts'
 import type { SessionCreateRequest, SessionRenameRequest, SessionSummary } from '../../shared/contracts/dto.ts'
@@ -95,10 +95,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     if (!Number.isInteger(seq) || seq <= 0) throw new ValidationError('无效的事件序号')
 
     const text = await booted.sessionManager.readReasoning(id, seq)
-    if (text === null) {
-      ctx.apiError({ msg: '思考记录不存在', errCode: 404 })
-      return
-    }
+    if (text === null) throw new NotFoundError('思考记录不存在')
     ctx.apiSuccess({ msg: 'ok', data: { text } })
   })
 
@@ -109,14 +106,8 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     const body = ctx.request.body as Partial<SessionRenameRequest> | undefined
     const title = typeof body?.title === 'string' ? body.title.trim() : ''
 
-    if (title === '') {
-      ctx.apiError({ msg: '标题不能为空', errCode: 400 })
-      return
-    }
-    if (title.length > TITLE_MAX) {
-      ctx.apiError({ msg: `标题不能超过 ${TITLE_MAX} 个字符`, errCode: 400 })
-      return
-    }
+    if (title === '') throw new ValidationError('标题不能为空')
+    if (title.length > TITLE_MAX) throw new ValidationError(`标题不能超过 ${TITLE_MAX} 个字符`)
 
     await booted.sessionManager.rename(id, title)
     ctx.apiSuccess({ msg: 'ok', data: { id, title } })
@@ -127,10 +118,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     const booted = await bootedPromise
     const id = requireId(ctx.params.id)
 
-    if (booted.sessionManager.isRunning(id)) {
-      ctx.apiError({ msg: '会话正在运行，暂时无法删除', errCode: 409 })
-      return
-    }
+    if (booted.sessionManager.isRunning(id)) throw new ConflictError('会话正在运行，暂时无法删除')
 
     await booted.sessionManager.remove(id)
     ctx.apiSuccess({ msg: 'ok', data: { id } })

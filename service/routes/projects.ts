@@ -14,7 +14,7 @@
 
 import Router from '@koa/router'
 import { DefaultProjectProtectedError, ProjectNotFoundError } from '@pkg/projects'
-import { ValidationError } from '../errors.ts'
+import { ConflictError, ValidationError } from '../errors.ts'
 
 import type { Project } from '@pkg/projects'
 import type { Booted } from '../context.ts'
@@ -77,8 +77,7 @@ export function createProjectsRouter(bootedPromise: Promise<Booted>) {
     const sessionIds = await booted.sessionManager.listProjectSessions(id)
     // 与单会话删除同一策略：有会话正在运行就不动手，避免运行中的工具操作落到已删目录。
     if (sessionIds.some((sid) => booted.sessionManager.isRunning(sid))) {
-      ctx.apiError({ msg: '项目下有会话正在运行，暂时无法删除', errCode: 409 })
-      return
+      throw new ConflictError('项目下有会话正在运行，暂时无法删除')
     }
 
     for (const sid of sessionIds) await booted.sessionManager.remove(sid)

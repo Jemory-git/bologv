@@ -1,9 +1,11 @@
 /**
- * HTTP 层业务错误定义。
+ * service 层通用的业务错误语义：参数非法 / 资源不存在 / 状态冲突。
  *
- * handler 里 throw 这些错误表示**业务错误**（参数错、找不到、冲突）；
- * 它们都是 Http200Error 的子类，「错误 → envelope」的翻译统一在 middleware/error.ts，
- * 这里只负责给出语义与错误码。
+ * 定位是「结果否定」而不是「传输失败」：错误类只表达语义，errCode 随 envelope 回给 UI；
+ * 到 HTTP 的翻译只发生在 middleware/error.ts，路由与领域模块都不自己写 errCode。
+ *
+ * 因此路由之外也可以用：references/ 之类的领域模块抛出同一套错误，
+ * 由顶层中间件统一翻译，避免同一种失败在路由里手写、在领域里抛异常两套写法。
  */
 
 import { Http200Error } from '@pkg/errors'
