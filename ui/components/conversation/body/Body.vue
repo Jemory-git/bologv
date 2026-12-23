@@ -51,7 +51,7 @@ watch(rows, () => {
   width: 80%;
   flex: 1;
   min-height: 0;
-  padding: 2.4rem 2.4rem 1.2rem;
+  padding: 2.4rem 2.4rem 10rem;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--bar) transparent;

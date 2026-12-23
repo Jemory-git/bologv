@@ -6,6 +6,7 @@
 import ReasoningRow from './ReasoningRow.vue'
 import ToolCallRow from './ToolCallRow.vue'
 import ChildSessionBlock from './ChildSessionBlock.vue'
+import MarkdownText from './MarkdownText.vue'
 
 import type { ProcessStep } from './projection.ts'
 
@@ -16,7 +17,7 @@ defineProps<{ step: ProcessStep; sessionId: string | null }>()
 <template>
   <section class="step">
     <ReasoningRow v-if="step.reasoning !== undefined" :session-id="sessionId" :seq="step.reasoning.seq" />
-    <p v-if="step.text !== undefined && step.text !== ''" class="say">{{ step.text }}</p>
+    <MarkdownText v-if="step.text !== undefined && step.text !== ''" class="say" :text="step.text" />
     <div v-if="step.calls.length > 0" class="calls">
       <template v-for="pair in step.calls" :key="pair.call.callId">
         <ChildSessionBlock v-if="pair.childSessionId !== undefined" :pair="pair" />
@@ -35,10 +36,8 @@ defineProps<{ step: ProcessStep; sessionId: string | null }>()
 }
 
 .say {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--text);
+  /* 过程说明比最终答复弱一档：强调仍由 strong 等标签自己拉开。 */
+  --markdown-text: var(--text);
 }
 
 .calls {
