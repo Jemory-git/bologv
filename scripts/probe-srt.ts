@@ -5,14 +5,13 @@
  * Windows 未安装时会触发一次 UAC 提权（创建 srt-sandbox 账户 + WFP 规则）。
  * 验收：根内写成功 / 根外写被拒 / 禁网生效 / 白名单放行 / 字符串 wrap 与项目 shell 兼容。
  */
-import { spawn, execFile, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import {
   SandboxManager,
-  VENDORED_SRT_WIN_EXE,
   resolveSrtWin,
   checkWindowsSandboxStatusAsync,
   installWindowsSandboxAsync,
@@ -20,11 +19,16 @@ import {
 import { resolveShell } from '../packages/tools/shell.ts'
 
 const skipInstall = process.argv.includes('--skip-install')
-// Windows 探针用公共目录的 bash：项目首选 shell 位于用户 profile（Qianwen 组件目录），
-// 沙箱账户无权执行，会报 CreateProcessAsUserW 拒绝访问。阶段 1 需为 Windows 提供可执行的 shell。
+// Windows 探针用系统自带 Windows PowerShell 5.x：位于 System32，对沙箱账户可执行；
+// 项目首选 bash 位于用户 profile，且 MSYS bash 在 write-restricted token 下会崩溃。
 const shell = process.platform === 'win32'
-  ? { path: 'cmd', kind: 'cmd' as const, label: 'cmd' }
+  ? {
+      path: join(process.env.SystemRoot ?? process.env.windir ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      kind: 'powershell5' as const,
+      label: 'Windows PowerShell 5.x',
+    }
   : resolveShell()
+const psQuote = (value: string): string => `'${value.replaceAll("'", "''")}'`
 // 注意：srt-win.exe 必须放在沙箱账户可执行的位置（用户 profile 下的 node_modules 不可执行，
 // 会导致 CreateProcessWithLogonW 拒绝访问 0x80070005）。Public 目录默认对 Users 可读可执行。
 const SRT_WIN_PATH = 'C:\\Users\\Public\\srt-probe\\srt-win.exe'
@@ -51,20 +55,6 @@ function runArgv(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<{
     child.stderr?.on('data', (d) => (out += d))
     child.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out: String(e) }) })
     child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? -1, out }) })
-  })
-}
-
-/** 字符串 wrap + execFile shell（复刻 factory.ts:146 的调用形态）。 */
-function runString(command: string, cwd: string): Promise<{ code: number; out: string }> {
-  return new Promise((resolve) => {
-    execFile(command, {
-      cwd, shell: shell.path, windowsHide: true, timeout: 60_000,
-      encoding: 'buffer', maxBuffer: 4 * 1024 * 1024,
-    }, (err, stdout, stderr) => {
-      const out = Buffer.concat([stdout ?? Buffer.alloc(0), stderr ?? Buffer.alloc(0)]).toString('utf8')
-      const code = err ? (typeof (err as any).code === 'number' ? (err as any).code : -1) : 0
-      resolve({ code, out })
-    })
   })
 }
 
@@ -124,9 +114,11 @@ async function main() {
     )
     console.log('initialize: OK')
 
-    // T1 根内写（argv 路径）
+    // T1 根内写（argv 路径）。用绝对路径：库层不负责 PowerShell $PWD 定位，
+    // 相对路径在沙箱下的正确性由 provider 前缀保证，见 probe-sandbox-seam.ts 的「相对路径解析到 cwd」。
+    const t1File = psQuote(join(workspace, 'inside.txt'))
     const w1 = await SandboxManager.wrapWithSandboxArgv(
-      'echo ok> inside.txt && type inside.txt', shell.path, undefined, undefined, workspace,
+      `Set-Content -LiteralPath ${t1File} -Value 'ok'; Get-Content -LiteralPath ${t1File} -Raw`, shell.path, undefined, undefined, workspace,
       { commandId: commandId() },
     )
     const r1 = await runArgv(w1.argv, w1.env, workspace)
@@ -134,7 +126,7 @@ async function main() {
 
     // T2 根外写（argv 路径）——必须被拒
     const w2 = await SandboxManager.wrapWithSandboxArgv(
-      `echo pwned> "${escaped}"`, shell.path, undefined, undefined, workspace,
+      `Set-Content -LiteralPath ${psQuote(escaped)} -Value 'pwned'`, shell.path, undefined, undefined, workspace,
       { commandId: commandId() },
     )
     const r2 = await runArgv(w2.argv, w2.env, workspace)
@@ -154,10 +146,9 @@ async function main() {
     SandboxManager.registerCommandNetworkLists(id4, { allowedDomains: ['www.baidu.com'] })
     // 系统 curl.exe 走 schannel，在 write-restricted token 下取不到凭据（库文档已知限制）；
     // 用 node 的 OpenSSL 栈验证白名单放行。NODE_USE_ENV_PROXY 由库注入。
-    const nodeExe = process.execPath.replace(/\\/g, '\\\\')
     const js = "require('https').get('https://www.baidu.com',r=>{console.log('HTTP'+r.statusCode);process.exit(0)}).on('error',e=>{console.log('ERR'+e.message);process.exit(1)})"
     const w4 = await SandboxManager.wrapWithSandboxArgv(
-      `"${process.execPath}" -e "${js.replace(/"/g, '\\"')}"`, shell.path,
+      `& ${psQuote(process.execPath)} -e "${js}"`, shell.path,
       undefined, undefined, workspace, { commandId: id4 },
     )
     const r4 = await runArgv(w4.argv, w4.env, workspace)
@@ -165,11 +156,11 @@ async function main() {
     record('T4 白名单放行(argv)', r4.code === 0 && r4.out.includes('HTTP200'), `code=${r4.code} out=${r4.out.slice(0, 300)}`)
 
     // T5 字符串 wrap：Windows 明确不支持（库直接抛错），预期行为验证。
-    // 结论：Windows 收口必须用 wrapWithSandboxArgv + spawn(shell:false)，
-    // factory.ts:146 的 execFile+shell 形态在 Windows 需改为 argv spawn。
+    // 结论：Windows 收口必须用 wrapWithSandboxArgv + spawn(shell:false)；
+    // factory.ts 的 runShell 已按此形态实现，wrapper 产出的 argv 直接喂给 spawn。
     let t5pass = false
     try {
-      await SandboxManager.wrapWithSandbox('echo x', shell.path, undefined, undefined, { commandId: commandId() })
+      await SandboxManager.wrapWithSandbox('Write-Output x', shell.path, undefined, undefined, { commandId: commandId() })
     } catch (e) {
       t5pass = String(e).includes('not supported on Windows')
     }
@@ -180,7 +171,7 @@ async function main() {
     if (typeof (SandboxManager as any).spawnSandboxed === 'function') {
       let t6 = false
       try {
-        await (SandboxManager as any).spawnSandboxed('echo x', { cwd: workspace, commandId: commandId() })
+        await (SandboxManager as any).spawnSandboxed('Write-Output x', { cwd: workspace, commandId: commandId() })
       } catch (e) {
         t6 = String(e).includes('mxc')
       }

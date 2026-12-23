@@ -158,7 +158,7 @@ export function buildShellApi(cwd: string, scratchDir: string, sandbox?: Sandbox
           invocation: invocationOf(options.execution),
         })
         commandId = wrapped?.commandId
-        // cwd 与 fs 沙箱同根；命令整体交给内壳解释，支持管道、重定向、&& 与带引号参数。
+        // cwd 与 fs 沙箱同根；命令整体交给内壳解释，管道、重定向与带引号参数由内壳解析。
         const argv = wrapped === null || wrapped === undefined
           ? [shell.path, ...shellFlags(shell.kind), command]
           : wrapped.argv

@@ -3,8 +3,10 @@
  * 并封装 wrapWithSandboxArgv + spawn(shell:false) 收口（阶段0实测的唯一可用形态）。
  *
  * 平台硬约束（阶段0探针结论，详见计划执行记录）：
- * - Windows：字符串 wrap 不支持；内壳用 cmd（MSYS bash 在受限令牌下崩溃）；
- *   子进程 env 是全新沙箱账户 profile，宿主变量到不了子进程 → 用 `set K=V&& ` 前缀注入；
+ * - Windows：字符串 wrap 不支持；内壳用系统自带 Windows PowerShell 5.x（MSYS bash 在受限令牌下崩溃）；
+ *   子进程 env 是全新沙箱账户 profile，宿主变量到不了子进程 → 用 `$env:K='V'; ` 前缀注入；
+ *   PowerShell 启动会重新校验 cwd，祖先链无沙箱 ACE 时 Set-Location 失败、$PWD 落空回退 C:\
+ *   → 命令前缀先 Set-Location，失败再 New-PSDrive 挂载工作根并覆盖 $PWD 为真实路径；
  *   exe 与内壳必须在沙箱账户可执行的位置（用户 profile 下一律拒绝访问）。
  * - 三档/写根变更必须 reset()+initialize()（Windows 文件系统集合会话态固定）。
  * - initialize 自带依赖与出网围栏探针，失败即抛错 → 降级（fail-closed），不自动弹 UAC。
@@ -22,7 +24,7 @@ import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import {
   SandboxManager,
@@ -114,21 +116,64 @@ function windowsExtraDenyRead(): string[] {
 }
 
 /**
- * Windows cmd 内壳的环境变量注入前缀（子进程 env 是全新 profile，只能经命令行传入）。
- * srt-win 已把整条命令包进外层引号交给 cmd /d /s /c（/s 剥首尾引号、内容原样），
- * 前缀不自带引号。`set K=V&& ` 尾部不留空格，避免值带尾随空格；
- * 同一行后续命令须以 `!K!` 延迟展开读取（%K% 在整行解析时预展开，拿不到新值）。
+ * Windows 内壳的环境变量注入前缀（子进程 env 是全新 profile，只能经命令行传入）。
+ * PowerShell 用 `$env:K='V'; `（单引号内转义 `'` 为 `''`；PS 5.x 不支持 `&&`）。
+ * cmd 用 `set K=V&& `，尾部不留空格避免值带尾随空格；同行后续命令须用 `!K!`
+ * 延迟展开（%K% 在整行解析时预展开，拿不到新值）。
  */
-function cmdEnvPrefix(env: Record<string, string> | undefined): string {
+function windowsEnvPrefix(shellPath: string, env: Record<string, string> | undefined): string {
   if (env === undefined) return ''
+  const powerShell = isPowerShell(shellPath)
   let prefix = ''
   for (const [key, value] of Object.entries(env)) {
+    if (powerShell) {
+      prefix += `$env:${key}=${psSingleQuote(value)}; `
+      continue
+    }
     if (value.includes('"')) {
       throw new Error(`环境变量 ${key} 的值含双引号，无法经 cmd 注入沙箱子进程`)
     }
     prefix += `set ${key}=${value}&& `
   }
   return prefix
+}
+
+function isPowerShell(shellPath: string): boolean {
+  const n = basename(shellPath).toLowerCase()
+  return n === 'powershell.exe' || n === 'pwsh.exe'
+}
+
+/**
+ * PowerShell 单引号字面量：内部 `'` 转义为 `''`。
+ */
+function psSingleQuote(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`
+}
+
+/**
+ * Windows 内壳的工作目录定位前缀（仅 PowerShell）。
+ *
+ * 背景：srt 以 write-restricted token 启动子进程，进程 OS cwd 已由 broker 正确设为
+ * 工作目录，但 PowerShell 启动时会重新 Set-Location 校验该路径——它要打开工作目录的
+ * 祖先链，而祖先目录通常没有沙箱 ACE（沙箱只在写根本身落 ACE），于是 Set-Location
+ * 抛 UnauthorizedAccessException，$PWD 落空回退到 C:\。结果：模型的所有相对路径
+ * （Set-Content foo.txt、Get-ChildItem、python script.py …）都解析到 C:\，整体失效。
+ * cmd 不受影响因为它直接继承 OS cwd 不重新校验。
+ *
+ * 修复策略：先尝试 Set-Location 到真实路径（祖先链可读时成功，$PWD 显示真实路径，
+ * 零副作用）；失败则回退到 New-PSDrive 直接挂载工作目录根部再 Set-Location 到该
+ * 驱动器——只打开工作目录本身（已有写授权 ACE），不解析祖先。回退时 $PWD/
+ * Get-Location 会显示 blg:\ 而非真实路径，故再用 Resolve-Path 覆盖 $PWD 为真实
+ * PathInfo：模型看到的 $PWD、以及把 $PWD 透传给原生 exe 的参数都变回真实路径，
+ * 且不影响相对路径解析（解析靠引擎位置，已由 Set-Location blg: 设定）。
+ * 不在祖先链补 (RX) ACE：会让沙箱列出工作目录的兄弟目录名，弱化读隔离。
+ */
+function windowsCwdPrefix(shellPath: string, cwd: string | undefined): string {
+  if (cwd === undefined || !isPowerShell(shellPath)) return ''
+  const q = psSingleQuote(cwd)
+  return `try { Set-Location -LiteralPath ${q} -ErrorAction Stop } catch { `
+    + `$null = New-PSDrive -Name blg -PSProvider FileSystem -Root ${q} -Scope Global; Set-Location blg:; `
+    + `$Global:PWD = (Resolve-Path -LiteralPath ${q}) }; `
 }
 
 /**
@@ -413,9 +458,14 @@ export class SrtSandboxProvider {
       this.#level = 'active'
       this.#reason = undefined
       if (process.platform === 'win32') {
-        // 内壳切 cmd：MSYS bash 在 write-restricted token 下崩溃（阶段0结论3）；
-        // prompts 的 shell 标签经 resolveShell() 自动同步，无需改动。
-        setShellOverride({ path: process.env.ComSpec ?? 'cmd.exe', kind: 'cmd', label: 'cmd' })
+        // 内壳切系统自带 Windows PowerShell 5.x：MSYS bash 在 write-restricted token 下崩溃，
+        // PowerShell 位于 System32 对沙箱账户可执行；prompts 的 shell 标签与语法提示经 resolveShell() 自动同步。
+        const systemRoot = process.env.SystemRoot ?? process.env.windir ?? 'C:\\Windows'
+        setShellOverride({
+          path: join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+          kind: 'powershell5',
+          label: 'Windows PowerShell 5.x',
+        })
       }
       this.#transitioning = false
       this.#emit()
@@ -553,7 +603,10 @@ export class SrtSandboxProvider {
     if (this.#mode === 'off' || this.#level !== 'active' || !this.#initialized) return null
     // level=active 时失败必须抛错（fail-closed），绝不静默直跑。
     const isWin = process.platform === 'win32'
-    const cmd = isWin ? cmdEnvPrefix(opts.env) + command : command
+    // PowerShell：先定位工作目录（祖先链不可读时回退 PSDrive 挂载），再注入环境变量，最后跑命令。
+    const cmd = isWin
+      ? windowsCwdPrefix(opts.binShell, opts.cwd) + windowsEnvPrefix(opts.binShell, opts.env) + command
+      : command
     const commandId = randomBytes(16).toString('hex')
     const controller = new AbortController()
     // 逐命令网络白名单（与会话配置同源；setNetwork 热更新时对在飞 id 重注册）。
@@ -598,6 +651,7 @@ export class SrtSandboxProvider {
     const command = argv.map(quote).join(' ')
     return this.wrapCommand(command, {
       cwd: opts.cwd,
+      // Windows 的 argv 引号化按 MSVCRT/cmd 规则实现，内部脚本启动仍走 cmd（不经模型）；shell_exec 用 PowerShell。
       binShell: isWin ? 'cmd' : opts.binShell,
       env: opts.env,
       signal: opts.signal,

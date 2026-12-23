@@ -87,9 +87,9 @@ function detect(): ShellInfo {
 let cached: ShellInfo | null = null
 
 /**
- * 沙箱档覆盖：Windows 沙箱生效时内壳固定 cmd（MSYS bash 在 write-restricted
- * token 下崩溃，阶段0实测）；null 恢复自动探测。prompts 的 shell 标签经
- * resolveShell().label 自动同步，无需逐处改动。
+ * 沙箱档覆盖：Windows 沙箱生效时内壳固定 Windows PowerShell 5.x（MSYS bash 在
+ * write-restricted token 下崩溃，阶段0实测；PowerShell 在 System32 对沙箱账户可执行）；
+ * null 恢复自动探测。prompts 的 shell 标签经 resolveShell().label 自动同步，无需逐处改动。
  */
 let override: ShellInfo | null = null
 
@@ -110,14 +110,15 @@ export function shellNotes(): string {
   if (resolveShell().kind === 'powershell5') {
     notes.push(
       '- 当前 shell 为 Windows PowerShell 5.x，不支持 `&&` / `||`。条件执行用 `命令1; if ($?) { 命令2 }`（$? 表示上一条命令是否成功）；链式依次写 `命令1; if ($?) { 命令2 }; if ($?) { 命令3 }`（if 语句会传播 $?）。',
-      '- 陷阱：原生程序的 stderr 经 `2>&1` 重定向会把 $? 翻成失败（即使退出码为 0）。判断原生程序成败用 `$LASTEXITCODE -eq 0`，或避免 `2>&1` 与 $? 混用。',
+      '- PowerShell 中 `curl` / `wget` 是 Invoke-WebRequest 的别名，调用原生程序须写 `curl.exe`。',
+      '- 陷阱：原生程序的 stderr 经 `2>&1` 重定向会把 $? 翻成失败，且命令的最终退出码也会变成 1（即使原生程序退出码为 0）。判断原生程序成败用 `$LASTEXITCODE -eq 0`，或避免 `2>&1` 与 $? 混用。',
     )
   }
   // 沙箱激活时 override 非空（仅 win32 会设）：受限令牌下 Schannel 握手必败，
   // 明示替代路径，防模型把 exit 35 误判为网络故障或尝试 --noproxy 绕过。
   if (override !== null && process.platform === 'win32') {
     notes.push(
-      '- 沙箱已激活：Windows 受限令牌下系统 curl（Schannel）与 PowerShell 的 Invoke-WebRequest/Invoke-RestMethod 无法完成 HTTPS 握手（curl 报 exit 35，即使代理已放行）。这是沙箱固有限制，不是网络故障；不要用 --noproxy 等方式绕过（出网受系统级围栏强制）。取网页内容用 web_fetch 工具；shell 内下载/请求 HTTPS 改用 Node（https/fetch）或 Python（urllib/requests），它们走代理可正常出网；白名单外域名会弹审批卡。',
+      '- 沙箱已激活：Windows 受限令牌下系统 curl（Schannel）与 PowerShell 的 Invoke-WebRequest/Invoke-RestMethod 无法完成 HTTPS 握手（curl.exe 报 exit 35，即使代理已放行）。这是沙箱固有限制，不是网络故障；不要用 --noproxy 等方式绕过（出网受系统级围栏强制）。取网页内容用 web_fetch 工具；shell 内下载/请求 HTTPS 改用 Node（https/fetch）或 Python（urllib/requests），它们走代理可正常出网；白名单外域名会弹审批卡。',
     )
   }
   return notes.join('\n')

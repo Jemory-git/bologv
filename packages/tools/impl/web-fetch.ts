@@ -48,7 +48,7 @@ export const webFetch: ToolFactory = () => ({
       return { ok: false, content: `抓取失败：${errorMessage(error)}` }
     }
     if (doc.isBinary) {
-      return `该地址返回的是非文本内容（${doc.contentType || '未知类型'}，约 ${doc.byteLength} 字节），web_fetch 不解析二进制。请改用 shell_exec 下载（如 curl -o 到会话暂存目录）后用对应工具解析。`
+      return `该地址返回的是非文本内容（${doc.contentType || '未知类型'}，约 ${doc.byteLength} 字节），web_fetch 不解析二进制。请改用 shell_exec 下载（如 curl.exe -L -o 到会话暂存目录）后用对应工具解析。`
     }
     if (raw || !/html/i.test(doc.contentType)) return truncateText(doc.text)
 

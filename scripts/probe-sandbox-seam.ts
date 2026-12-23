@@ -2,12 +2,12 @@
  * 阶段1验收探针：直测 SrtSandboxProvider 的三档语义与写根边界（不入 bundle）。
  * 运行：npx tsx scripts/probe-sandbox-seam.ts
  *
- * 验收：workspace 档根内写✓/根外写✗/暂存根写✓/环境变量注入✓；
+ * 验收：workspace 档根内写✓/相对路径解析到 cwd✓/根外写✗/暂存根写✓/环境变量注入✓；
  * readonly 档根内写✗；off 档 wrap=null 直跑；dispose 后状态复位。
  * Windows 依赖阶段0已安装的 srt-sandbox 账户与 Public 目录的 srt-win.exe。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SrtSandboxProvider } from '../packages/sandbox/srt-provider.ts'
@@ -25,10 +25,10 @@ const outside = mkdtempSync(join(tmpdir(), 'blg-seam-out-'))
 let lastStatus: SandboxStatus | undefined
 const provider = new SrtSandboxProvider('workspace', undefined, (s) => { lastStatus = s })
 
-/** 按平台生成「写文件」命令：cmd 重定向 / POSIX touch。 */
+/** 按平台生成「写文件」命令：PowerShell Set-Content / POSIX printf。 */
 function writeCmd(target: string): string {
   return process.platform === 'win32'
-    ? `echo seam-ok> "${target}"`
+    ? `Set-Content -LiteralPath '${target.replaceAll("'", "''")}' -Value 'seam-ok'`
     : `printf seam-ok > '${target}'`
 }
 
@@ -57,7 +57,9 @@ function runWrapped(wrapped: SandboxSpawn, cwd: string): Promise<{ code: number;
 }
 
 async function main(): Promise<void> {
-  const binShell = process.platform === 'win32' ? 'cmd' : (process.env.SHELL ?? '/bin/sh')
+  const binShell = process.platform === 'win32'
+    ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    : (process.env.SHELL ?? '/bin/sh')
 
   await provider.ensureReady([ws, scratch])
   record('workspace 初始化', provider.status().level === 'active', JSON.stringify(provider.status()))
@@ -73,6 +75,20 @@ async function main(): Promise<void> {
   const r1 = await runWrapped(w1, ws)
   record('根内写成功', r1.code === 0 && existsSync(inTarget), `code=${r1.code} ${r1.out.slice(0, 200)}`)
 
+  // 相对路径解析到 cwd ✓
+  // 写受限 token 下 PowerShell 启动时 Set-Location 校验祖先链失败，$PWD 落空到 C:\；
+  // provider 前缀（Set-Location 失败时回退 New-PSDrive 挂载工作根 + 覆盖 $PWD 为真实路径）
+  // 修正之。验证：模型的相对命令落到 cwd（而非 C:\），且 $PWD 对原生进程显示真实路径。
+  const relTarget = join(ws, 'rel.txt')
+  const relCmd = process.platform === 'win32'
+    ? `Set-Content -LiteralPath 'rel.txt' -Value 'rel'; Get-Item -LiteralPath 'rel.txt' | ForEach-Object { Write-Output $_.FullName }`
+    : `printf rel > rel.txt; pwd`
+  const wRel = await provider.wrapCommand(relCmd, { cwd: ws, binShell })
+  const rRel = wRel === null ? { code: -1, out: 'wrap null' } : await runWrapped(wRel, ws)
+  record('相对路径解析到 cwd',
+    rRel.code === 0 && existsSync(relTarget) && rRel.out.includes(ws),
+    `code=${rRel.code} ${rRel.out.slice(0, 200)}`)
+
   // 根外写 ✗
   const outTarget = join(outside, 'outside.txt')
   const w2 = await provider.wrapCommand(writeCmd(outTarget), { cwd: ws, binShell })
@@ -85,10 +101,9 @@ async function main(): Promise<void> {
   const r3 = w3 === null ? { code: -1, out: 'wrap null' } : await runWrapped(w3, scratch)
   record('暂存根写成功', r3.code === 0 && existsSync(scratchTarget), `code=${r3.code}`)
 
-  // 环境变量注入 ✓（BLG_SCRATCH_DIR 经 cmd 前缀 / POSIX env 到达子进程）。
-  // Win 用延迟展开 !VAR!：%VAR% 在整行解析时预展开，同行 set 后读不到新值（cmd 语义）。
+  // 环境变量注入 ✓（BLG_SCRATCH_DIR 经 PowerShell $env: 前缀 / POSIX env 到达子进程）。
   const echoCmd = process.platform === 'win32'
-    ? 'cmd /v:on /c "echo !BLG_SCRATCH_DIR!"'
+    ? 'Write-Output $env:BLG_SCRATCH_DIR'
     : 'printf %s "$BLG_SCRATCH_DIR"'
   const w4 = await provider.wrapCommand(echoCmd, { cwd: ws, binShell, env: { BLG_SCRATCH_DIR: scratch } })
   if (process.env.BLG_DEBUG_WRAP === '1' && w4 !== null) {
@@ -103,7 +118,7 @@ async function main(): Promise<void> {
   record('readonly 初始化', provider.status().level === 'active', JSON.stringify(provider.status()))
   // 读 ✓：workspace 阶段写入的文件仍可读（证明不是启动被拒的假通过）
   const readCmd = process.platform === 'win32'
-    ? `type "${inTarget}"`
+    ? `Get-Content -LiteralPath '${inTarget.replaceAll("'", "''")}' -Raw`
     : `cat '${inTarget}'`
   const w5r = await provider.wrapCommand(readCmd, { cwd: ws, binShell })
   const r5r = w5r === null ? { code: -1, out: 'wrap null' } : await runWrapped(w5r, ws)
@@ -118,7 +133,7 @@ async function main(): Promise<void> {
 
   // off 档：wrap=null（调用方直跑）
   await provider.setMode('off')
-  const w6 = await provider.wrapCommand('echo off', { cwd: ws, binShell })
+  const w6 = await provider.wrapCommand('Write-Output off', { cwd: ws, binShell })
   record('off 档不包裹', w6 === null && provider.status().mode === 'off')
 
   // dispose：状态复位、持久写根释放

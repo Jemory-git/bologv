@@ -43,7 +43,7 @@ export interface ShellResult {
 
 /** Shell 工具能力（超时限制 + 输出截断）。 */
 export interface ToolShellApi {
-  /** 以 shell 解释整条命令（支持管道、重定向、&&）；超时终止复用退出码语义。 */
+  /** 以 shell 解释整条命令（管道、重定向、引号交由内壳处理）；超时终止复用退出码语义。 */
   exec(command: string, options?: { timeoutMs?: number; execution?: ToolExecution }): Promise<ShellResult>
 }
 
