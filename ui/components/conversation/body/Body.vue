@@ -8,7 +8,7 @@
 import { computed, useTemplateRef, watch, nextTick } from 'vue'
 import { projectTranscript } from './projection.ts'
 import Empty from './Empty.vue'
-import TranscriptRows from './TranscriptRows.vue'
+import TranscriptRows from './row/TranscriptRows.vue'
 import TurnStatus from './TurnStatus.vue'
 
 import type { ChatEntry } from '@ui/types/view-model.ts'

@@ -13,7 +13,7 @@ import { ref } from 'vue'
 import Image from '@ui/components/Image.vue'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { useService } from '@ui/use'
-import { referenceIcon } from '../reference/reference-icon.ts'
+import { referenceIcon } from '../../reference/reference-icon.ts'
 import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 import type { ToolArtifact } from '@pkg/tools/types.ts'
 

@@ -5,7 +5,7 @@
  */
 import { computed } from 'vue'
 import { referenceLabels } from '@pkg/session/references.ts'
-import ReferenceCard from '../reference/ReferenceCard.vue'
+import ReferenceCard from '../../reference/ReferenceCard.vue'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 
 //states

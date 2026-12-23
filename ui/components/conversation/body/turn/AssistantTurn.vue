@@ -8,14 +8,14 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import Artifacts from './Artifacts.vue'
-import MessageText from './MessageText.vue'
 import PlanBlock from './PlanBlock.vue'
-import ProcessBlock from './ProcessBlock.vue'
-import { formatDuration } from './duration.ts'
+import { formatDuration } from '../duration.ts'
 import { pendingApprovalsOf } from './pending-approvals.ts'
+import MessageText from '../text/MessageText.vue'
+import ProcessBlock from '../process/ProcessBlock.vue'
 import { useApprovalStore } from '@ui/stores/approval.ts'
 
-import type { TranscriptRow } from './projection.ts'
+import type { TranscriptRow } from '../projection.ts'
 
 type AssistantTurnRow = Extract<TranscriptRow, { kind: 'assistant-turn' }>
 

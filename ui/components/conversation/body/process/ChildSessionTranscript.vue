@@ -11,10 +11,10 @@
  */
 import { computed } from 'vue'
 import { useChildSessionTranscript } from '@ui/composables/use-child-session-transcript.ts'
-import AssistantTurn from './AssistantTurn.vue'
-import SystemNotice from './SystemNotice.vue'
-import TaskRow from './TaskRow.vue'
-import { projectTranscript } from './projection.ts'
+import AssistantTurn from '../turn/AssistantTurn.vue'
+import SystemNotice from '../row/SystemNotice.vue'
+import TaskRow from '../row/TaskRow.vue'
+import { projectTranscript } from '../projection.ts'
 
 //states
 const props = defineProps<{ sessionId: string }>()

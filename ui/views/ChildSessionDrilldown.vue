@@ -5,7 +5,7 @@
  * 没有输入区、不能切换或重命名——子会话的生命周期由父会话的 dispatch 管理。
  * 加载保证（先订阅再拉历史 + seq 去重）收敛在 useChildSessionTranscript。
  */
-import ChildSessionTranscript from '@ui/components/conversation/body/ChildSessionTranscript.vue'
+import ChildSessionTranscript from '@ui/components/conversation/body/process/ChildSessionTranscript.vue'
 
 //states
 defineProps<{ sessionId: string }>()

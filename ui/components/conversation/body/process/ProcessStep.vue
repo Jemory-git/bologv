@@ -6,9 +6,9 @@
 import ReasoningRow from './ReasoningRow.vue'
 import ToolCallRow from './ToolCallRow.vue'
 import ChildSessionBlock from './ChildSessionBlock.vue'
-import MarkdownText from './MarkdownText.vue'
+import MarkdownText from '../text/MarkdownText.vue'
 
-import type { ProcessStep } from './projection.ts'
+import type { ProcessStep } from '../projection.ts'
 
 //states
 defineProps<{ step: ProcessStep; sessionId: string | null }>()

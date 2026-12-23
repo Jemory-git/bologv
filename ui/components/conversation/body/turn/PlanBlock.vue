@@ -4,10 +4,10 @@
  * 运行中展开；结束即收起，与过程块保持同一交互。
  */
 import { computed } from 'vue'
-import Collapsible from './Collapsible.vue'
-import ReasoningRow from './ReasoningRow.vue'
+import Collapsible from '../Collapsible.vue'
+import ReasoningRow from '../process/ReasoningRow.vue'
 
-import type { PlanView } from './projection.ts'
+import type { PlanView } from '../projection.ts'
 
 //states
 const props = defineProps<{ plan: PlanView; active: boolean; sessionId: string | null }>()

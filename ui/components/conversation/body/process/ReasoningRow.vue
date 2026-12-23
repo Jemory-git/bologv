@@ -4,7 +4,7 @@
  * 展开时才按事件 seq 读取全文；全文可能很长，限高滚动，不截断。
  */
 import { ref } from 'vue'
-import Collapsible from './Collapsible.vue'
+import Collapsible from '../Collapsible.vue'
 import { getSessionReasoning } from '@ui/http/sessions.ts'
 
 /** 会话内已取到的思考全文：展开/收起、行重渲染都不重复请求。 */

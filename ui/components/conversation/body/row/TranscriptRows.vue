@@ -6,12 +6,12 @@
  * 子会话的行集合是 task / assistant-turn，与主对话不同，共享会给双方都留下死分支。
  * 本组件不包布局容器，行间距由调用方的 rows 容器决定。
  */
-import AssistantTurn from './AssistantTurn.vue'
 import HandoffNotice from './HandoffNotice.vue'
 import SystemNotice from './SystemNotice.vue'
 import UserMessage from './UserMessage.vue'
+import AssistantTurn from '../turn/AssistantTurn.vue'
 
-import type { TranscriptRow } from './projection.ts'
+import type { TranscriptRow } from '../projection.ts'
 
 //states
 defineProps<{ rows: readonly TranscriptRow[]; sessionId: string | null; who?: string }>()

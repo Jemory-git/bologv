@@ -8,13 +8,13 @@
  * 折叠态不显示结果摘要——结论已在父轮次的正文里，这里只表达「有一次子会话运行」。
  */
 import { computed, ref } from 'vue'
-import Collapsible from './Collapsible.vue'
+import Collapsible from '../Collapsible.vue'
 import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useDrilldownStore } from '@ui/stores/drilldown.ts'
 import { useRunStore } from '@ui/stores/run.ts'
 import ChildSessionTranscript from './ChildSessionTranscript.vue'
 
-import type { ToolCallPair } from './projection.ts'
+import type { ToolCallPair } from '../projection.ts'
 
 //states
 const props = defineProps<{ pair: ToolCallPair }>()

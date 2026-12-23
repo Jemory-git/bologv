@@ -5,7 +5,7 @@
  */
 import { computed, ref } from 'vue'
 import { decideApproval } from '@ui/http'
-import type { ApprovalView } from './projection.ts'
+import type { ApprovalView } from '../projection.ts'
 
 //states
 const props = defineProps<{ approval: ApprovalView }>()

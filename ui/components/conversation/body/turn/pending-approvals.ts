@@ -5,7 +5,7 @@
  * 调用行用同一判定渲染等待状态与失效提示。
  */
 
-import type { ApprovalView, ToolCallPair } from './projection.ts'
+import type { ApprovalView, ToolCallPair } from '../projection.ts'
 
 /** 挂起待裁决的审批：无裁决、调用无结果，且仍在主进程 pending 清单里（刷新后据此判活）。 */
 export function pendingApprovalsOf(
