@@ -9,7 +9,7 @@
 
 import type { PluginObject } from '@pkg/cordis'
 import { SKILL_CATALOG_SERVICE_NAME, type OwnedSkill, type Skill, type SkillCatalogService, type SkillOwner } from './types.ts'
-import { createSkillsManager } from './manager.ts'
+import { createSkillCatalog } from './catalog.ts'
 
 export interface SkillsPluginConfig {
   /** 公共内置 skill 源（.md 文本）；所有 agent 可见；缺失时 apply 内抛错。 */
@@ -31,9 +31,9 @@ export const skillsPlugin: PluginObject = {
     if (sharedSources === undefined || agentSources === undefined || loadUser === undefined || saveUser === undefined || removeUser === undefined) {
       throw new Error('skills: 缺少必需的配置项 sharedSources / agentSources / loadUser / saveUser / removeUser')
     }
-    const manager = createSkillsManager({ sharedSources, agentSources, loadUser, saveUser, removeUser })
+    const catalog = createSkillCatalog({ sharedSources, agentSources, loadUser, saveUser, removeUser })
     // 首次加载：公共内置 + 各 agent 私有内置 + 外置合并完再对外提供，避免消费方拿到空目录。
-    await manager.reload()
-    ctx.provide<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME, manager)
+    await catalog.reload()
+    ctx.provide<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME, catalog)
   },
 }

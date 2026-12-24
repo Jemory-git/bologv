@@ -17,7 +17,7 @@ interface Entry {
   owner: SkillOwner
 }
 
-export function createSkillsManager(options: {
+export function createSkillCatalog(options: {
   /** 公共内置 skill 源（.md 文本）；所有 agent 可见。 */
   sharedSources: readonly string[]
   /** 各 agent 私有内置 skill 源，按 agentId 分组；仅所属 agent 可见。 */
