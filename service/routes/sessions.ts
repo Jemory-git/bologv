@@ -2,12 +2,13 @@
  * 会话管理路由：列出 / 创建 / 读取历史 / 重命名。
  *
  *   GET    /api/sessions            → data: SessionSummary[]（按最近活跃倒序）
- *   POST   /api/sessions            → data: { id }（新建空会话，返回 id）
- *   GET    /api/sessions/:id/events → data: { agentId, events, running, runStatus? }
+ *   POST   /api/sessions            → data: { id, originAgentId, projectId }（新建空会话）
+ *   GET    /api/sessions/:id/events → data: { agentId, parentId, events, running, runStatus? }
  *   GET    /api/sessions/:id/reasoning?seq=N → data: { text }（思考全文，按事件 seq 定位）
  *   PATCH  /api/sessions/:id        → data: { id, title }（重命名，写 meta.json）
  *   DELETE /api/sessions/:id        → data: { id }（删除目录；运行中的会话拒绝删除）
  *
+ * running 一律取自 sessionManager（实例占用），与删除校验同源；
  * 事件传输两条路径：历史走 HTTP，增量走 IPC broadcast（broadcast 载荷自带 sessionId）。
  */
 
@@ -61,7 +62,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
     }
 
     const created = await booted.sessionManager.create(agent.definition.id, projectId)
-    ctx.apiSuccess({ msg: 'ok', data: { id: created.id, agentId: agent.definition.id, projectId } })
+    ctx.apiSuccess({ msg: 'ok', data: { id: created.id, originAgentId: agent.definition.id, projectId } })
   })
 
   // GET /:id/events — 读取指定会话的完整事件历史（驻留实例优先，其次只读文件）。
@@ -81,7 +82,7 @@ export function createSessionsRouter(bootedPromise: Promise<Booted>) {
         agentId,
         parentId,
         events: [...events],
-        running: booted.runs.isRunning(id),
+        running: booted.sessionManager.isRunning(id),
         ...(runStatus !== undefined ? { runStatus } : {}),
       },
     })

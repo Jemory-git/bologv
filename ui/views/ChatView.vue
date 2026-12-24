@@ -82,7 +82,7 @@
       }
       sessionId = data.id
       chat.setRequesting(null, false)
-      chat.openSession(data.id, data.agentId)
+      chat.openSession(data.id, data.originAgentId)
       chat.setRequesting(sessionId, true)
     }
 

@@ -263,7 +263,7 @@ export interface RunStatusPatch {
 export interface RunHandle {
   /** 本轮的取消信号：abort() 触发；循环、LLM 请求与工具共用同一个信号。 */
   readonly signal: AbortSignal
-  /** 覆盖当前状态并广播；与上一状态同阶段同动作时沿用原 since，阶段或动作切换即重新计时。 */
+  /** 覆盖当前状态并广播；生产者只给本步事实，全量快照由运行态服务拼装。 */
   update(step: number, patch: RunStatusPatch): void
   /** 收尾：广播 idle 快照并释放该会话的运行态。幂等。 */
   end(): void
@@ -274,8 +274,6 @@ export interface Runs {
   begin(input: { sessionId: string; turn: number }): RunHandle
   /** 该会话正在运行时的快照；空闲、或刚 begin 尚未发出首个快照时为 undefined。 */
   current(sessionId: string): RunStatus | undefined
-  /** 该会话是否有一轮在跑（begin 到 end 之间，与是否已发出快照无关）。 */
-  isRunning(sessionId: string): boolean
   /** 请求取消该会话本轮；没有在跑返回 false。循环在安全点感知并记 run/aborted。 */
   abort(sessionId: string): boolean
 }

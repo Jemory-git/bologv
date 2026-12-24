@@ -3,7 +3,7 @@
  *
  * 为什么单独成服务而不是让循环直接 emit：
  *   - 快照要能被 HTTP 读到（刷新后恢复运行态），必须有唯一的持有者；
- *   - 同阶段同动作内的进度更新要沿用同一个 since，调用方不该自己记；
+ *   - 运行态由单一服务持有，UI 与 HTTP 都读同一份快照，不各自维护副本；
  *   - 取消也挂在同一个条目上：controller 与状态同源，abort 不需要再找第二处。
  *
  * 这里刻意只管「运行」不管「占用」：会话实例是否被占用仍由 sessionManager 记录，
@@ -85,10 +85,6 @@ export const runsPlugin: PluginObject = {
 
       current(sessionId: string): RunStatus | undefined {
         return entries.get(sessionId)?.status ?? undefined
-      },
-
-      isRunning(sessionId: string): boolean {
-        return entries.has(sessionId)
       },
 
       abort(sessionId: string): boolean {

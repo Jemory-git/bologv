@@ -5,7 +5,7 @@
  * 路由 handler 和 ui/http 的客户端函数签名共同消费这份。
  */
 
-import type { MainPluginInfo, MainPluginStatus } from '@pkg/main-plugins'
+import type { MainPluginInfo } from '@pkg/main-plugins'
 import type { RunStatus } from '@pkg/loop'
 import type { ReferenceMeta } from '@pkg/session/references.ts'
 import type { SessionEvent } from '@pkg/session/types.ts'
@@ -108,8 +108,8 @@ export interface SessionCreateRequest {
 
 export interface SessionCreateResponse {
   id: string
-  /** 该会话绑定的 agent；创建时确定，之后不变。 */
-  agentId: string
+  /** 创建时的 agent（origin）；移交后会由接手方成为当前 agent，见 SessionSummary.agentId。 */
+  originAgentId: string
   /** 该会话绑定的项目；创建时确定，之后不变。 */
   projectId: string
 }
