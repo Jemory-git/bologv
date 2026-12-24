@@ -5,9 +5,9 @@
  * 与 grep_files 的分工是硬边界——按名字找用本工具，按内容找用 grep_files。
  */
 
-import { globMatcher } from '../glob.ts'
+import { globMatcher } from '../support/glob.ts'
 import type { ToolFactory } from '../types.ts'
-import { walkFiles } from '../walk.ts'
+import { walkFiles } from '../support/walk.ts'
 
 const DEFAULT_MAX_RESULTS = 200
 const HARD_MAX_RESULTS = 1000

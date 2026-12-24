@@ -6,9 +6,9 @@
  */
 
 import { errorMessage } from '@pkg/errors'
-import { globMatcher } from '../glob.ts'
+import { globMatcher } from '../support/glob.ts'
 import type { ToolFactory } from '../types.ts'
-import { walkFiles } from '../walk.ts'
+import { walkFiles } from '../support/walk.ts'
 
 const DEFAULT_MAX_RESULTS = 50
 const HARD_MAX_RESULTS = 200

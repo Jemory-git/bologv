@@ -22,7 +22,7 @@
 import vm from 'node:vm'
 import { ARTIFACTS_DATA_KEY, STRUCTURED_DATA_KEY } from '../types.ts'
 import type { ApprovalWaitState, Tool, ToolExecution, ToolFactory, ToolResult, ToolScratchApi } from '../types.ts'
-import { createPausableTimer, type PausableTimer } from '../wait.ts'
+import { createPausableTimer, type PausableTimer } from '../capabilities/wait.ts'
 
 /** 沙箱超时（毫秒）。 */
 const TIMEOUT_MS = 30_000

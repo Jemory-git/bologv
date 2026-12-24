@@ -16,7 +16,7 @@ import {
   checkWindowsSandboxStatusAsync,
   installWindowsSandboxAsync,
 } from '@anthropic-ai/sandbox-runtime'
-import { resolveShell } from '../packages/tools/shell.ts'
+import { resolveShell } from '../packages/tools/capabilities/shell.ts'
 
 const skipInstall = process.argv.includes('--skip-install')
 // Windows 探针用系统自带 Windows PowerShell 5.x：位于 System32，对沙箱账户可执行；

@@ -11,11 +11,11 @@
 import { resolve } from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { readFile, realpath, stat, writeFile, mkdir, readdir } from 'node:fs/promises'
-import { isInside, resolveWithin } from './paths.ts'
-import { decodeOutput, resolveShell } from './shell.ts'
+import { isInside, resolveWithin } from './support/paths.ts'
+import { decodeOutput, resolveShell } from './capabilities/shell.ts'
 import { invocationOf, type ApprovalWaitState, type ShellResult, type ToolFsApi, type ToolShellApi } from './types.ts'
-import { createPausableTimer } from './wait.ts'
-import type { ShellKind } from './shell.ts'
+import { createPausableTimer } from './capabilities/wait.ts'
+import type { ShellKind } from './capabilities/shell.ts'
 import type { SandboxService } from '@pkg/sandbox/types.ts'
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024     // 2MB

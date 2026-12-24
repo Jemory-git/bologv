@@ -37,7 +37,7 @@ import { SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME, type Sessio
 import { SKILL_CATALOG_SERVICE_NAME, type SkillCatalogService } from '@pkg/skills'
 import { discoverTools } from './discover.ts'
 import { buildFsApi, buildShellApi } from './factory.ts'
-import { buildScratchApi } from './scratch.ts'
+import { buildScratchApi } from './capabilities/scratch.ts'
 import type {
   BrowserApi,
   DispatchApi,

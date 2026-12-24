@@ -6,7 +6,7 @@
  * 命令执行器订阅它，在挂起时暂停计时器、结算时按剩余时间恢复。
  */
 
-import type { ApprovalWaitState } from './types.ts'
+import type { ApprovalWaitState } from '../types.ts'
 
 export interface ApprovalWaitController {
   /** 供工具读取/订阅的状态。 */

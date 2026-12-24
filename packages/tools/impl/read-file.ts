@@ -11,8 +11,8 @@
 
 import { isAbsolute, relative, resolve } from 'node:path'
 import { errorMessage } from '@pkg/errors'
-import { isInside } from '../paths.ts'
-import { stagedCopyExists, stagingPath } from '../staging.ts'
+import { isInside } from '../support/paths.ts'
+import { stagedCopyExists, stagingPath } from '../support/staging.ts'
 import type { ToolFactory, ToolRunContext } from '../types.ts'
 
 const DEFAULT_LIMIT = 400

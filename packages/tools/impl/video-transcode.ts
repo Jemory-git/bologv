@@ -6,10 +6,10 @@
  */
 
 import { resolve } from 'node:path'
-import { resolveBinary } from '../resolve-binary.ts'
-import { prepareStaging, stagedMissingHint, writeRefusal } from '../staging.ts'
+import { resolveBinary } from '../support/resolve-binary.ts'
+import { prepareStaging, stagedMissingHint, writeRefusal } from '../support/staging.ts'
 import { ARTIFACTS_DATA_KEY } from '../types.ts'
-import { closeProgressFile, openProgressFile, renderProgress, watchProgress } from './ffmpeg-progress.ts'
+import { closeProgressFile, openProgressFile, renderProgress, watchProgress } from '../support/ffmpeg-progress.ts'
 import type { ToolArtifact, ToolFactory, ToolResult } from '../types.ts'
 
 export const videoTranscode: ToolFactory = (ctx) => ({

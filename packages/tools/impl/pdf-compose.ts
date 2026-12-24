@@ -7,7 +7,7 @@
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { prepareStaging, stagedMissingHint, writeRefusal } from '../staging.ts'
+import { prepareStaging, stagedMissingHint, writeRefusal } from '../support/staging.ts'
 import { ARTIFACTS_DATA_KEY } from '../types.ts'
 import type { ToolArtifact, ToolFactory, ToolResult } from '../types.ts'
 

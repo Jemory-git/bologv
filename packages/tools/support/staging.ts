@@ -20,7 +20,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { isInside } from './paths.ts'
-import type { ToolFsApi } from './types.ts'
+import type { ToolFsApi } from '../types.ts'
 
 /** 待应用区相对工作目录的位置。 */
 const STAGING_DIR = join('.bologv', 'staging')

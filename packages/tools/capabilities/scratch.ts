@@ -11,10 +11,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, resolve } from 'node:path'
-import { killTree } from './factory.ts'
-import { resolveWithin } from './paths.ts'
+import { killTree } from '../factory.ts'
+import { resolveWithin } from '../support/paths.ts'
 import { decodeOutput, findOnPath, resolveShell } from './shell.ts'
-import { invocationOf, type ApprovalWaitState, type ShellResult, type ToolScratchApi } from './types.ts'
+import { invocationOf, type ApprovalWaitState, type ShellResult, type ToolScratchApi } from '../types.ts'
 import { createPausableTimer } from './wait.ts'
 import type { SandboxService } from '@pkg/sandbox/types.ts'
 

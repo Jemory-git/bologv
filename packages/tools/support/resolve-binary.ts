@@ -8,7 +8,7 @@
 
 import { join } from 'node:path'
 import * as fs from 'node:fs'
-import type { ToolRunContext } from './types.ts'
+import type { ToolRunContext } from '../types.ts'
 
 /** 已知二进制的裸名注册表（不含 .exe）。 */
 const EXE_NAMES: Record<string, string> = {

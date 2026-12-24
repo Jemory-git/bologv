@@ -9,7 +9,7 @@
  */
 
 import { errorMessage } from '@pkg/errors'
-import { extractText, truncateText } from '../html-text.ts'
+import { extractText, truncateText } from '../support/html-text.ts'
 import { ARTIFACTS_DATA_KEY } from '../types.ts'
 import type { BrowserRenderResult, ToolArtifact, ToolFactory, ToolResult, ToolScratchApi } from '../types.ts'
 

@@ -5,7 +5,7 @@
  * 让两个工具看到的文件集合完全一致，避免「find 找得到、grep 搜不到」这类不一致。
  */
 
-import type { ToolFsApi } from './types.ts'
+import type { ToolFsApi } from '../types.ts'
 
 const SKIP_ENTRIES = new Set(['node_modules', '.git', '.svn', '.hg'])
 

@@ -5,6 +5,9 @@
  * 不需要理解 Cordis，不需要写 plugin；就写一个 (ctx) => Tool 工厂函数。
  * query_capabilities 也是普通工厂，与其他 tool 一视同仁。
  *
+ * 目录约定：impl/ 只放 ToolFactory；工具共用的辅助实现放 support/（不从 index 导出），
+ * ToolRunContext 的能力实现放 capabilities/。
+ *
  * 文件能力按工作流排列：定位（find_files）→ 检索（grep_files）→ 读取（read_file）
  * → 写入（write_file / edit_file）。
  * 媒体能力按依赖排列：ensure_binary（ffmpeg 发现）→ video_* / pdf_*（消费）。

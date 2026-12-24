@@ -6,7 +6,7 @@
  */
 
 import { errorMessage } from '@pkg/errors'
-import { prepareStaging, writeRefusal } from '../staging.ts'
+import { prepareStaging, writeRefusal } from '../support/staging.ts'
 import type { ToolFactory } from '../types.ts'
 
 export const writeFile: ToolFactory = (ctx) => ({

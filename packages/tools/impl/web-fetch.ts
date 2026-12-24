@@ -9,7 +9,7 @@
  */
 
 import { errorMessage } from '@pkg/errors'
-import { extractText, truncateText } from '../html-text.ts'
+import { extractText, truncateText } from '../support/html-text.ts'
 import type { ToolFactory } from '../types.ts'
 
 const TIMEOUT_MS = 30_000
