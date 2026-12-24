@@ -5,7 +5,7 @@
    * 新建会话归入默认项目（不传 projectId，由后端回退默认项目）。
    * 搜索词写入共享状态，同时作用于下方「项目」与「默认项目」两个区块。
    */
-  import { sidebarSessions } from './sidebarSessions.ts'
+  import { sidebarSessions } from './sidebar-sessions.ts'
 
   /** 搜索入口暂时下线，后续需要时置 true 即可恢复；过滤能力本身仍在共享状态里。 */
   const SHOW_SEARCH = false

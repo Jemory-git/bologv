@@ -10,7 +10,7 @@ import { computed } from 'vue'
 import SessionItem from './SessionItem.vue'
 import SessionMenu from './SessionMenu.vue'
 import type { SessionSummary } from '@ui/types/view-model.ts'
-import type { MenuAnchor } from './sidebarSessions.ts'
+import type { MenuAnchor } from './sidebar-sessions.ts'
 
 const props = defineProps<{
   sessions: SessionSummary[]

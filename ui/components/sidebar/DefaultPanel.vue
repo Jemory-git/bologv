@@ -9,7 +9,7 @@
 import { computed } from 'vue'
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from '../../../shared/contracts/dto.ts'
 import SessionList from './SessionList.vue'
-import { sidebarSessions } from './sidebarSessions.ts'
+import { sidebarSessions } from './sidebar-sessions.ts'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { useService } from '@ui/composables/ctx-service.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
