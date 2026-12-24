@@ -1,6 +1,6 @@
 import { RA_LOOP_KIND } from '@pkg/loop'
 import type { AgentDefinition } from '../types.ts'
-import { buildDesignerPrompt } from './prompts/index.ts'
+import { buildSystemPrompt } from './prompts/index.ts'
 import { designerSkillSources } from './skills/index.ts'
 
 export const designerAgent: AgentDefinition = {
@@ -9,7 +9,7 @@ export const designerAgent: AgentDefinition = {
   description: '视觉设计助手：品牌视觉、海报、社媒配图与 UI 界面',
   loopKind: RA_LOOP_KIND,
   maxSteps: 50,
-  buildPrompt: buildDesignerPrompt,
+  buildPrompt: buildSystemPrompt,
   skillSources: designerSkillSources,
 }
 

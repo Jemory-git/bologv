@@ -9,5 +9,8 @@ export { default as skillCatalog } from './prompts/skill-catalog.md'
 /** prompt 构建共享工具：插值、目录渲染。 */
 export * from './prompts-utils.ts'
 
+/** prompt 段装配：所有 agent 共用的段序与 marker 取值。 */
+export * from './prompt-assembly.ts'
+
 /** 公共内置 skill：所有 agent 共享。 */
 export * from './skills/index.ts'
