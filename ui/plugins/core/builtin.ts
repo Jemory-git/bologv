@@ -13,12 +13,12 @@ import { electronBridge } from '@ui/plugins/core/electron-bridge.ts'
 import { windowControls } from '@ui/plugins/titlebar/window-controls/window-controls.ts'
 import { pluginsPage } from '@ui/plugins/plugins-page/plugins-page.ts'
 import { schedulesPage } from '@ui/plugins/schedules-page/schedules-page.ts'
-import { sessionPathItem } from '@ui/plugins/statusbar/session-path/session-path.ts'
-import { versionItem } from '@ui/plugins/statusbar/version/version.ts'
-import { reloadBtn } from '@ui/plugins/statusbar/reload/reload.ts'
-import { workingDirItem } from '@ui/plugins/statusbar/working-dir/working-dir.ts'
-import { observeToolCall } from '@ui/plugins/statusbar/observe-tool-call/observe-tool-call.ts'
-import { sandboxItem } from '@ui/plugins/statusbar/sandbox/sandbox.ts'
+import { sessionPathPlugin } from '@ui/plugins/statusbar/session-path/session-path.ts'
+import { versionPlugin } from '@ui/plugins/statusbar/version/version.ts'
+import { reloadPlugin } from '@ui/plugins/statusbar/reload/reload.ts'
+import { workingDirPlugin } from '@ui/plugins/statusbar/working-dir/working-dir.ts'
+import { observeToolCallPlugin } from '@ui/plugins/statusbar/observe-tool-call/observe-tool-call.ts'
+import { sandboxPlugin } from '@ui/plugins/statusbar/sandbox/sandbox.ts'
 import { adPosition } from '@ui/plugins/ad-position/ad-position.ts'
 
 export const BUILTIN_PLUGINS: BuiltinPluginMeta[] = [
@@ -69,40 +69,40 @@ export const BUILTIN_PLUGINS: BuiltinPluginMeta[] = [
   // —— 可切换插件（状态栏条目）——
   {
     origin: 'builtin',
-    id: workingDirItem.name,
-    plugin: workingDirItem,
+    id: workingDirPlugin.name,
+    plugin: workingDirPlugin,
     label: '工作目录',
     fixed: false,
     description: '状态栏条目',
   },
   {
     origin: 'builtin',
-    id: sessionPathItem.name,
-    plugin: sessionPathItem,
+    id: sessionPathPlugin.name,
+    plugin: sessionPathPlugin,
     label: '会话路径',
     fixed: false,
     description: '状态栏条目',
   },
   {
     origin: 'builtin',
-    id: versionItem.name,
-    plugin: versionItem,
+    id: versionPlugin.name,
+    plugin: versionPlugin,
     label: '版本号',
     fixed: false,
     description: '状态栏条目',
   },
   {
     origin: 'builtin',
-    id: reloadBtn.name,
-    plugin: reloadBtn,
+    id: reloadPlugin.name,
+    plugin: reloadPlugin,
     label: '重新加载',
     fixed: false,
     description: '重新加载',
   },
   {
     origin: 'builtin',
-    id: observeToolCall.name,
-    plugin: observeToolCall,
+    id: observeToolCallPlugin.name,
+    plugin: observeToolCallPlugin,
     label: '观察工具调用',
     fixed: false,
     defaultEnabled: true,
@@ -110,8 +110,8 @@ export const BUILTIN_PLUGINS: BuiltinPluginMeta[] = [
   },
   {
     origin: 'builtin',
-    id: sandboxItem.name,
-    plugin: sandboxItem,
+    id: sandboxPlugin.name,
+    plugin: sandboxPlugin,
     label: '沙箱保护状态',
     fixed: false,
     defaultEnabled: true,

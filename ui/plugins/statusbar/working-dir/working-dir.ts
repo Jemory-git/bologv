@@ -1,10 +1,10 @@
 import type { Plugin } from '@pkg/cordis'
 import { statusbarItems } from '@ui/slots'
-import WorkingDirItem from './WorkingDirItem.vue'
+import WorkingDir from './WorkingDir.vue'
 
-export const workingDirItem: Plugin = {
-  name: 'working-dir-item',
+export const workingDirPlugin: Plugin = {
+  name: 'statusbar-working-dir',
   apply(ctx) {
-    ctx.effect(statusbarItems.register(WorkingDirItem, () => ({})))
+    ctx.effect(statusbarItems.register(WorkingDir, () => ({})))
   },
 }

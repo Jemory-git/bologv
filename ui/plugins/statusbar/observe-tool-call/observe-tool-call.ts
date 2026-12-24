@@ -6,8 +6,8 @@ import ObserveToolCall from './ObserveToolCall.vue'
 
 import type { Plugin } from '@pkg/cordis'
 
-export const observeToolCall: Plugin = {
-  name: 'observe-tool-call',
+export const observeToolCallPlugin: Plugin = {
+  name: 'statusbar-observe-tool-call',
   apply(ctx) {
     ctx.effect(statusbarItems.register(ObserveToolCall, () => ({})))
   },

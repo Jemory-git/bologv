@@ -1,10 +1,10 @@
 import type { Plugin } from '@pkg/cordis'
 import { statusbarItems } from '@ui/slots'
-import SessionPathItem from './SessionPathItem.vue'
+import SessionPath from './SessionPath.vue'
 
-export const sessionPathItem: Plugin = {
-  name: 'session-path-item',
+export const sessionPathPlugin: Plugin = {
+  name: 'statusbar-session-path',
   apply(ctx) {
-    ctx.effect(statusbarItems.register(SessionPathItem, () => ({})))
+    ctx.effect(statusbarItems.register(SessionPath, () => ({})))
   },
 }

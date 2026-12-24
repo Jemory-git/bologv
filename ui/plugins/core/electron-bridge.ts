@@ -3,7 +3,7 @@
  *
  * 职责：
  *   1. 装配时即拉取 BootInfo，暴露响应式 bootInfo 字段
- *      （SessionPathItem / WorkingDirItem 直接读；失败保持 null，由调用方按空值降级）
+ *      （SessionPath / WorkingDir 直接读；失败保持 null，由调用方按空值降级）
  *   2. 订阅主进程推送的 session 事件
  *   3. 承载参考文件的系统文件框、预览窗与「在文件管理器中定位」能力
  *

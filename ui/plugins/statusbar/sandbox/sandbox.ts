@@ -1,10 +1,10 @@
 import type { Plugin } from '@pkg/cordis'
 import { statusbarItems } from '@ui/slots'
-import SandboxItem from './SandboxItem.vue'
+import Sandbox from './Sandbox.vue'
 
-export const sandboxItem: Plugin = {
-  name: 'sandbox-item',
+export const sandboxPlugin: Plugin = {
+  name: 'statusbar-sandbox',
   apply(ctx) {
-    ctx.effect(statusbarItems.register(SandboxItem, () => ({})))
+    ctx.effect(statusbarItems.register(Sandbox, () => ({})))
   },
 }
