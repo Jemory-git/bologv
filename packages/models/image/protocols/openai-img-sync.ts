@@ -25,7 +25,7 @@ interface OpenAIImageResponse {
 
 // —— 适配器 ——
 
-export const openaiImg: ImageAdapter = {
+export const openaiImgSync: ImageAdapter = {
   mode: 'sync',
 
   headers(apiKey) {
@@ -46,7 +46,7 @@ export const openaiImg: ImageAdapter = {
   decode(raw) {
     const data = (raw as OpenAIImageResponse | undefined)?.data
     if (!Array.isArray(data) || data.length === 0) {
-      throw new ModelResponseError('openai-img: 响应缺少非空 data 数组')
+      throw new ModelResponseError('openai-img-sync: 响应缺少非空 data 数组')
     }
     return { images: data.map(toGeneratedImage) }
   },
@@ -70,7 +70,7 @@ function toGeneratedImage(item: OpenAIImageItem): GeneratedImage {
   if (typeof item.url === 'string') image.url = item.url
   if (typeof item.b64_json === 'string') image.data = item.b64_json
   if (image.url === undefined && image.data === undefined) {
-    throw new ModelResponseError('openai-img: data 项缺少 url 与 b64_json')
+    throw new ModelResponseError('openai-img-sync: data 项缺少 url 与 b64_json')
   }
 
   const size = parseSize(item.size)

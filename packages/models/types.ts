@@ -20,7 +20,7 @@ export function isLangProtocol(value: unknown): value is LangProtocol {
  * 每个值是一套完整调用方言，含调用模式（同步单发 / 异步提交+轮询）——
  * 模式不同意味着端点、请求头、响应解码都不同，故并入协议而非独立字段。
  */
-export const IMG_PROTOCOLS = ['openai-img', 'dashscope-img-async'] as const
+export const IMG_PROTOCOLS = ['openai-img-sync', 'dashscope-img-async'] as const
 export type ImgProtocol = (typeof IMG_PROTOCOLS)[number]
 
 export function isImgProtocol(value: unknown): value is ImgProtocol {

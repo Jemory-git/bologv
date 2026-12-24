@@ -43,7 +43,7 @@ const protocolLabels: Record<Protocol, string> = {
   'openai-chat': 'OpenAI Chat',
   'openai-responses': 'OpenAI Responses',
   anthropic: 'Anthropic',
-  'openai-img': 'OpenAI 图片（同步）',
+  'openai-img-sync': 'OpenAI 图片（同步）',
   'dashscope-img-async': 'DashScope 图片（异步）',
 }
 

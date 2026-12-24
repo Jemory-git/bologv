@@ -6,10 +6,10 @@
 
 import type { ImgProtocol } from '../../types.ts'
 import type { ImageAdapter } from './types.ts'
-import { openaiImg } from './openai-img.ts'
+import { openaiImgSync } from './openai-img-sync.ts'
 import { dashscopeImgAsync } from './dashscope-img-async.ts'
 
 export const adapters: Record<ImgProtocol, ImageAdapter> = {
-  'openai-img': openaiImg,
+  'openai-img-sync': openaiImgSync,
   'dashscope-img-async': dashscopeImgAsync,
 }
