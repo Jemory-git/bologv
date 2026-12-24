@@ -63,19 +63,8 @@ export interface AgentDefinition {
 /** 运行期视图：定义 + 已绑定 skills 的 prompt 构建器。项目与工作目录由调用方按本轮上下文传入。 */
 export interface AgentRuntime {
   definition: AgentDefinition
-  /** 构建器；调用方提供 callable / catalog / 请求上限与本轮上下文（项目、工作目录），skills 由注册表绑定。 */
-  buildSystemPrompt: (input: {
-    callable: readonly Callable[]
-    catalog: readonly Tool[]
-    maxSteps: number
-    /** 本轮剩余请求数（含本次）；循环逐请求计算，其它调用方按剩余预算原样透传。 */
-    remainingSteps: number
-    projectName: string
-    isDefaultProject: boolean
-    workingDir: string
-    /** plan-and-execute 透传；非 PAE agent 忽略。形状与循环侧共用 PromptPlanContext。 */
-    plan?: PromptPlanContext
-  }) => SystemPromptParts
+  /** 构建器；skills 由注册表绑定，调用方只提供其余上下文（callable / catalog / 预算 / 项目 / 工作目录 / plan）。 */
+  buildSystemPrompt: (input: Omit<SystemPromptInput, 'skills'>) => SystemPromptParts
 }
 
 /** agent 目录：agent-registry 插件构造并作为服务提供，路由与循环消费。 */
