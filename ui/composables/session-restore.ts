@@ -13,7 +13,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { useApprovalStore } from '@ui/stores/approval.ts'
-import { useChatStore } from '@ui/stores/chat.ts'
+import { useConversationStore } from '@ui/stores/conversation.ts'
 import { useRunStore } from '@ui/stores/run.ts'
 import { useSandboxStore } from '@ui/stores/sandbox.ts'
 import { useSessionsStore } from '@ui/stores/sessions.ts'
@@ -24,7 +24,7 @@ import type { SessionEvent } from '@pkg/session'
 export function useSessionRestore(): void {
   //states
   const bridge = useService<BridgeService>(BRIDGE_SERVICE)
-  const chat = useChatStore()
+  const conversation = useConversationStore()
   const sessions = useSessionsStore()
   const run = useRunStore()
   const sandbox = useSandboxStore()
@@ -36,7 +36,7 @@ export function useSessionRestore(): void {
   //hooks
   const off = bridge.onSessionEvent((event) => {
     if (restoring) buffered.push(event)
-    else chat.appendEvent(event)
+    else conversation.appendEvent(event)
   })
 
   // 运行态是快照，无需缓冲：任何时刻到达都直接覆盖，晚到的快照本身就是更新的事实。
@@ -71,13 +71,13 @@ export function useSessionRestore(): void {
     try {
       await sessions.load()
       const initialId = sessions.items[0]?.id ?? null
-      if (initialId === null) chat.startNew()
+      if (initialId === null) conversation.startNew()
       else await sessions.select(initialId)
     } catch (error) {
-      chat.appendError(`启动失败：${String(error)}`)
+      conversation.appendError(`启动失败：${String(error)}`)
     } finally {
       restoring = false
-      for (const event of buffered) chat.appendEvent(event)
+      for (const event of buffered) conversation.appendEvent(event)
     }
   })
 }

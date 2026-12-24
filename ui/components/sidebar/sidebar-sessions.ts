@@ -12,7 +12,7 @@
 
 import { computed, ref } from 'vue'
 import { sidebarPanels } from '@ui/slots'
-import { useChatStore } from '@ui/stores/chat.ts'
+import { useConversationStore } from '@ui/stores/conversation.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
 import { useRunStore } from '@ui/stores/run.ts'
 import { useSessionsStore } from '@ui/stores/sessions.ts'
@@ -40,7 +40,7 @@ const projectEditingId = ref<string | null>(null)
 const keyword = computed(() => query.value.trim().toLowerCase())
 /** 插件面板激活时会话不高亮（视图已被面板接管）。 */
 const panelActive = computed(() => sidebarPanels.activeId.value !== null)
-const activeSessionId = computed(() => useChatStore().currentSessionId)
+const activeSessionId = computed(() => useConversationStore().currentSessionId)
 /** 会话菜单目标正在运行：运行中删除会被服务端拒绝（409），因此菜单项直接禁用。 */
 const sessionMenuRunning = computed(() =>
   sessionMenu.value !== null && useRunStore().isRunning(sessionMenu.value.id))

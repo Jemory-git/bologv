@@ -11,7 +11,7 @@ import { ARTIFACTS_DATA_KEY, CHILD_SESSION_DATA_KEY } from '@pkg/tools/types.ts'
 import type { ReferenceKind, ReferenceMeta } from '@pkg/session/references.ts'
 import type { ProtectionSnapshot, SessionEvent } from '@pkg/session'
 import type { ToolArtifact } from '@pkg/tools/types.ts'
-import type { ChatEntry } from '@ui/types/view-model.ts'
+import type { ConversationEntry } from '@ui/types/view-model.ts'
 
 /** 一次工具调用：call 事件 + 按 callId 配对的 result（尚未回灌时缺省）。 */
 export interface ToolCallPair {
@@ -101,7 +101,7 @@ export type TranscriptVariant = 'main' | 'child'
  * 不按「轮内最后一个无工具调用的 step」推断——那个位置假设只对 ReAct 成立。
  */
 export function projectTranscript(
-  entries: readonly ChatEntry[],
+  entries: readonly ConversationEntry[],
   active: boolean,
   options?: { variant?: TranscriptVariant },
 ): TranscriptRow[] {

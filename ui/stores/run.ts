@@ -1,7 +1,7 @@
 /**
  * 运行态：每个会话「此刻在做什么」的瞬时快照。
  *
- * 与 chat store 分开——那边是对话内容（历史事件，持久），这里只在本轮运行期间存在。
+ * 与 conversation store 分开——那边是对话内容（历史事件，持久），这里只在本轮运行期间存在。
  * 收到的是全量快照而非增量，直接覆盖：广播可能丢、可能重放，覆盖天然幂等；
  * 增量合并会让界面卡在某个中间态（丢了解压结束那条就永远显示「正在解压」）。
  */
@@ -36,7 +36,7 @@ export const useRunStore = defineStore('run', () => {
     statuses.value = next
   }
 
-  /** 该会话是否有一轮在跑；ChatView 据此合成 pending（刷新后本地发送锁已丢）。 */
+  /** 该会话是否有一轮在跑；ConversationView 据此合成 pending（刷新后本地发送锁已丢）。 */
   function isRunning(sessionId: string | null): boolean {
     return sessionId !== null && statuses.value.has(sessionId)
   }

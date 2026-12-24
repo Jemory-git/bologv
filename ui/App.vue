@@ -8,7 +8,7 @@
  */
 import { onMounted, ref, watch } from 'vue'
 import { useAgentsStore } from '@ui/stores/agents.ts'
-import { useChatStore } from '@ui/stores/chat.ts'
+import { useConversationStore } from '@ui/stores/conversation.ts'
 import { useDrilldownStore } from '@ui/stores/drilldown.ts'
 import { useModelsStore } from '@ui/stores/models.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
@@ -34,7 +34,7 @@ import ChildSessionDrilldown from './views/modals/ChildSessionDrilldown.vue'
 
 //states
 const agents = useAgentsStore()
-const chat = useChatStore()
+const conversation = useConversationStore()
 const drilldown = useDrilldownStore()
 const models = useModelsStore()
 const projects = useProjectsStore()
@@ -55,7 +55,7 @@ const activeModal = ref<ModalKind>(null)
 //methods
 /** 新建项目后：把尚未发送的草稿会话锚定到它，再关闭弹窗（已打开的会话不受影响）。 */
 function onProjectCreated(projectId: string): void {
-  chat.anchorDraftProject(projectId)
+  conversation.anchorDraftProject(projectId)
   activeModal.value = null
 }
 
@@ -72,13 +72,13 @@ onMounted(() => {
 // 新会话创建（草稿态 → 真实 id）后补进列表；
 // 已存在的会话切换不重复拉取，列表的活跃时间由对话请求结束时的刷新维护。
 watch(
-  () => chat.currentSessionId,
+  () => conversation.currentSessionId,
   (id) => {
     if (id !== null && !sessions.items.some((item) => item.id === id)) void sessions.load()
   },
 )
 watch(
-  () => chat.hasRequesting,
+  () => conversation.hasRequesting,
   (requesting) => {
     if (!requesting) void sessions.load()
   },

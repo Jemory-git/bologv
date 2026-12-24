@@ -2,22 +2,22 @@
 /**
  * Agent 目录弹窗：展示全部对话 agent，可一键以某个 agent 新建对话。
  *
- * 只读展示 + 一个入口动作；创建逻辑复用 chat store 的草稿态。
+ * 只读展示 + 一个入口动作；创建逻辑复用 conversation store 的草稿态。
  * 全部已注册 agent 都可作为入口；executor 只是被 dispatch_agent 委托时的角色，不是独立集合。
  */
 import { useAgentsStore } from '@ui/stores/agents.ts'
-import { useChatStore } from '@ui/stores/chat.ts'
+import { useConversationStore } from '@ui/stores/conversation.ts'
 
 const emit = defineEmits<{ start: [] }>()
 
 //states
 const agents = useAgentsStore()
-const chat = useChatStore()
+const conversation = useConversationStore()
 
 //methods
 function startWith(id: string): void {
-  chat.startNew()
-  chat.setDraftAgent(id)
+  conversation.startNew()
+  conversation.setDraftAgent(id)
   emit('start')
 }
 </script>

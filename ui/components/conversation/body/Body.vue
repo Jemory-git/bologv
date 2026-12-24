@@ -11,10 +11,10 @@ import Empty from './Empty.vue'
 import TranscriptRows from './row/TranscriptRows.vue'
 import TurnStatus from './TurnStatus.vue'
 
-import type { ChatEntry } from '@ui/types/view-model.ts'
+import type { ConversationEntry } from '@ui/types/view-model.ts'
 
 //states
-const props = defineProps<{ entries: readonly ChatEntry[]; busy: boolean; sessionId: string | null }>()
+const props = defineProps<{ entries: readonly ConversationEntry[]; busy: boolean; sessionId: string | null }>()
 const transcriptEl = useTemplateRef('transcript')
 
 //computed

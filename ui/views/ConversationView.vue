@@ -2,7 +2,7 @@
   /**
    * 对话视图：自包含发送逻辑，状态从 Pinia store 读。
    *
-   * - 历史 entries：useChatStore()
+   * - 历史 entries：useConversationStore()
    * - busy：前端请求在途标记 + useRunStore() 的服务端运行态（刷新后由历史接口恢复）
    * - 选中模型：useModelsStore()，仅用于前端可读性与前置提示；
    *   实际主模型由服务端读取「模型偏好」中的语言默认模型
@@ -16,14 +16,14 @@
   import { abortChat, chat as httpChat } from '@ui/http/chat.ts'
   import { createSession } from '@ui/http/sessions.ts'
   import { useAgentsStore } from '@ui/stores/agents.ts'
-  import { useChatStore } from '@ui/stores/chat.ts'
+  import { useConversationStore } from '@ui/stores/conversation.ts'
   import { useModelsStore } from '@ui/stores/models.ts'
   import { useRunStore } from '@ui/stores/run.ts'
   import { useStatusStore } from '@ui/stores/status.ts'
 
   //states
   const agents = useAgentsStore()
-  const chat = useChatStore()
+  const conversation = useConversationStore()
   const models = useModelsStore()
   const run = useRunStore()
   const status = useStatusStore()
@@ -36,12 +36,12 @@
    * 由历史接口恢复的运行态接管；本轮结束（idle 快照）时自动解除。
    */
   const busy = computed(() =>
-    chat.isRequesting(chat.currentSessionId) || run.isRunning(chat.currentSessionId))
+    conversation.isRequesting(conversation.currentSessionId) || run.isRunning(conversation.currentSessionId))
 
   //methods
   /** 发送失败：记录错误，并把输入框里刚清掉的草稿放回去，避免用户重打一遍。 */
   function failSend(message: string): void {
-    chat.appendError(message)
+    conversation.appendError(message)
     inputRef.value?.restoreDraft()
   }
 
@@ -57,33 +57,33 @@
     }
 
     // 请求在途标记按会话记录：草稿态用 null，创建会话后转到新会话 id 上。
-    let sessionId = chat.currentSessionId
-    chat.setRequesting(sessionId, true)
+    let sessionId = conversation.currentSessionId
+    conversation.setRequesting(sessionId, true)
 
     // 草稿态（新建后尚未发送）：首条消息发出前才真正创建会话，并绑定选定的 agent。
     if (sessionId === null) {
-      const agentId = chat.draftAgentId ?? agents.defaultAgent?.id
+      const agentId = conversation.draftAgentId ?? agents.defaultAgent?.id
       if (agentId === undefined) {
         failSend('没有可用的 agent')
-        chat.setRequesting(null, false)
+        conversation.setRequesting(null, false)
         return
       }
-      const [, created] = await createSession(agentId, chat.draftProjectId ?? undefined)
+      const [, created] = await createSession(agentId, conversation.draftProjectId ?? undefined)
       if (created.code !== 0) {
         failSend(`创建会话失败：${created.msg || 'unknown error'}`)
-        chat.setRequesting(null, false)
+        conversation.setRequesting(null, false)
         return
       }
       const data = created.data
       if (data === undefined) {
         failSend('创建会话失败：响应缺少会话信息')
-        chat.setRequesting(null, false)
+        conversation.setRequesting(null, false)
         return
       }
       sessionId = data.id
-      chat.setRequesting(null, false)
-      chat.openSession(data.id, data.originAgentId)
-      chat.setRequesting(sessionId, true)
+      conversation.setRequesting(null, false)
+      conversation.openSession(data.id, data.originAgentId)
+      conversation.setRequesting(sessionId, true)
     }
 
     const [, body] = await httpChat({ text, referencePaths, sessionId })
@@ -98,12 +98,12 @@
       inputRef.value?.discardDraft()
     }
 
-    chat.setRequesting(sessionId, false)
+    conversation.setRequesting(sessionId, false)
   }
 
   /** 停止本轮：只发取消请求，运行态由后端收尾后的 idle 快照解除。 */
   function stop(): void {
-    const id = chat.currentSessionId
+    const id = conversation.currentSessionId
     if (id === null) return
     void abortChat(id)
   }
@@ -113,7 +113,7 @@
   <section class="chat-view">
     <!-- <Header title="当前会话" :model="models.selectedModelLabel ?? '未配置模型'" /> -->
 
-    <Body :entries="chat.entries" :busy="busy" :session-id="chat.currentSessionId" @suggest="send($event)" />
+    <Body :entries="conversation.entries" :busy="busy" :session-id="conversation.currentSessionId" @suggest="send($event)" />
     <Input ref="inputRef" :busy="busy" @send="send($event)" @stop="stop" />
   </section>
 </template>

@@ -3,28 +3,28 @@
  * 空会话引导：尚无消息时的落地页，也是「这条会话将在哪运行」的唯一提示点。
  *
  * 三块信息自上而下：当前项目（其目录同时是工具沙箱根与 shell cwd）、
- * agent 选择（写入 chat.draftAgentId，首条消息发送时随会话创建）、可直接点击发送的示例。
+ * agent 选择（写入 conversation.draftAgentId，首条消息发送时随会话创建）、可直接点击发送的示例。
  * 会话一有消息就不再渲染，所以项目信息不必常驻在输入区。
  */
 import { computed } from 'vue'
 import { useAgentsStore } from '@ui/stores/agents.ts'
-import { useChatStore } from '@ui/stores/chat.ts'
+import { useConversationStore } from '@ui/stores/conversation.ts'
 import { useActiveProject } from '@ui/composables/use-active-project.ts'
 
 const emit = defineEmits<{ suggest: [text: string] }>()
 
 //states
 const agents = useAgentsStore()
-const chat = useChatStore()
+const conversation = useConversationStore()
 const { projectName, projectDir, isDefaultProject } = useActiveProject()
 const suggestions = ['现在几点了', '你好', '你能做什么？'] as const
 
 //computed
-const selectedId = computed(() => chat.draftAgentId ?? agents.defaultAgent?.id ?? null)
+const selectedId = computed(() => conversation.draftAgentId ?? agents.defaultAgent?.id ?? null)
 
 //methods
 function selectAgent(id: string): void {
-  chat.setDraftAgent(id)
+  conversation.setDraftAgent(id)
 }
 </script>
 

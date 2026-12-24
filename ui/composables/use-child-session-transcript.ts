@@ -6,8 +6,8 @@
  *   2. 按 seq 去重——历史与实时可能重叠、到达顺序也不保证，Map 合并不重不漏；
  *   3. 运行态不在这里订阅，直接读 run store（全局快照已按 sessionId 收齐）。
  *
- * 子会话的事件同样走全局 session/event 广播，只需按 sessionId 过滤，不经过 chat store
- * （chat store 只收当前会话，会把子会话事件丢掉）。
+ * 子会话的事件同样走全局 session/event 广播，只需按 sessionId 过滤，不经过 conversation store
+ * （conversation store 只收当前会话，会把子会话事件丢掉）。
  */
 
 import { computed, onMounted, onUnmounted, ref } from 'vue'
@@ -17,7 +17,7 @@ import { useRunStore } from '@ui/stores/run.ts'
 import { useService } from '@ui/composables/ctx-service.ts'
 
 import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
-import type { ChatEntry } from '@ui/types/view-model.ts'
+import type { ConversationEntry } from '@ui/types/view-model.ts'
 import type { SessionEvent } from '@pkg/session'
 
 export function useChildSessionTranscript(sessionId: string) {
@@ -29,10 +29,10 @@ export function useChildSessionTranscript(sessionId: string) {
   const eventsBySeq = ref<ReadonlyMap<number, SessionEvent>>(new Map())
 
   //computed
-  const entries = computed<ChatEntry[]>(() =>
+  const entries = computed<ConversationEntry[]>(() =>
     [...eventsBySeq.value.values()]
       .sort((a, b) => a.seq - b.seq)
-      .map((event): ChatEntry => ({ kind: 'event', event })),
+      .map((event): ConversationEntry => ({ kind: 'event', event })),
   )
   const running = computed(() => run.isRunning(sessionId))
 

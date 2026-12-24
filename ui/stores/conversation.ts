@@ -12,10 +12,10 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { getSessionEvents } from '@ui/http/sessions.ts'
 import { useRunStore } from '@ui/stores/run.ts'
-import type { ChatEntry } from '@ui/types/view-model.ts'
+import type { ConversationEntry } from '@ui/types/view-model.ts'
 import type { SessionEvent } from '@pkg/session'
 
-export const useChatStore = defineStore('chat', () => {
+export const useConversationStore = defineStore('conversation', () => {
   //states
   const currentSessionId = ref<string | null>(null)
   /** 当前会话绑定的 agent；切换/打开会话时确定。 */
@@ -24,7 +24,7 @@ export const useChatStore = defineStore('chat', () => {
   const draftAgentId = ref<string | null>(null)
   /** 草稿态绑定的项目 id；首条消息发送时传给 createSession。null 表示后端回退默认项目。 */
   const draftProjectId = ref<string | null>(null)
-  const entries = ref<readonly ChatEntry[]>([])
+  const entries = ref<readonly ConversationEntry[]>([])
   /**
    * 前端对话请求在途标记：按会话隔离（sessionId 集合），草稿态单独记一位。
    * 一次 POST /api/chat 的 HTTP 请求贯穿整轮 loop，直到服务端收尾才返回；
@@ -49,7 +49,7 @@ export const useChatStore = defineStore('chat', () => {
   const hasRequesting = computed(() => draftRequesting.value || requesting.value.size > 0)
 
   //methods
-  function append(entry: ChatEntry): void {
+  function append(entry: ConversationEntry): void {
     entries.value = [...entries.value, entry]
   }
 

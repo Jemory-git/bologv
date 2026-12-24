@@ -2,7 +2,7 @@
  * 会话列表 UI 状态与动作 —— 会话功能的自洽边界。
  *
  * 组件不直接发请求：列表加载、重命名、删除都收敛在这里；
- * 选中 / 新建委托 chat store —— currentSessionId 是唯一选中态事实源。
+ * 选中 / 新建委托 conversation store —— currentSessionId 是唯一选中态事实源。
  *
  * 删除语义：删掉当前会话后自动回退到列表第一个会话；
  * 没有剩余会话则进入草稿态。
@@ -11,7 +11,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { deleteSession, getSessions, renameSession } from '@ui/http'
-import { useChatStore } from './chat.ts'
+import { useConversationStore } from './conversation.ts'
 import { useRunStore } from './run.ts'
 import type { SessionSummary } from '@ui/types/view-model.ts'
 
@@ -48,12 +48,12 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   async function select(id: string): Promise<void> {
-    await useChatStore().switchSession(id)
+    await useConversationStore().switchSession(id)
   }
 
   /** 新建对话 = 进入草稿态；真实会话在首条消息发送时创建，归到指定项目（缺省默认项目）。 */
   function startNew(projectId?: string): void {
-    useChatStore().startNew(projectId)
+    useConversationStore().startNew(projectId)
   }
 
   async function rename(id: string, title: string): Promise<void> {
@@ -82,12 +82,12 @@ export const useSessionsStore = defineStore('sessions', () => {
    * 草稿态（currentSessionId 为 null）与未受影响的会话都不动。
    */
   async function settleActiveSession(removedIds: string[]): Promise<void> {
-    const chat = useChatStore()
-    const current = chat.currentSessionId
+    const conversation = useConversationStore()
+    const current = conversation.currentSessionId
     if (current === null || !removedIds.includes(current)) return
     const next = items.value[0]
-    if (next === undefined) chat.startNew()
-    else await chat.switchSession(next.id)
+    if (next === undefined) conversation.startNew()
+    else await conversation.switchSession(next.id)
   }
 
   return { items, loading, error, load, select, startNew, rename, remove, settleActiveSession }

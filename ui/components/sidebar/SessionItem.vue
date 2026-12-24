@@ -3,7 +3,7 @@
  * 单条会话：点击选中，右侧「…」按钮（hover 时显示）打开操作菜单；
  * editing 时标题变成内联输入框。
  *
- * - 选中态由父组件传入 active prop（比对 chat.currentSessionId）
+ * - 选中态由父组件传入 active prop（比对 conversation.currentSessionId）
  * - 重命名提交 emit('rename', id, title)；取消 emit('cancel-rename')
  */
 import { computed, nextTick, ref, watch } from 'vue'

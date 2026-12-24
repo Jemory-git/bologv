@@ -6,7 +6,7 @@
 import type { SessionEvent } from '@pkg/session'
 
 /** 对话区的一条：事件、系统提示或错误。 */
-export type ChatEntry =
+export type ConversationEntry =
   | { kind: 'event'; event: SessionEvent }
   | { kind: 'notice'; text: string }
   | { kind: 'error'; text: string }

@@ -18,7 +18,7 @@ import ListSocket from '@ui/components/sockets/ListSocket.vue'
 import { inspectReferences } from '@ui/http/references.ts'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { chatComposerActions } from '@ui/slots'
-import { useChatStore } from '@ui/stores/chat.ts'
+import { useConversationStore } from '@ui/stores/conversation.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
 import { useService } from '@ui/composables/ctx-service.ts'
 import ModelPicker from './ModelPicker.vue'
@@ -34,7 +34,7 @@ interface ComposerPayload {
 //states
 const props = defineProps<{ busy: boolean }>()
 const bridge = useService<BridgeService>(BRIDGE_SERVICE)
-const chat = useChatStore()
+const conversation = useConversationStore()
 const projects = useProjectsStore()
 const text = ref('')
 const references = ref<ReferenceMeta[]>([])
@@ -47,7 +47,7 @@ let inflight: { text: string; references: ReferenceMeta[] } | null = null
 /** 与投影时模型看到的「图片 1」一一对应。 */
 const labels = computed(() => referenceLabels(references.value))
 /** 空会话即尚未创建会话的草稿态：此时才可以指定目录（项目）。 */
-const isDraft = computed(() => chat.currentSessionId === null)
+const isDraft = computed(() => conversation.currentSessionId === null)
 /** 本会话在跑/请求在途，或输入框自身正在检查参考文件/创建项目。 */
 const locked = computed(() => props.busy || inspecting.value || creating.value)
 const canSend = computed(
@@ -93,7 +93,7 @@ async function pickProjectDirectory(): Promise<void> {
     return
   }
 
-  chat.anchorDraftProject(project.id)
+  conversation.anchorDraftProject(project.id)
 }
 
 /** 项目名默认取目录最后一段；根目录（如 C:\）退化为盘符本身。 */
