@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useActiveProject } from '@ui/composables/useActiveProject.ts'
+import { useActiveProject } from '@ui/composables/use-active-project.ts'
 
 //states
 const { projectName, projectDir } = useActiveProject()

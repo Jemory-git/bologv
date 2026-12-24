@@ -11,7 +11,7 @@ import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from '../../../shared/contra
 import SessionList from './SessionList.vue'
 import { sidebarSessions } from './sidebarSessions.ts'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
-import { useService } from '@ui/use/ctx-service.ts'
+import { useService } from '@ui/composables/ctx-service.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
 import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 

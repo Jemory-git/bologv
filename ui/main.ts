@@ -7,7 +7,7 @@
  *   3. 从 renderer 服务拿到挂载入口，挂载 Vue。
  *
  * 会话恢复（事件缓冲、历史列表、初始会话选中）不属于组装层，
- * 见 App.vue 调用的 @ui/use/session-restore.ts。
+ * 见 App.vue 调用的 @ui/composables/session-restore.ts。
  */
 
 import './styles/index.scss'

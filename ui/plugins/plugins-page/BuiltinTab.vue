@@ -6,7 +6,7 @@
 import type { PluginRegistryService } from '@ui/plugins/core/plugin-registry.ts'
 import { computed } from 'vue'
 import { PLUGIN_REGISTRY_SERVICE } from '@ui/plugins/core/plugin-registry.ts'
-import { useService } from '@ui/use/ctx-service.ts'
+import { useService } from '@ui/composables/ctx-service.ts'
 import PluginRow from './PluginRow.vue'
 import { usePluginActions } from './use-plugin-actions.ts'
 import { toRowView } from './row-view.ts'

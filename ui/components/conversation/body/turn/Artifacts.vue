@@ -10,9 +10,9 @@
  *   - 预览链路只认图片与文本类文档，其余类型只展示、不给打开入口，避免开出错误页。
  */
 import { ref } from 'vue'
-import Image from '@ui/components/Image.vue'
+import Image from '@ui/components/common/Image.vue'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
-import { useService } from '@ui/use'
+import { useService } from '@ui/composables/ctx-service.ts'
 import { referenceIcon } from '../../reference/reference-icon.ts'
 import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 import type { ToolArtifact } from '@pkg/tools/types.ts'

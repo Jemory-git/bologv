@@ -13,8 +13,8 @@
   // ———————————— imports ————————————
   import { computed, onMounted, ref, watch } from 'vue'
   import { useSandboxStore } from '@ui/stores/sandbox.ts'
-  import { PRESET_ALLOWED_DOMAINS } from '../../shared/contracts/dto.ts'
-  import type { ApprovalPolicy, SandboxMode, SandboxNetworkSettings } from '../../shared/contracts/dto.ts'
+  import { PRESET_ALLOWED_DOMAINS } from '../../../shared/contracts/dto.ts'
+  import type { ApprovalPolicy, SandboxMode, SandboxNetworkSettings } from '../../../shared/contracts/dto.ts'
 
   // ============================================================================
   // states

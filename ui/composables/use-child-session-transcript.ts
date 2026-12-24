@@ -14,7 +14,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getSessionEvents } from '@ui/http/sessions.ts'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { useRunStore } from '@ui/stores/run.ts'
-import { useService } from '@ui/use/ctx-service.ts'
+import { useService } from '@ui/composables/ctx-service.ts'
 
 import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 import type { ChatEntry } from '@ui/types/view-model.ts'

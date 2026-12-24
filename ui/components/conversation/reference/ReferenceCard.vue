@@ -10,7 +10,7 @@
 import { computed } from 'vue'
 import { referenceWorkPath } from '@pkg/session/references.ts'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
-import { useService } from '@ui/use'
+import { useService } from '@ui/composables/ctx-service.ts'
 import { referenceIcon } from './reference-icon.ts'
 import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 import type { ReferenceMeta } from '@pkg/session/references.ts'

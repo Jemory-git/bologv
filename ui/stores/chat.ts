@@ -2,7 +2,7 @@
  * 对话 UI 状态：当前会话 + 对话条目 + 前端请求在途状态。
  *
  * 纯 Pinia store，无任何 Cordis / bridge 依赖。
- * 初始化（HTTP 恢复历史 + 订阅 onEvent）由 @ui/use/session-restore.ts 负责。
+ * 初始化（HTTP 恢复历史 + 订阅 onEvent）由 @ui/composables/session-restore.ts 负责。
  *
  * seen 集合按 (sessionId, seq) 去重：历史恢复与实时推送可能重叠，
  * 加上可能包含不同会话的事件，双重 key 保证不乱入。

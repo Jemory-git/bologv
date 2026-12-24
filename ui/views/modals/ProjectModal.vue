@@ -7,7 +7,7 @@
    */
   import { computed, ref } from 'vue'
   import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
-  import { useService } from '@ui/use'
+  import { useService } from '@ui/composables/ctx-service.ts'
   import { useProjectsStore } from '@ui/stores/projects.ts'
   import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 

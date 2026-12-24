@@ -9,7 +9,7 @@
 import { computed } from 'vue'
 import { useAgentsStore } from '@ui/stores/agents.ts'
 import { useChatStore } from '@ui/stores/chat.ts'
-import { useActiveProject } from '@ui/composables/useActiveProject.ts'
+import { useActiveProject } from '@ui/composables/use-active-project.ts'
 
 const emit = defineEmits<{ suggest: [text: string] }>()
 

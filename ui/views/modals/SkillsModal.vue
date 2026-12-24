@@ -13,7 +13,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { createSkill, deleteSkill, getSkill, getSkills, updateSkill } from '@ui/http'
 import { useAgentsStore } from '@ui/stores/agents.ts'
-import type { SkillDetail, SkillOwner, SkillSummary } from '../../shared/contracts/dto.ts'
+import type { SkillDetail, SkillOwner, SkillSummary } from '../../../shared/contracts/dto.ts'
 
 //states
 const skills = ref<readonly SkillSummary[]>([])

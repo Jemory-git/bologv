@@ -8,7 +8,7 @@ import type { PluginRegistryService } from '@ui/plugins/core/plugin-registry.ts'
 import type { UiPluginMeta } from '@ui/plugins/core/types.ts'
 import { shallowReactive } from 'vue'
 import { PLUGIN_REGISTRY_SERVICE } from '@ui/plugins/core/plugin-registry.ts'
-import { useService } from '@ui/use/ctx-service.ts'
+import { useService } from '@ui/composables/ctx-service.ts'
 
 //states
 const busy = shallowReactive(new Set<string>())

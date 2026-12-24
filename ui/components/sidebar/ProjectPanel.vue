@@ -12,7 +12,7 @@ import ProjectMenu from './ProjectMenu.vue'
 import { sidebarSessions } from './sidebarSessions.ts'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
 import { useProjectsStore } from '@ui/stores/projects.ts'
-import { useService } from '@ui/use/ctx-service.ts'
+import { useService } from '@ui/composables/ctx-service.ts'
 
 import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 

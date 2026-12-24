@@ -5,7 +5,7 @@
    * 摘要汇总步数、工具次数与整轮用时；用时由调用方算好传入，本组件只负责展示。
    */
   import { computed } from 'vue'
-  import Collapsible from '../Collapsible.vue'
+  import Collapsible from '@ui/components/common/Collapsible.vue'
   import ProcessStep from './ProcessStep.vue'
 
   import type { ProcessStep as ProcessStepData } from '../projection.ts'

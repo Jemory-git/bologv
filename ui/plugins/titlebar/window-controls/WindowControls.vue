@@ -5,7 +5,7 @@ import IconFullScreen from '~icons/icon-park-outline/full-screen'
 import IconMinus from '~icons/icon-park-outline/minus'
 import IconOffScreen from '~icons/icon-park-outline/off-screen'
 import { BRIDGE_SERVICE } from '@ui/plugins/core/electron-bridge.ts'
-import { useService } from '@ui/use'
+import { useService } from '@ui/composables/ctx-service.ts'
 
 import type { BridgeService } from '@ui/plugins/core/electron-bridge.ts'
 import type { WindowControlAction } from '@ui/types/ipc.ts'

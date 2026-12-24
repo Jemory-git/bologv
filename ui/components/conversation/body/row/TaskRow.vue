@@ -6,7 +6,7 @@
  * 左对齐的引用块，与主对话靠右的用户气泡明确区分——这里是任务，不是用户发言。
  */
 import { computed } from 'vue'
-import Collapsible from '../Collapsible.vue'
+import Collapsible from '@ui/components/common/Collapsible.vue'
 
 //states
 const props = defineProps<{ text: string }>()

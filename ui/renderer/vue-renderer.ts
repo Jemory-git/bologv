@@ -11,7 +11,7 @@ import type { App as VueApp } from 'vue'
 import type { Plugin as CordisPlugin } from '@pkg/cordis'
 import { createApp } from 'vue'
 import RootApp from '@ui/App.vue'
-import { CONTEXT_SERVICE } from '@ui/use'
+import { CONTEXT_SERVICE } from '@ui/composables/ctx-service.ts'
 
 /** 渲染器服务的 Cordis 服务名。 */
 export const RENDERER_SERVICE = 'renderer'

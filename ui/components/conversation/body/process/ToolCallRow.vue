@@ -9,7 +9,7 @@
  * 审批卡本身由 AssistantTurn 在过程块外展示，不随过程块折叠。
  */
 import { computed, ref, watch } from 'vue'
-import Collapsible from '../Collapsible.vue'
+import Collapsible from '@ui/components/common/Collapsible.vue'
 import { pendingApprovalsOf, staleApprovalsOf } from '../turn/pending-approvals.ts'
 import { useApprovalStore } from '@ui/stores/approval.ts'
 import { useObserveToolCallStore } from '@ui/stores/observe-tool-call.ts'

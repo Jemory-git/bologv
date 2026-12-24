@@ -6,7 +6,7 @@
 import type { PluginRegistryService } from '@ui/plugins/core/plugin-registry.ts'
 import { computed, ref } from 'vue'
 import { PLUGIN_REGISTRY_SERVICE } from '@ui/plugins/core/plugin-registry.ts'
-import { useService } from '@ui/use/ctx-service.ts'
+import { useService } from '@ui/composables/ctx-service.ts'
 import BuiltinTab from './BuiltinTab.vue'
 import DeveloperTab from './DeveloperTab.vue'
 import ExternalTab from './ExternalTab.vue'
