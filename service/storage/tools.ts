@@ -8,7 +8,7 @@
 
 import { join } from 'node:path'
 import { APP_PATHS } from '../paths.ts'
-import { readJsonFile, writeJsonFile } from './json-file.ts'
+import { readJsonFile, writeJsonFile } from '@pkg/fs'
 import type { ToolSettings, ToolSettingsEntry } from '@pkg/tools'
 
 const TOOLS_FILE = join(APP_PATHS.settingsDir, 'tools.json')
@@ -16,7 +16,7 @@ const TOOLS_FILE = join(APP_PATHS.settingsDir, 'tools.json')
 const DEFAULT: ToolSettings = {}
 
 export async function loadToolSettings(): Promise<ToolSettings> {
-  return readJsonFile(TOOLS_FILE, DEFAULT, parseSettings)
+  return readJsonFile(TOOLS_FILE, DEFAULT, { parse: parseSettings })
 }
 
 function parseSettings(raw: unknown): ToolSettings {

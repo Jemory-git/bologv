@@ -7,7 +7,7 @@
 
 import { join } from 'node:path'
 import { APP_PATHS } from '../paths.ts'
-import { readJsonFile, writeJsonFile } from './json-file.ts'
+import { readJsonFile, writeJsonFile } from '@pkg/fs'
 
 const PLUGINS_FILE = join(APP_PATHS.settingsDir, 'plugins.json')
 
@@ -21,7 +21,7 @@ export interface PluginSettings {
 const DEFAULT: PluginSettings = { enabled: [], trusted: [] }
 
 export async function loadPluginSettings(): Promise<PluginSettings> {
-  return readJsonFile(PLUGINS_FILE, DEFAULT, parseSettings)
+  return readJsonFile(PLUGINS_FILE, DEFAULT, { parse: parseSettings })
 }
 
 function parseSettings(raw: unknown): PluginSettings {

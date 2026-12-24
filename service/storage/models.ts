@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { isModality, isModelCategory, isProtocol, ModelNotFoundError } from '@pkg/models'
 import { findModel } from '@pkg/models/resolve.ts'
 import { APP_PATHS } from '../paths.ts'
-import { readJsonFile, writeJsonFile } from './json-file.ts'
+import { readJsonFile, writeJsonFile } from '@pkg/fs'
 
 import type { Modality, ModelDef, ModelRef, Vendor } from '@pkg/models'
 

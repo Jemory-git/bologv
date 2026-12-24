@@ -10,6 +10,7 @@
       "@ui/*": ["./ui/*"],
       "@pkg/cordis": ["./packages/cordis/index.ts"],
       "@pkg/errors": ["./packages/errors/index.ts"],
+      "@pkg/fs": ["./packages/fs/index.ts"],
       "@pkg/main-plugins": ["./packages/main-plugins/index.ts"],
       "@pkg/log/types.ts": ["./packages/log/types.ts"],
       "@pkg/log": ["./packages/log/index.ts"],

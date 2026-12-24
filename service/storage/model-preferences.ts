@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import type { ImageParams, ModelCategory, ModelParams, ModelPreferences, ModelRef, Vendor } from '@pkg/models'
 import { MODEL_CATEGORIES, isModelCategory } from '@pkg/models'
 import { APP_PATHS } from '../paths.ts'
-import { readJsonFile, writeJsonFile } from './json-file.ts'
+import { readJsonFile, writeJsonFile } from '@pkg/fs'
 import { loadModels } from './models.ts'
 
 const MODEL_PREFERENCES_FILE = join(APP_PATHS.settingsDir, 'model-preferences.json')
@@ -24,7 +24,7 @@ function emptyPreferences(): ModelPreferences {
 /** 读取生效偏好：失效引用不阻断使用，缺省默认模型在此补齐。 */
 export async function loadModelPreferences(): Promise<ModelPreferences> {
   const [stored, vendors] = await Promise.all([
-    readJsonFile(MODEL_PREFERENCES_FILE, emptyPreferences(), parsePreferencesShape),
+    readJsonFile(MODEL_PREFERENCES_FILE, emptyPreferences(), { parse: parsePreferencesShape }),
     loadModels(),
   ])
   return normalizePreferences(stored, vendors)

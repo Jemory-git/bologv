@@ -9,7 +9,7 @@
 import { join } from 'node:path'
 import { isSearchProvider } from '@pkg/tools'
 import { APP_PATHS } from '../paths.ts'
-import { readJsonFile, writeJsonFile } from './json-file.ts'
+import { readJsonFile, writeJsonFile } from '@pkg/fs'
 import type { SearchConfig } from '@pkg/tools'
 
 const SEARCH_FILE = join(APP_PATHS.settingsDir, 'search.json')
