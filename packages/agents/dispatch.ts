@@ -1,5 +1,5 @@
 /**
- * 执行器委托插件：向 dispatch_agent 工具提供 DispatchApi。
+ * 执行器委托插件：向 dispatch_agent 工具提供 AgentDispatchApi。
  *
  * 在独立子会话里运行目标 agent（平铺于 sessionsRoot，meta.parentId 关联父会话）。
  * 子会话继承父会话的项目，沙箱 / 暂存 / prompt 工作目录自动一致；
@@ -29,8 +29,8 @@ import {
   type SessionProjectService,
 } from '@pkg/session'
 import {
-  DISPATCH_SERVICE_NAME,
-  type DispatchApi,
+  AGENT_DISPATCH_SERVICE_NAME,
+  type AgentDispatchApi,
   type DispatchResult,
   type ToolReport,
 } from '@pkg/tools'
@@ -42,7 +42,7 @@ export interface DispatchPluginConfig {
 }
 
 export const dispatchPlugin: PluginObject = {
-  name: 'dispatch',
+  name: 'agent-dispatch',
   inject: [
     LOOP_REGISTRY_SERVICE_NAME,
     RUNS_SERVICE_NAME,
@@ -61,7 +61,7 @@ export const dispatchPlugin: PluginObject = {
     const sessionManager = ctx.require<SessionManager>(SESSION_MANAGER_SERVICE_NAME)
     const sessionProjects = ctx.require<SessionProjectService>(SESSION_PROJECT_SERVICE_NAME)
 
-    ctx.provide<DispatchApi>(DISPATCH_SERVICE_NAME, {
+    ctx.provide<AgentDispatchApi>(AGENT_DISPATCH_SERVICE_NAME, {
       executors: () => agents.list().map(({ id, name, description }) => ({ id, name, description })),
 
       async dispatch({ agentId, task, parentSessionId, report, signal }): Promise<DispatchResult> {

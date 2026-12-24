@@ -200,7 +200,7 @@ export interface DispatchResult {
  * 契约放在 tools 域（dispatch 工具消费它），实现归 agents 域（dispatchPlugin）——
  * tools 不能反向 import agents / loop 的实现，否则成环。
  */
-export interface DispatchApi {
+export interface AgentDispatchApi {
   /** 可委托的执行器目录。 */
   executors(): ExecutorInfo[]
   /**
@@ -218,7 +218,7 @@ export interface DispatchApi {
   }): Promise<DispatchResult>
 }
 
-export const DISPATCH_SERVICE_NAME = 'dispatch'
+export const AGENT_DISPATCH_SERVICE_NAME = 'agentDispatch'
 
 /** tool/result.data 中「dispatch 产生的子会话 id」的约定键；UI 下钻据此识别。 */
 export const CHILD_SESSION_DATA_KEY = 'childSessionId'
@@ -264,7 +264,7 @@ export interface ToolRunContext {
   /** skill 目录（全局单例）；可见范围由工具按 ToolExecution.agentId 收窄。未注入时 load_skill / create_skill 提示没有可用 skill。 */
   skills?: ToolSkillCatalog
   /** 执行器委托能力；未注入时 dispatch_agent 提示没有可用执行器。 */
-  dispatch?: DispatchApi
+  dispatch?: AgentDispatchApi
 }
 
 // —— Tool 定义 ——

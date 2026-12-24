@@ -40,7 +40,7 @@ import { buildFsApi, buildShellApi } from './factory.ts'
 import { buildScratchApi } from './capabilities/scratch.ts'
 import type {
   BrowserApi,
-  DispatchApi,
+  AgentDispatchApi,
   ModelRequirement,
   ReferenceReaderApi,
   SearchConfig,
@@ -54,7 +54,7 @@ import type {
   ToolSettings,
 } from './types.ts'
 import {
-  DISPATCH_SERVICE_NAME,
+  AGENT_DISPATCH_SERVICE_NAME,
   TOOL_CATALOG_SERVICE_NAME,
   TOOL_MANAGER_SERVICE_NAME,
   TOOL_REGISTRY_SERVICE_NAME,
@@ -77,7 +77,7 @@ interface ManagerConfig {
 
 export const toolManagerPlugin: PluginObject = {
   name: 'tool-manager',
-  inject: [LLM_SERVICE_NAME, LIM_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME, SKILL_CATALOG_SERVICE_NAME, DISPATCH_SERVICE_NAME, SANDBOX_SERVICE_NAME],
+  inject: [LLM_SERVICE_NAME, LIM_SERVICE_NAME, SESSION_MANAGER_SERVICE_NAME, SESSION_PROJECT_SERVICE_NAME, SKILL_CATALOG_SERVICE_NAME, AGENT_DISPATCH_SERVICE_NAME, SANDBOX_SERVICE_NAME],
   async apply(ctx, rawConfig) {
     const config = (rawConfig ?? {}) as unknown as ManagerConfig
     if (typeof config.scratchRoot !== 'string' || config.scratchRoot === '') {
@@ -93,7 +93,7 @@ export const toolManagerPlugin: PluginObject = {
     // skill 目录：与 prompt 构建、HTTP 共用同一份单例；外置 skill reload 后这里即刻可见。
     const skills = ctx.require<SkillCatalogService>(SKILL_CATALOG_SERVICE_NAME)
     // 执行器委托：dispatch_agent 据此渲染目录并转发运行；实现归 agents 域（dispatchPlugin）。
-    const dispatch = ctx.require<DispatchApi>(DISPATCH_SERVICE_NAME)
+    const dispatch = ctx.require<AgentDispatchApi>(AGENT_DISPATCH_SERVICE_NAME)
     // OS 沙箱：shell / scratch 的执行包裹与写根授权都经它；降级状态由 sandbox/status 事件明示。
     const sandbox = ctx.require<SandboxService>(SANDBOX_SERVICE_NAME)
 
