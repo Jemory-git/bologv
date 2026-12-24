@@ -7,8 +7,8 @@
  *   import { sidebarPanels } from '@ui/slots'
  *   sidebarPanels.register('plugins', entry, view)
  *
- * 实例自带自描述元信息（SlotMeta）：插件页的「可用插槽」直接读实例，
- * 不需要另外维护一份静态清单，新增插槽也不会漏改。
+ * 实例自带自描述元信息（SlotMeta）；插件页与外部 ABI 用的清单在 catalog.ts 聚合，
+ * 新增插槽除定义实例外还需在那里加一行。
  *
  * 全局计数器 _nextEntryId 保证所有插槽的条目 id 全局唯一
  * （避免 Vue v-for key 冲突），模块级闭包自动共享，不需要外部注入。

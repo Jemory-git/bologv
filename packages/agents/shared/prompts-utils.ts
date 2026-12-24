@@ -3,7 +3,7 @@
  *
  * 内容：
  *   - interpolate：{{marker}} 统一插值 + 未知 marker 抛错（避免静默漏填）
- *   - render：多段 .md 插值后用 \n\n 拼接
+ *   - renderSections：多段 .md 插值后用 \n\n 拼接
  *   - renderToolCatalog：按「本轮可直接调用 / 需先激活」分组渲染
  *   - renderSkillCatalog：skill 目录只列名字 + 一句话描述，正文由 load_skill 展开
  *
@@ -14,7 +14,6 @@
 import { QUERY_CAPABILITIES_TOOL_NAME } from '@pkg/tools'
 import type { Callable } from '@pkg/loop'
 import type { SkillMeta } from '@pkg/skills'
-import type { Tool } from '@pkg/tools'
 import type { SystemPromptInput } from '../types.ts'
 
 /** 把 {{marker}} 替换为对应值；未知 marker 抛错，避免静默漏填。 */
@@ -34,8 +33,9 @@ export function renderSections(sections: readonly string[], values: Record<strin
 /**
  * 工具目录：按「本轮可直接调用」「需先激活」分组渲染，每组只列名称 + 描述。
  *
+ * 分组标题（###）由本函数输出，父标题「## 工具目录」在 tool-catalog.md 模板里；
  * 分组就是模型要遵守的可调用边界，让它不必再靠记忆去对齐 tools 参数；
- * 第二组为空时不输出空标题。所有 agent 共用，因为「query_capabilities 分组下发」是共享机制。
+ * 第二组为空时不输出该组标题。所有 agent 共用，因为「query_capabilities 分组下发」是共享机制。
  *
  * callable 为空 = 本次请求没有下发任何工具（query_capabilities 是 fixedFavorite，
  * 工具可用时必定在 callable 里）。此时再说「需先激活」会与 tool_choice:'none' 自相矛盾，
@@ -49,13 +49,13 @@ export function renderToolCatalog(input: SystemPromptInput): string {
 
   if (ready.length === 0) {
     return pending.length === 0
-      ? '本轮可直接调用：无'
+      ? '本次请求不提供任何工具。'
       : `本次请求不提供任何工具，也无法激活工具。以下目录仅作能力参考，不要尝试调用：\n${renderToolLines(pending)}`
   }
 
-  const sections = [`本轮可直接调用：\n${renderToolLines(ready)}`]
+  const sections = [`### 本轮可直接调用\n${renderToolLines(ready)}`]
   if (pending.length > 0) {
-    sections.push(`需先调用 ${QUERY_CAPABILITIES_TOOL_NAME} 激活后才能调用：\n${renderToolLines(pending)}`)
+    sections.push(`### 需先激活（先调用 ${QUERY_CAPABILITIES_TOOL_NAME}）\n${renderToolLines(pending)}`)
   }
   return sections.join('\n\n')
 }

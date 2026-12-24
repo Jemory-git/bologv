@@ -47,7 +47,7 @@ export interface AgentDefinition {
   name: string
   /** 一句话说明适用场景：UI 选择器与 handoff 目标目录共用。 */
   description: string
-  /** 单轮最多进行的请求次数；最后一次请求不提供工具，只用来输出答复。 */
+  /** 单轮最多进行的请求次数；最后一次请求照常下发工具，但该步发起的调用一律不执行，只消费文本输出。 */
   maxSteps: number
   /** 使用的编排范式；运行期由注册表按此取循环。 */
   loopKind: LoopKind

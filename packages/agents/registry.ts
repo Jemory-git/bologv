@@ -5,8 +5,8 @@
  * skill 目录从 ctx 取（SKILL_CATALOG_SERVICE_NAME）——外置 skill 写入后由 HTTP 触发
  * reload，下一次构建 prompt 时调用 skills.forAgent(agentId) 即拿到「公共 + 本 agent 私有」
  * 的最新目录，与工具热更新同语义。
- * workingDir 不在此绑定：它随活跃会话的项目变化，由调用方（chat 路由）按当前会话
- * 解析后通过 buildSystemPrompt 的 input 传入，确保 prompt 显示的工作目录与工具沙箱根一致。
+ * workingDir 不在此绑定：它随会话所属项目变化，由运行方（orchestrator / dispatch）解析后
+ * 通过 buildSystemPrompt 的 input 传入，确保 prompt 显示的工作目录与工具沙箱根一致。
  */
 
 import type { PluginObject } from '@pkg/cordis'

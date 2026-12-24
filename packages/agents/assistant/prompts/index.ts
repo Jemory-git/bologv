@@ -1,7 +1,7 @@
 /**
  * 通用助手 prompt 构建：
  *   - static = identity + 共享宪法/规则/工具约束 + behavior（跨请求不变，利于模型侧前缀缓存）
- *   - dynamic = 共享 environment + 工具目录 + skill 目录 + 可能的收尾/领域尾段（随请求变化）
+ *   - dynamic = 共享 environment + 工具目录 + skill 目录（随请求变化）
  *
  * 共享 .md 与 helper 全部从 @pkg/agents/shared 导入，避免每个 agent 复制一份。
  * identity / behavior 是 assistant 专属，留在此目录。

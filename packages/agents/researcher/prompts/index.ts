@@ -4,7 +4,7 @@
  *   - dynamic = shared environment + 工具目录 + skill 目录 + PAE 阶段专属指令（随请求变化）
  *
  * 与 assistant 共享绝大多数模板，唯一差异是 dynamic 里根据 input.plan?.phase 注入三段式阶段上下文。
- * researcher 是 executor，只经 dispatch 在 PAE 循环里运行；plan 缺省时阶段段跳过。
+ * researcher 既可作主对话入口，也可被 dispatch 委托为执行器在子会话运行；plan 缺省时阶段段跳过。
  */
 
 import identity from './identity.md'

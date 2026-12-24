@@ -5,9 +5,9 @@
  * 子会话继承父会话的项目，沙箱 / 暂存 / prompt 工作目录自动一致；
  * 嵌套深度恒为 1——子会话不能再委托。
  *
- * 过渡态：handoff 已成为一等的移交能力，dispatch 的语义（子会话 + 并行）与它不同，
- * 但工具化的委托大概率会被后续重构替换；这里只维持「任何 agent 都可被委托」的最小行为，
- * 不再按 role 收窄目录。
+ * 与 handoff 的分工：handoff 是同一会话换 agent 接手，dispatch 是开子会话另起一轮；
+ * 两者语义不同，dispatch 长期保留。当前只维持「任何 agent 都可被委托」的最小行为，
+ * 不按 role 收窄目录；委托的形态会在后续迭代中改造。
  *
  * 服务依赖一律 inject + ctx.require；resolveModelRef 是非服务闭包，
  * 由组合根经 config 注入（agents 包不 import service/storage）。
