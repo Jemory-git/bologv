@@ -22,7 +22,6 @@
  * 本插件向 LoopRegistry 注册 'plan-and-execute'，不 provide 同名服务。
  */
 
-import { errorMessage } from '@pkg/errors'
 import type { PluginObject } from '@pkg/cordis'
 import {
   CHECKPOINT_SERVICE_NAME,
@@ -30,7 +29,6 @@ import {
   referenceWorkPath,
   replayPlan,
   type CheckpointService,
-  type ProtectionSnapshot,
   type ReasoningMeta,
   type ReferenceMeta,
   type SessionEvent,
@@ -40,8 +38,8 @@ import {
 import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { ChatMessage, LLMResult, LLMService } from '@pkg/models/language/types.ts'
 import type { ImageEmbedResolver } from '../types.ts'
-import { TOOL_REGISTRY_SERVICE_NAME, createApprovalWait, type Tool, type ToolExecution, type ToolRegistry } from '@pkg/tools'
-import { APPROVAL_DENIED_NOTICE, APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types.ts'
+import { TOOL_REGISTRY_SERVICE_NAME, type ToolRegistry } from '@pkg/tools'
+import { APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types.ts'
 import {
   LOOP_REGISTRY_SERVICE_NAME,
   PAE_LOOP_KIND,
@@ -50,7 +48,7 @@ import {
   type LoopRegistry,
   type Runs,
 } from '../types.ts'
-import { createToolReporter } from '../report.ts'
+import { executeCallBatch } from '../execution.ts'
 import {
   computeReady,
   countProgress,
@@ -109,6 +107,7 @@ export const paeLoopPlugin: PluginObject = {
 
         const tools = await toolRegistry.forSession(sessionId)
         const allTools = tools.list()
+        const sentNames = new Set(allTools.map((tool) => tool.name))
         const imageEmbeds = await resolveImageEmbeds?.(collectReferences(session.events()), modelRef) ?? new Map()
 
         const saveReasoning = async (step: number, text: string | undefined): Promise<ReasoningMeta | undefined> => {
@@ -355,82 +354,26 @@ export const paeLoopPlugin: PluginObject = {
                 break
               }
 
-              // 记录调用并执行
-              for (const call of result.calls) {
-                record({ step: globalStep, type: 'tool/call', callId: call.id, name: call.name, args: call.args })
-              }
-              for (const call of result.calls) {
-                runHandle.signal.throwIfAborted()
-                const tool = allTools.find((t) => t.name === call.name)
-                const identity = { callId: call.id, name: call.name, uiName: tool?.uiName ?? call.name }
-                const approvalWait = createApprovalWait()
-                const setWaiting = (waiting: boolean): void => {
-                  approvalWait.setWaiting(waiting)
-                  runHandle.update(globalStep, { phase: 'tool', tool: { ...identity, awaiting: approvalWait.state.isWaiting() } })
-                }
-                runHandle.update(globalStep, {
-                  phase: 'tool',
-                  tool: identity,
-                  plan: {
-                    phase: 'executing',
-                    currentIndex: itemIndex,
-                    currentItemId: currentItem.id,
-                    currentTitle: currentItem.title,
-                    doneCount: done,
-                    totalCount: total,
-                  },
-                })
-                const reporter = createToolReporter((status) => {
-                  runHandle.update(globalStep, {
-                    phase: 'tool',
-                    tool: { ...identity, activity: status.activity, detail: status.detail, progress: status.progress },
-                    plan: {
-                      phase: 'executing',
-                      currentIndex: itemIndex,
-                      currentItemId: currentItem.id,
-                      currentTitle: currentItem.title,
-                      doneCount: done,
-                      totalCount: total,
-                    },
-                  })
-                })
-                let outcome: CallOutcome
-                const execution: ToolExecution = {
-                  sessionId: session.id,
-                  agentId,
-                  report: reporter.report,
-                  signal: runHandle.signal,
-                  callId: call.id,
-                  step: globalStep,
-                  record,
-                  setWaiting,
-                  approvalWait: approvalWait.state,
-                }
-                try {
-                  // 窄审批门：与 ReAct 同款——危险调用执行前送审，拒绝回灌失败文案。
-                  // 未知工具不送审（invokeCall 会拒绝，不该让用户批准一次不会执行的调用）。
-                  const { decision, protection } = tool === undefined ? { decision: 'allow' as const, protection: undefined } : await approval.gate({
-                    sessionId: session.id,
-                    callId: call.id,
-                    name: call.name,
-                    uiName: identity.uiName,
-                    args: call.args,
-                    step: globalStep,
-                    record,
-                    signal: runHandle.signal,
-                    setWaiting,
-                  })
-                  outcome = decision === 'deny'
-                    ? { ok: false, content: APPROVAL_DENIED_NOTICE, durationMs: 0 }
-                    : await invokeCall(call, tool, execution)
-                  // 保护快照随执行事实落盘：危险调用（含 auto/会话记忆放行）事后可追溯放行依据。
-                  if (protection !== undefined) outcome = { ...outcome, protection }
-                } finally {
-                  reporter.dispose()
-                }
-                record({ step: globalStep, type: 'tool/result', callId: call.id, name: call.name, ...outcome })
-                await checkpoint.commit(session, 'tool-outcome')
-              }
+              const handoff = await executeCallBatch(result.calls, {
+                session,
+                agentId,
+                step: globalStep,
+                tools: allTools,
+                sentNames,
+                record,
+                runHandle,
+                approval,
+                checkpoint,
+                plan: {
+                  phase: 'executing',
+                  currentIndex: itemIndex,
+                  currentItemId: currentItem.id,
+                  currentTitle: currentItem.title,
+                  doneCount: done,
+                  totalCount: total,
+                },
+              }, 'serial')
+              if (handoff !== null) return handoff
             }
 
             if (itemDone) {
@@ -508,29 +451,6 @@ export const paeLoopPlugin: PluginObject = {
 }
 
 // —— 辅助 ——
-
-interface CallOutcome { ok: boolean; content: string; data?: Record<string, unknown>; durationMs: number; protection?: ProtectionSnapshot }
-
-async function invokeCall(
-  call: { id: string; name: string; args: Record<string, unknown> },
-  tool: Tool | undefined,
-  execution?: ToolExecution,
-): Promise<CallOutcome> {
-  const startedAt = Date.now()
-  const elapsed = (): number => Date.now() - startedAt
-  if (tool === undefined) return { ok: false, content: `未知工具：${call.name}`, durationMs: elapsed() }
-  try {
-    const raw = await tool.run(call.args, execution)
-    if (typeof raw === 'string') return { ok: true, content: raw, durationMs: elapsed() }
-    const ok = raw.ok ?? true
-    return raw.data === undefined
-      ? { ok, content: raw.content, durationMs: elapsed() }
-      : { ok, content: raw.content, data: raw.data, durationMs: elapsed() }
-  } catch (error) {
-    if (execution?.signal?.aborted === true) throw error
-    return { ok: false, content: errorMessage(error), durationMs: elapsed() }
-  }
-}
 
 function collectReferences(events: readonly SessionEvent[]): ReferenceMeta[] {
   const seen = new Set<string>()

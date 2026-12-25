@@ -24,14 +24,12 @@
  * 本插件向 LoopRegistry 注册 'react'，不 provide 同名服务——同一容器可并存多种循环。
  */
 
-import { errorMessage } from '@pkg/errors'
 import type { PluginObject } from '@pkg/cordis'
 import {
   CHECKPOINT_SERVICE_NAME,
   SESSION_MANAGER_SERVICE_NAME,
   referenceWorkPath,
   type CheckpointService,
-  type ProtectionSnapshot,
   type ReasoningMeta,
   type ReferenceMeta,
   type SessionEvent,
@@ -40,20 +38,19 @@ import {
 } from '@pkg/session'
 import { LLM_SERVICE_NAME } from '@pkg/models/language/types.ts'
 import type { ChatMessage, LLMResult, LLMService } from '@pkg/models/language/types.ts'
-import { DISCOVERED_TOOLS_DATA_KEY, QUERY_CAPABILITIES_TOOL_NAME, TOOL_REGISTRY_SERVICE_NAME, createApprovalWait, type Tool, type ToolExecution, type ToolRegistry } from '@pkg/tools'
-import { APPROVAL_DENIED_NOTICE, APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types.ts'
+import { DISCOVERED_TOOLS_DATA_KEY, TOOL_REGISTRY_SERVICE_NAME, type ToolRegistry } from '@pkg/tools'
+import { APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types.ts'
 import {
   LOOP_REGISTRY_SERVICE_NAME,
   RA_LOOP_KIND,
   RUNS_SERVICE_NAME,
   type Callable,
-  type AgentAction,
   type ImageEmbedResolver,
   type LoopRegistry,
   type Runs,
 } from '../types.ts'
 import { toChatMessages } from './projection.ts'
-import { createToolReporter } from '../report.ts'
+import { executeCallBatch } from '../execution.ts'
 
 // 暂不截断下发工具数量；保留接缝，未来需要时再调小。
 const MAX_SEND_TOOLS = Number.MAX_SAFE_INTEGER
@@ -162,7 +159,6 @@ export const raLoopPlugin: PluginObject = {
             const sendList = [...favoriteTools, ...discoveredTools].slice(0, MAX_SEND_TOOLS)
             // 编排动作与工具同列下发：模型侧只有 tool_call 一种发起方式，
             // 差别在执行结果的解释——动作不由工具表治理，也不参与发现 / 收藏。
-            const actionMap = new Map(actions.map((action) => [action.name, action]))
             const callable: Callable[] = [...sendList, ...actions]
             const sentNames = new Set(callable.map((item) => item.name))
 
@@ -231,150 +227,19 @@ export const raLoopPlugin: PluginObject = {
               return { kind: 'done', content: preamble !== '' ? preamble : MAX_STEPS_NOTICE }
             }
 
-            // 先记录本轮所有调用（投影合并为一条 assistant.tool_calls），再并行执行、按原顺序回灌结果。
-            // 能走到这里说明还有下一次请求消费结果（step < maxSteps），因此每个调用都必然有真实结果。
-            // 同一轮的多个调用相互独立（parallel tool calls 语义），并行只压缩墙钟时间，不改变
-            // 事件日志形状——结果仍按调用顺序落库，投影按 callId 匹配，与串行逐字一致。
-            for (const call of result.calls) {
-              record({ step, type: 'tool/call', callId: call.id, name: call.name, args: call.args })
-            }
-
-            // 取消安全点：派发前感知用户停止；并行任务共享同一信号，取消会同时中止所有在跑工具。
-            runHandle.signal.throwIfAborted()
-
-            // 动作必须独占一步：移交意味着本 agent 到此为止，同批再执行别的调用语义矛盾。
-            // 整批不执行并写失败结果回灌，给模型重试机会——不静默丢弃调用。
-            if (result.calls.some((call) => actionMap.has(call.name)) && result.calls.length > 1) {
-              for (const call of result.calls) {
-                record({
-                  step,
-                  type: 'tool/result',
-                  callId: call.id,
-                  name: call.name,
-                  ok: false,
-                  content: '移交动作必须单独发起：本批调用均未执行。',
-                  durationMs: 0,
-                })
-              }
-              await checkpoint.commit(session, 'tool-outcome')
-              continue
-            }
-
-            // 并行执行：allSettled 永不 reject。单个工具的失败由 invokeCall 兜成 outcome；
-            // 只有取消信号触发的抛错会以 rejected 结算（见 invokeCall 的 signal 分支），统一在下方感知。
-            const settled = await Promise.allSettled(
-              result.calls.map(async (call): Promise<CallOutcome> => {
-                const action = actionMap.get(call.name)
-                const tool = allTools.find((t) => t.name === call.name)
-                const identity = { callId: call.id, name: call.name, uiName: action?.uiName ?? tool?.uiName ?? call.name }
-                const approvalWait = createApprovalWait()
-                const setWaiting = (waiting: boolean): void => {
-                  approvalWait.setWaiting(waiting)
-                  runHandle.update(step, { phase: 'tool', tool: { ...identity, awaiting: approvalWait.state.isWaiting() } })
-                }
-
-                // 先报「在跑哪个工具」：多工具按 callId 合并进运行态集合，互不覆盖。
-                runHandle.update(step, { phase: 'tool', tool: identity })
-
-                // 工具身份由循环补齐，工具自己只知道动作与进度；节流也在这条通道上统一做。
-                const toolReporter = createToolReporter((status) => {
-                  runHandle.update(step, {
-                    phase: 'tool',
-                    tool: { ...identity, activity: status.activity, detail: status.detail, progress: status.progress },
-                  })
-                })
-                // 传给工具的是纯执行上下文；toolReporter 的节流与 dispose 是循环的通道细节，不外泄。
-                const execution: ToolExecution = {
-                  sessionId: session.id,
-                  agentId,
-                  report: toolReporter.report,
-                  signal: runHandle.signal,
-                  callId: call.id,
-                  step,
-                  record,
-                  setWaiting,
-                  approvalWait: approvalWait.state,
-                }
-                try {
-                  // 窄审批门：只拦真正会执行的工具调用——移交动作、未知/未激活工具不送审
-                  //（后者反正会被 invokeCall 拒绝，不该让用户批准一次不会执行的调用）。
-                  if (action === undefined && tool !== undefined && sentNames.has(call.name)) {
-                    const { decision, protection } = await approval.gate({
-                      sessionId: session.id,
-                      callId: call.id,
-                      name: call.name,
-                      uiName: identity.uiName,
-                      args: call.args,
-                      step,
-                      record,
-                      signal: runHandle.signal,
-                      setWaiting,
-                    })
-                    if (decision === 'deny') {
-                      return { kind: 'tool', ok: false, content: APPROVAL_DENIED_NOTICE, durationMs: 0, ...(protection !== undefined ? { protection } : {}) }
-                    }
-
-                    const outcome = await invokeCall(call, tool, action, sentNames, execution)
-                    // 保护快照随执行事实落盘：危险调用（含 auto/会话记忆放行）事后可追溯放行依据。
-                    return protection === undefined ? outcome : { ...outcome, protection }
-                  }
-                  return await invokeCall(call, tool, action, sentNames, execution)
-                } finally {
-                  // 停表：否则节流定时器可能在本轮结束后还广播过期状态。
-                  toolReporter.dispose()
-                }
-              }),
-            )
-
-            // 按原始调用顺序回写结果。被取消的调用（rejected）不落 tool/result——与串行中止语义
-            // 一致：只为已执行完的调用配对结果。非取消的异常理论上不会发生（invokeCall 已兜住所有
-            // 工具错误），一旦出现就抛出让循环按异常收尾，避免静默留下缺失 tool/result 的不平衡历史。
-            for (let i = 0; i < result.calls.length; i += 1) {
-              const call = result.calls[i]!
-              const s = settled[i]!
-              if (s.status === 'fulfilled') {
-                const value = s.value
-                // 移交：先配对本条结果，再终止本轮——接手方的首条请求必须能看到完整往返，
-                // 悬空的 tool_call 会被模型协议拒绝。
-                if (value.kind === 'handoff') {
-                  record({
-                    step,
-                    type: 'tool/result',
-                    callId: call.id,
-                    name: call.name,
-                    ok: true,
-                    content: value.content,
-                    durationMs: value.durationMs,
-                  })
-                  await checkpoint.commit(session, 'tool-outcome')
-                  return {
-                    kind: 'handoff',
-                    to: value.to,
-                    content: value.content,
-                    ...(value.reason !== undefined ? { reason: value.reason } : {}),
-                  }
-                }
-                record({
-                  step,
-                  type: 'tool/result',
-                  callId: call.id,
-                  name: call.name,
-                  ok: value.ok,
-                  content: value.content,
-                  ...(value.data !== undefined ? { data: value.data } : {}),
-                  durationMs: value.durationMs,
-                  ...(value.protection !== undefined ? { protection: value.protection } : {}),
-                })
-                // 工具产物（生成的图片等）可能很贵且不可复得：结果一出内存就立刻写盘，不等下一个
-                // 检查点。commit 内部的串行 flush 链保证并发提交不打乱 seq、不丢事件。
-                await checkpoint.commit(session, 'tool-outcome')
-              } else if (!runHandle.signal.aborted) {
-                throw s.reason
-              }
-            }
-
-            // 取消感知放在回写之后：已完成的结果先落盘，再抛出让 catch 记 run/aborted 收尾。
-            runHandle.signal.throwIfAborted()
+            const handoff = await executeCallBatch(result.calls, {
+              session,
+              agentId,
+              step,
+              tools: allTools,
+              actions,
+              sentNames,
+              record,
+              runHandle,
+              approval,
+              checkpoint,
+            }, 'parallel')
+            if (handoff !== null) return handoff
           }
 
           // 预算内每一步都以文本或违约收尾，只可能在 maxSteps < 1 时走到这里（注册表已校验为正整数）。
@@ -395,72 +260,6 @@ export const raLoopPlugin: PluginObject = {
 }
 
 // —— 辅助 ——
-
-/** 一次调用的结局：工具成功 / 失败，或一次移交。移交不是失败——它结束本轮，由编排层接力。 */
-type CallOutcome =
-  | { kind: 'tool'; ok: boolean; content: string; data?: Record<string, unknown>; durationMs: number; protection?: ProtectionSnapshot }
-  | { kind: 'handoff'; to: string; content: string; reason?: string; durationMs: number; protection?: ProtectionSnapshot }
-
-/**
- * 执行一次调用。调用方只管落库，不必在每个失败分支里重复 append。
- *
- * 动作优先于工具：命中动作即走控制流分支，不查工具表——循环因此不需要认识任何具体工具。
- * 未知工具 → 直接失败；未激活 → 回灌激活指引（发现协议）；执行抛错 → 记失败。
- * 耗时在这里实测（覆盖所有返回分支）：并行时 result.ts − call.ts 会退化成整批墙钟时间。
- */
-async function invokeCall(
-  call: { id: string; name: string; args: Record<string, unknown> },
-  tool: Tool | undefined,
-  action: AgentAction | undefined,
-  sentNames: ReadonlySet<string>,
-  execution?: ToolExecution,
-): Promise<CallOutcome> {
-  const startedAt = Date.now()
-  const elapsed = (): number => Date.now() - startedAt
-
-  if (action !== undefined) {
-    try {
-      // 动作恒在本轮下发，不存在「未激活」；结果只有一种语义：把会话交给谁。
-      const outcome = await action.run(call.args)
-      return {
-        kind: 'handoff',
-        to: outcome.to,
-        content: outcome.content,
-        ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
-        durationMs: elapsed(),
-      }
-    } catch (error) {
-      if (execution?.signal?.aborted === true) throw error
-      return { kind: 'tool', ok: false, content: errorMessage(error), durationMs: elapsed() }
-    }
-  }
-
-  if (tool === undefined) return { kind: 'tool', ok: false, content: `未知工具：${call.name}`, durationMs: elapsed() }
-  if (!sentNames.has(call.name)) {
-    return {
-      kind: 'tool',
-      ok: false,
-      content: `工具 ${call.name} 未在本轮激活，不能直接调用。先调用 ${QUERY_CAPABILITIES_TOOL_NAME} 查询并激活，再调用。`,
-      durationMs: elapsed(),
-    }
-  }
-
-  try {
-    // 通用执行：文本进 content，结构化副产物进 data，原样记录，不认识具体工具。
-    const raw = await tool.run(call.args, execution)
-    // 纯文本无法表达否定，视为成功；对象结果以工具自报的 ok 为准（缺省成功）。
-    if (typeof raw === 'string') return { kind: 'tool', ok: true, content: raw, durationMs: elapsed() }
-    const ok = raw.ok ?? true
-    return raw.data === undefined
-      ? { kind: 'tool', ok, content: raw.content, durationMs: elapsed() }
-      : { kind: 'tool', ok, content: raw.content, data: raw.data, durationMs: elapsed() }
-  } catch (error) {
-    // 用户取消不是工具失败：抛给循环按 run/aborted 收尾，不记成一次失败的工具结果。
-    if (execution?.signal?.aborted === true) throw error
-    // 剥掉 "Error:" / "ModelConfigError:" 之类的类名前缀，只给模型可读消息。
-    return { kind: 'tool', ok: false, content: errorMessage(error), durationMs: elapsed() }
-  }
-}
 
 /** 从本会话事件投影累积已激活的工具名（union 所有 tool/result.data.discoveredTools）。 */
 function projectDiscovered(events: readonly SessionEvent[]): Set<string> {
