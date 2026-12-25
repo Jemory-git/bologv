@@ -1,8 +1,8 @@
 /**
- * researcher prompt 构建：除 identity / behavior 外，追加 PAE 阶段专属动态段。
+ * planner prompt 构建：除 identity / behavior 外，追加 PAE 阶段专属动态段。
  *
  * 装配（段序、marker 取值、共享 .md）统一由 shared/prompt-assembly.ts 负责；
- * researcher 既可作主对话入口，也可被 dispatch 委托为执行器在子会话运行；plan 缺省时阶段段跳过。
+ * planner 既可作主对话入口，也可被 dispatch 委托为执行器在子会话运行；plan 缺省时阶段段跳过。
  */
 
 import identity from './identity.md'
