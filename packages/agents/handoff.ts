@@ -43,7 +43,7 @@ ${catalog}
         },
         reason: {
           type: 'string',
-          description: '交接原因与需要对方注意的事项；会展示给用户，也随会话保留。',
+          description: '交接原因与需要对方注意的事项；会随移交结果写入历史，接手方可见。',
         },
       },
       required: ['agentId'],
@@ -53,10 +53,14 @@ ${catalog}
       const target = targets.find((agent) => agent.id === to)
       if (target === undefined) throw new Error(`未知的移交目标：${to}`)
       const reason = typeof args.reason === 'string' ? args.reason.trim() : ''
+      // 移交说明同时写进结果正文：接手方从历史里的 tool/result 就能读到任务背景，
+      // 不必依赖上一条用户消息去猜。agent/handoff 事件只作编排事实，不进模型投影。
       return {
         kind: 'handoff',
         to: target.id,
-        content: `已移交给「${target.name}」，本会话由它继续。`,
+        content: reason === ''
+          ? `已移交给「${target.name}」，本会话由它继续。`
+          : `已移交给「${target.name}」，本会话由它继续。\n移交说明：${reason}`,
         ...(reason !== '' ? { reason } : {}),
       }
     },

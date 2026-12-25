@@ -140,7 +140,7 @@ export function createPlanActions(runtime: PlanActionRuntime): AgentAction[] {
       name: 'finish_plan_item',
       uiName: '结束计划项',
       description:
-        '把当前进行中的计划项显式标记为完成或失败，并记录结论或受阻原因。取得可核验结果后如实结束该项；普通文本答复不会替代本调用，也不会自动完成计划项。本调用会回灌结果供继续推理，不会结束本轮。',
+        '把当前进行中的计划项显式标记为完成或失败，并记录结论或受阻原因。取得可核验结果后如实结束该项；普通文本答复不会替代本调用，也不会自动完成计划项。只有 goal 全部达成才用 done；部分完成时先用 revise_plan 把目标调整到实际范围，或标记 failed 并写清缺口。本调用会回灌结果供继续推理，不会结束本轮。',
       parameters: {
         type: 'object',
         properties: {
