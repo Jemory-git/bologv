@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 一轮助手输出：姓名只出现一次，随后是计划、过程块、待裁决审批、最终答案与产出。
+ * 一轮助手输出：姓名只出现一次，随后是计划锚点、过程块、待裁决审批、最终答案与产出。
  * 待裁决审批卡放在过程块之外，过程块折叠时仍直接可见。
  * 中止原因存在事件里供排查，界面暂不展示。
  * 运行总时长取本轮首末事件时间戳；本轮仍在运行时按当前时钟实时续算。
@@ -8,7 +8,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import ApprovalCard from './ApprovalCard.vue'
 import Artifacts from './Artifacts.vue'
-import PlanBlock from './PlanBlock.vue'
+import PlanAnchor from './PlanAnchor.vue'
 import { formatDuration } from '../duration.ts'
 import { pendingApprovalsOf } from './pending-approvals.ts'
 import MessageText from '../text/MessageText.vue'
@@ -69,7 +69,11 @@ onUnmounted(() => {
   <article class="assistant-turn">
     <div class="who" v-if="who">{{ who }}</div>
     <div class="content">
-      <PlanBlock v-if="row.plan !== undefined" :plan="row.plan" :active="row.active" :session-id="sessionId" />
+      <PlanAnchor
+        v-for="(anchor, index) in row.planAnchors"
+        :key="`${anchor.planId}:${index}`"
+        :anchor="anchor"
+      />
       <ProcessBlock
         v-if="row.steps.length > 0"
         :steps="row.steps"

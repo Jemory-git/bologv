@@ -25,6 +25,7 @@ const alias: Record<string, string> = {
   '@pkg/log/types.ts': fileURLToPath(new URL('./packages/log/types.ts', import.meta.url)),
   '@pkg/log': fileURLToPath(new URL('./packages/log/index.ts', import.meta.url)),
   // 子模块别名放在包别名之前，避免前缀匹配抢先（types.ts 仅供纯类型导入，运行时被擦除）
+  '@pkg/session/plan.ts': fileURLToPath(new URL('./packages/session/plan.ts', import.meta.url)),
   '@pkg/session/types.ts': fileURLToPath(new URL('./packages/session/types.ts', import.meta.url)),
   '@pkg/session/references.ts': fileURLToPath(new URL('./packages/session/references.ts', import.meta.url)),
   '@pkg/session': fileURLToPath(new URL('./packages/session/index.ts', import.meta.url)),

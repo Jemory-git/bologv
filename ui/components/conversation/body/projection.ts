@@ -5,12 +5,11 @@
  * 思考全文不在这里，只带摘要与事件 seq，由 ReasoningRow 在展开时按需读取。
  */
 
-import { projectPlans } from '@pkg/session'
 import { REFERENCE_KINDS } from '@pkg/session/references.ts'
 import { ARTIFACTS_DATA_KEY, CHILD_SESSION_DATA_KEY } from '@pkg/tools/types.ts'
 
 import type { ReferenceKind, ReferenceMeta } from '@pkg/session/references.ts'
-import type { PlanItemStatus, ProtectionSnapshot, SessionEvent } from '@pkg/session'
+import type { ProtectionSnapshot, SessionEvent } from '@pkg/session'
 import type { ToolArtifact } from '@pkg/tools/types.ts'
 import type { ConversationEntry } from '@ui/types/view-model.ts'
 
@@ -54,20 +53,11 @@ export interface ProcessStep {
   calls: ToolCallPair[]
 }
 
-/** 计划项：来自 plan/created 的全量快照，状态随 item-started / item-finished 迁移。 */
-export interface PlanItemView {
-  id: string
-  title: string
-  status: PlanItemStatus
-}
-
-/** 一轮的计划视图：中止说明来自 plan/aborted，缺省表示计划未被中止。 */
-export interface PlanView {
-  id: string
-  items: PlanItemView[]
-  note?: string
-  /** 规划请求的思考；展开时按 seq 读取全文。 */
-  reasoning?: StepReasoning
+/** 对话流中的计划锚点；完整计划由右侧浮动面板展示。 */
+export interface PlanAnchorView {
+  planId: string
+  kind: 'created' | 'paused' | 'resumed' | 'aborted'
+  text?: string
 }
 
 /** 渲染行：用户消息 / 一轮助手输出 / 移交分隔 / 系统通知 / 子会话任务。 */
@@ -80,8 +70,8 @@ export type TranscriptRow =
       kind: 'assistant-turn'
       steps: ProcessStep[]
       answer?: string
-      /** PAE 循环产出的计划；ReAct 轮没有。 */
-      plan?: PlanView
+      /** 计划创建、暂停等轻量锚点；点击在浮动面板中查看。 */
+      planAnchors: PlanAnchorView[]
       artifacts: ToolArtifact[]
       /** 本轮仍在运行：过程块保持展开，摘要显示「处理中」。 */
       active: boolean
@@ -108,23 +98,14 @@ export function projectTranscript(
   options?: { variant?: TranscriptVariant },
 ): TranscriptRow[] {
   const variant = options?.variant ?? 'main'
-  const events = entries.flatMap((entry) => entry.kind === 'event' ? [entry.event] : [])
-  const plansProjection = projectPlans(events)
-  const planView = (planId: string): PlanView | undefined => {
-    const state = plansProjection.plans.find((candidate) => candidate.id === planId)
-    if (state === undefined) return undefined
-    return {
-      id: state.id,
-      items: state.items.map((item) => ({ id: item.id, title: item.title, status: item.status })),
-      ...(state.aborted !== null ? { note: state.aborted.text } : {}),
-      ...(state.created.reasoning !== undefined ? { reasoning: { seq: state.created.seq } } : {}),
-    }
-  }
+  const planIds = new Set(entries.flatMap((entry) =>
+    entry.kind === 'event' && entry.event.type === 'plan/created' ? [entry.event.planId] : [],
+  ))
   const rows: TranscriptRow[] = []
   let turn: number | null = null
   let steps: ProcessStep[] = []
   let artifacts: ToolArtifact[] = []
-  let plan: PlanView | undefined
+  let planAnchors: PlanAnchorView[] = []
   let answer: string | undefined
   /** 当前轮的首/末事件时间戳：首条事件（用户消息）到末条事件之差即运行总时长。 */
   let turnStartedAt = 0
@@ -136,12 +117,12 @@ export function projectTranscript(
       (step) => step.reasoning !== undefined || step.text !== undefined || step.calls.length > 0,
     )
     // 只有计划、还没有任何步骤时也要占位：规划刚产出、首项尚未开始时用户就能看到计划。
-    if (renderedSteps.length > 0 || answer !== undefined || plan !== undefined) {
+    if (renderedSteps.length > 0 || answer !== undefined || planAnchors.length > 0) {
       rows.push({
         kind: 'assistant-turn',
         steps: renderedSteps,
         ...(answer !== undefined ? { answer } : {}),
-        ...(plan !== undefined ? { plan } : {}),
+        planAnchors,
         artifacts,
         active: false,
         startedAt: turnStartedAt,
@@ -151,7 +132,7 @@ export function projectTranscript(
 
     steps = []
     artifacts = []
-    plan = undefined
+    planAnchors = []
     answer = undefined
   }
 
@@ -249,14 +230,21 @@ export function projectTranscript(
           ...(event.reason !== undefined ? { reason: event.reason } : {}),
         })
         break
-      // 计划是跨轮状态：任何计划事件都把对应计划的最新投影锚定到本轮。
+      // 计划执行过程不进对话流，只保留创建与暂停类锚点；完整状态由浮动面板投影。
       case 'plan/created':
-      case 'plan/item-started':
+        planAnchors.push({ planId: event.planId, kind: 'created' })
+        break
       case 'plan/item-paused':
+        if (planIds.has(event.planId)) planAnchors.push({ planId: event.planId, kind: 'paused' })
+        break
       case 'plan/item-resumed':
-      case 'plan/item-finished':
+        if (planIds.has(event.planId)) planAnchors.push({ planId: event.planId, kind: 'resumed' })
+        break
       case 'plan/aborted':
-        plan = planView(event.planId)
+        if (planIds.has(event.planId)) planAnchors.push({ planId: event.planId, kind: 'aborted', text: event.text })
+        break
+      case 'plan/item-started':
+      case 'plan/item-finished':
         break
       // 步数用尽的中止要让用户知道本轮没做完：先结清本轮，再压一条独立系统提示，
       // 不与模型正文混排。

@@ -23,6 +23,7 @@
       "@pkg/loop": ["./packages/loop/index.ts"],
       "@pkg/http": ["./packages/http/index.ts"],
       "@pkg/session": ["./packages/session/index.ts"],
+      "@pkg/session/plan.ts": ["./packages/session/plan.ts"],
       "@pkg/session/types.ts": ["./packages/session/types.ts"],
       "@pkg/session/references.ts": ["./packages/session/references.ts"],
       "@pkg/projects": ["./packages/projects/index.ts"],

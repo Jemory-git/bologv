@@ -12,6 +12,7 @@
   import { computed, ref } from 'vue'
   import Header from '@ui/components/conversation/Header.vue'
   import Input from '@ui/components/conversation/Input.vue'
+  import PlanPanel from '@ui/components/conversation/PlanPanel.vue'
   import Body from '@ui/components/conversation/body/Body.vue'
   import { abortChat, chat as httpChat } from '@ui/http/chat.ts'
   import { createSession } from '@ui/http/sessions.ts'
@@ -114,12 +115,14 @@
     <!-- <Header title="当前会话" :model="models.selectedModelLabel ?? '未配置模型'" /> -->
 
     <Body :entries="conversation.entries" :busy="busy" :session-id="conversation.currentSessionId" @suggest="send($event)" />
+    <PlanPanel :entries="conversation.entries" :session-id="conversation.currentSessionId" />
     <Input ref="inputRef" :busy="busy" @send="send($event)" @stop="stop" />
   </section>
 </template>
 
 <style scoped lang="scss">
 .chat-view {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
