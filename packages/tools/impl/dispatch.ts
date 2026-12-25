@@ -15,6 +15,7 @@ import {
 export const dispatchAgent: ToolFactory = (ctx) => {
   const executors = ctx.dispatch?.executors() ?? []
   const catalog = executors.map((e) => `- ${e.id}（${e.name}）：${e.description}`).join('\n')
+
   return {
     name: DISPATCH_AGENT_TOOL_NAME,
     uiName: '委托执行器',
@@ -49,9 +50,12 @@ task 必须自包含：执行器看不到本会话历史，把背景、目标、
     async run(args, execution) {
       if (ctx.dispatch === undefined) return { ok: false, content: '没有可用的执行器委托能力。' }
       if (execution === undefined) return '缺少执行上下文，无法确定本次运行的会话。'
+ 
       const agentId = typeof args.agentId === 'string' ? args.agentId : ''
       const task = typeof args.task === 'string' ? args.task.trim() : ''
+
       if (task === '') return { ok: false, content: 'task 不能为空。' }
+
       const result = await ctx.dispatch.dispatch({
         agentId,
         task,
@@ -59,6 +63,7 @@ task 必须自包含：执行器看不到本会话历史，把背景、目标、
         report: execution.report,
         signal: execution.signal,
       })
+
       return {
         ok: result.ok,
         content: result.content,

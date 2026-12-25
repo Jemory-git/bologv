@@ -6,10 +6,18 @@
 
 <template>
   <div class="app-shell">
-    <header class="titlebar"><slot name="titlebar" /></header>
-    <aside class="sidebar"><slot name="sidebar" /></aside>
-    <main class="main"><slot /></main>
-    <footer class="statusbar"><slot name="statusbar" /></footer>
+    <header class="titlebar">
+      <slot name="titlebar" />
+    </header>
+    <aside class="sidebar">
+      <slot name="sidebar" />
+    </aside>
+    <main class="main">
+      <slot />
+    </main>
+    <footer class="statusbar">
+      <slot name="statusbar" />
+    </footer>
   </div>
 </template>
 
@@ -49,7 +57,7 @@
   grid-area: main;
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  min-width: 50rem;
   min-height: 0;
 }
 

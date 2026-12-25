@@ -69,11 +69,14 @@ export const dispatchPlugin: PluginObject = {
         if (runtime === undefined) {
           return { ok: false, content: `未知的执行器：${agentId}`, childSessionId: null }
         }
+
         const { definition } = runtime
         // 嵌套深度恒为 1：执行器的子会话里不能再委托。
+
         if ((await sessionManager.getParentId(parentSessionId)) !== null) {
           return { ok: false, content: '子会话不能再委托执行器，请直接在本会话内完成任务。', childSessionId: null }
         }
+
         const modelRef = await resolveModelRef()
         if (modelRef === undefined) {
           return { ok: false, content: '没有可用的语言模型，无法委托执行器。', childSessionId: null }
@@ -97,7 +100,9 @@ export const dispatchPlugin: PluginObject = {
         try {
           const loop = loops.get(definition.loopKind)
           if (loop === undefined) throw new Error(`执行器「${agentId}」使用的循环「${definition.loopKind}」未注册`)
+
           const project = await sessionProjects.projectOf(childSessionId)
+
           const outcome = await loop.run({ kind: 'user', text: task }, {
             sessionId: childSessionId,
             agentId: definition.id,

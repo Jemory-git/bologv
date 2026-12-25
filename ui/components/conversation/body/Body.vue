@@ -48,7 +48,7 @@ watch(rows, () => {
 
 <style scoped lang="scss">
 .transcript {
-  width: 80%;
+  width: 70%;
   flex: 1;
   min-height: 0;
   padding: 2.4rem 2.4rem 10rem;

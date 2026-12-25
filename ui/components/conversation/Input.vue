@@ -185,10 +185,12 @@ defineExpose({ restoreDraft, discardDraft })
 
       <div class="composer-bar">
         <div class="composer-tools">
-          <button type="button" class="tool" :disabled="locked" title="添加参考文件" aria-label="添加参考文件" @click="addReferences">
+          <button type="button" class="tool" :disabled="locked" title="添加参考文件" aria-label="添加参考文件"
+            @click="addReferences">
             <IconPaperclip class="tool-icon" aria-hidden="true" />
           </button>
-          <button v-if="isDraft" type="button" class="tool" :disabled="locked" title="选择目录" aria-label="选择目录" @click="pickProjectDirectory">
+          <button v-if="isDraft" type="button" class="tool" :disabled="locked" title="选择目录" aria-label="选择目录"
+            @click="pickProjectDirectory">
             <IconFolderPlus class="tool-icon" aria-hidden="true" />
           </button>
           <ListSocket :slot="chatComposerActions" reverse />
