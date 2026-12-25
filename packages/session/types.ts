@@ -71,8 +71,8 @@ export interface ReasoningMeta {
  * 这条 assistant 文本在本轮对话里的语义：交付给用户的答复，还是过程旁白。
  * 由产生它的循环在落盘时声明。
  *
- * answer  —— 交付给用户的答复：ReAct 的收尾文本、PAE 规划阶段的直接答复与汇总答复
- * process —— 过程文本：调用前的说明、PAE 项内的纯文本收尾
+ * answer  —— 交付给用户的答复：ReAct 的收尾文本、PAE 的直接答复与最终交付
+ * process —— 过程文本：调用前的说明等非交付文本
  *
  * UI 与历史投影据此判定答案，不再靠「轮内最后一个无工具调用的 step」这类位置推断——
  * 位置假设对一种循环成立、换一种循环就失准，还难以测试。
@@ -135,10 +135,10 @@ export type PlanPayload =
   | {
       type: 'plan/created'
       planId: string
-      /** 规划请求在本轮的步号；读取思考全文时需要它定位 reasoning/<turn>-<step>.txt。 */
+      /** 创建计划的模型请求在本轮的步号；读取思考全文时需要它定位 reasoning/<turn>-<step>.txt。 */
       step: number
       items: { id: string; title: string; goal: string; dependencies: string[] }[]
-      /** 规划请求的思考摘要；全文按需读取。 */
+      /** 创建计划时的思考摘要；全文按需读取。 */
       reasoning?: ReasoningMeta
     }
   | {

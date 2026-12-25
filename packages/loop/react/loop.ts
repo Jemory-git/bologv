@@ -49,7 +49,7 @@ import {
   type LoopRegistry,
   type Runs,
 } from '../types.ts'
-import { toChatMessages } from './projection.ts'
+import { toChatMessages } from '../projection.ts'
 import { executeCallBatch } from '../execution.ts'
 
 // 暂不截断下发工具数量；保留接缝，未来需要时再调小。

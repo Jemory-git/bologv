@@ -26,8 +26,7 @@ export interface SystemPromptInput {
   workingDir: string
   skills?: readonly SkillMeta[]
   /**
-   * plan-and-execute 专属阶段事实：仅 PAE 循环的请求携带，
-   * ReAct 请求不带它，buildPrompt 忽略即可。
+   * plan-and-execute 当前计划快照；仅 PAE 循环的请求携带，ReAct 请求不带它。
    * 形状与循环侧共用 PromptPlanContext，杜绝两份声明漂移。
    */
   plan?: PromptPlanContext

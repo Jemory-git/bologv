@@ -2,8 +2,7 @@
  * 循环（loop）的类型词汇与对外契约。
  *
  * 循环是「如何编排模型请求与工具调用」的策略层：ReAct、plan-and-execute 只是同一契约下的
- * 不同实现，共用会话、工具、模型、检查点这些共享层。投影也归各循环自己所有——
- * 同一份事件日志，不同循环可投影成不同形状的模型上下文。
+ * 不同实现，共用会话、工具、模型、检查点与模型事件投影；调用执行策略由各循环选择。
  *
  * 循环以插件形式注册进 LoopRegistry，再由组合根按 agent 声明的 LoopKind 取用，
  * 因此新增一种编排范式 = 新增一个 loop 插件，不触碰共享层，也不与其它循环抢服务名。
@@ -43,41 +42,30 @@ export type ImageEmbedResolver = (
 ) => Promise<ImageEmbedParts>
 
 /**
- * plan-and-execute 的三阶段：规划无工具、执行有工具、汇总无工具。
- * 只用于 prompt 的阶段指令与运行态，不是事件字段（事件只记 assistant/message 的 role）。
+ * PAE 当前计划的瞬时进度。计划定义与完整状态仍在会话 JSONL 中，
+ * 这里只携带运行态和 prompt 共同需要的当前快照。
  */
-export type PlanPhase = 'planning' | 'executing' | 'summarizing'
-
-/**
- * plan-and-execute 专属的 prompt 事实注入：循环（生产方）与 agent prompt（消费方）共用同一份形状，
- * 杜绝两边各声明一份后漂移——一旦漂移，chat 路由的 ...input 展开会在运行时静默丢字段，
- * 表现为「循环以为传了、prompt 以为没传」，正是本会话修过的同一类脱节。
- *
- * 仅当循环是 PAE 时才存在；ReAct 传 undefined，prompt 侧据此跳过阶段指令。
- */
-export interface PromptPlanContext {
-  /** PAE 三阶段：规划无工具、执行有工具、汇总无工具。 */
-  phase: PlanPhase
-  /** 计划总项数（规划未知时为 0）。 */
-  totalItems: number
-  /** 执行阶段：当前执行项在计划中的序号（从 1 开始）；规划/汇总阶段为 0。 */
-  currentIndex: number
-  /** 执行阶段：当前执行项的标题（短标签）。 */
+export interface PlanProgress {
+  planId: string
+  doneCount: number
+  totalCount: number
+  /** 当前进行中项在计划中的序号（从 1 开始）；没有进行中项时缺省。 */
+  currentIndex?: number
+  currentItemId?: string
   currentTitle?: string
-  /** 执行阶段：当前执行项的目标（模型据此聚焦交付，不只看短标题）。 */
+}
+
+/** PAE 请求附带的计划事实；currentGoal 只给模型，不进入 UI 运行态。 */
+export interface PromptPlanContext extends PlanProgress {
   currentGoal?: string
-  /** 执行阶段：本项已进行的步数（含本次请求，从 1 开始）；规划/汇总阶段缺省。 */
-  itemStep?: number
-  /** 执行阶段：本项分得的子预算总步数；与 itemStep 一起让模型感知临界、主动收尾。 */
-  itemSubBudget?: number
 }
 
 /**
  * System prompt 构建器：由组合根注入，返回 static / dynamic 两部分；未注入则不产生 system 消息。
  * 两部分分开返回，为未来调整 dynamic 的摆放位置（如移到历史之后）留接缝。
  * 入参给「本次请求已下发的工具」「全部已启用工具」与请求次数上限。
- * 「本次能不能调工具」只由 callable 表达——不另传步数/收尾标志：循环随时可能撤工具
- * （规划/汇总等收尾请求），一旦 prompt 自己按步数推断，就会出现「允许调但没有工具定义」。
+ * 「本次能不能调工具」只由 callable 表达——不另传收尾标志：循环随时可能收紧可调用边界，
+ * 一旦 prompt 自己按步数推断，就会出现「允许调但没有工具定义」。
  */
 export type SystemPromptBuilder = (input: {
   callable: readonly Callable[]
@@ -105,17 +93,20 @@ export interface Callable {
 }
 
 /**
- * 编排动作：与工具同样下发、同样以 tool_call 发起，但语义是控制流而非内容。
- *
- * 执行结果不喂回模型继续推理，而是由循环解释并终止本轮——
- * 因此它不注册进工具表，不受禁用 / 收藏 / 发现机制支配，由编排层按当前 agent 现算。
+ * 编排动作：与工具同样下发、同样以 tool_call 发起，由循环解释其结局。
+ * result 作为普通工具结果回灌；handoff 在结果落盘后终止本轮。
+ * 动作不注册进工具表，不受禁用 / 收藏 / 发现机制支配。
  */
 export type AgentAction = Callable & {
-  run(args: Record<string, unknown>): Promise<ActionOutcome>
+  /** 是否必须独占一个调用批次；移交等终止动作应置为 true。 */
+  exclusive?: boolean
+  run(args: Record<string, unknown>): Promise<ActionOutcome> | ActionOutcome
 }
 
-/** 动作结局。当前只有移交；delegate 等后续动作在此扩展。 */
-export type ActionOutcome = { kind: 'handoff'; to: string; content: string; reason?: string }
+/** 动作结局：普通结果继续推理，移交结束当前 agent 的这一轮。 */
+export type ActionOutcome =
+  | { kind: 'result'; ok?: boolean; content: string; data?: Record<string, unknown> }
+  | { kind: 'handoff'; to: string; content: string; reason?: string }
 
 /** 一次 run 的结局：正常完成，或把本会话移交给另一个 agent 继续。 */
 export type LoopOutcome =
@@ -225,18 +216,10 @@ export interface RunStatus {
   /** phase === 'tool' 时的在跑工具集合（并行时多个，按调用顺序）；其余阶段为空数组。 */
   tools: RunToolStatus[]
   /**
-   * plan-and-execute 专属运行态：叠加在 phase 之上，告知 UI 「循环正在规划 / 执行第几项 / 汇总」。
-   * ReAct 循环永远不填这个字段，UI 按需检测。
+   * PAE 当前计划的瞬时进度，叠加在 phase 之上；完整计划由会话事件投影。
+   * ReAct 循环不填这个字段。
    */
-  plan?: {
-    phase: PlanPhase
-    /** 执行阶段：当前项在计划中的序号（从 1 开始）；规划/汇总阶段缺省。 */
-    currentIndex?: number
-    currentItemId?: string
-    currentTitle?: string
-    doneCount: number
-    totalCount: number
-  }
+  plan?: PlanProgress
 }
 
 /**

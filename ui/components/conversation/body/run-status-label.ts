@@ -39,21 +39,13 @@ export function runStatusLabel(status: RunStatus | undefined): string | undefine
   return [plan, ...toolTexts].filter(isText).join(' · ') || undefined
 }
 
-/** PAE 阶段文案；withTitle 只在思考阶段为真，执行中统一用「第几项」定位。 */
+/** PAE 计划文案；只有实际存在进行中项时才覆盖通用阶段文案。 */
 function planStatusText(plan: RunStatus['plan'], withTitle: boolean): string | undefined {
-  if (plan === undefined) return undefined
+  if (plan === undefined || plan.currentItemId === undefined) return undefined
 
-  switch (plan.phase) {
-    case 'planning':
-      return '正在制定计划'
-    case 'executing': {
-      const index = plan.currentIndex ?? plan.doneCount + 1
-      const position = `第 ${index}/${plan.totalCount} 项`
-      return withTitle && isText(plan.currentTitle) ? `${position}：${plan.currentTitle}` : position
-    }
-    case 'summarizing':
-      return '正在汇总结果'
-  }
+  const index = plan.currentIndex ?? plan.doneCount + 1
+  const position = `第 ${index}/${plan.totalCount} 项`
+  return withTitle && isText(plan.currentTitle) ? `${position}：${plan.currentTitle}` : position
 }
 
 /** 工具动作文案：动作类型 + 工具自报细节 + 量化进度。 */

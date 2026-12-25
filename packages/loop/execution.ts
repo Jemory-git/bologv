@@ -42,7 +42,7 @@ type HandoffOutcome = Extract<LoopOutcome, { kind: 'handoff' }>
 
 /**
  * 记录并执行同一模型步骤的调用。parallel 保留 ReAct 的并行/allSettled 语义，
- * serial 保留 PAE 的逐项执行、逐项落盘语义；两种模式共用单调用与移交结算链。
+ * serial 保留 PAE 的逐项执行、逐项落盘语义；普通动作结果继续回灌，移交结果终止本轮。
  */
 export async function executeCallBatch(
   calls: readonly CallSpec[],
@@ -57,8 +57,8 @@ export async function executeCallBatch(
   }
   runHandle.signal.throwIfAborted()
 
-  // 控制流动作必须独占一步；整批写失败结果，让模型在下一步重新发起。
-  if (calls.some((call) => actionMap.has(call.name)) && calls.length > 1) {
+  // 独占动作（当前为移交）必须单独一步；整批写失败结果，让模型在下一步重新发起。
+  if (calls.some((call) => actionMap.get(call.name)?.exclusive === true) && calls.length > 1) {
     for (const call of calls) {
       record({
         step,
@@ -225,6 +225,15 @@ async function invokeCall(
   if (action !== undefined) {
     try {
       const outcome = await action.run(call.args)
+      if (outcome.kind === 'result') {
+        return {
+          kind: 'tool',
+          ok: outcome.ok ?? true,
+          content: outcome.content,
+          ...(outcome.data !== undefined ? { data: outcome.data } : {}),
+          durationMs: elapsed(),
+        }
+      }
       return {
         kind: 'handoff',
         to: outcome.to,

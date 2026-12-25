@@ -25,6 +25,7 @@ export function createHandoffAction(input: {
   return {
     name: HANDOFF_ACTION_NAME,
     uiName: '移交',
+    exclusive: true,
     description: `把当前会话移交给更合适的 agent 接手，由它继续完成当前任务。
 可用目标：
 ${catalog}

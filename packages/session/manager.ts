@@ -302,7 +302,7 @@ export const sessionManagerPlugin: PluginObject = {
         const events = entry !== undefined ? entry.session.events() : await readLogEvents(sessionsRoot, id)
         const event = events.find((item) => item.seq === seq)
         if (event === undefined) return null
-        // 规划请求同样会产出思考：plan/created 也带 step 与摘要，和 assistant/message 一样可读。
+        // 创建计划同样来自一次模型请求：plan/created 带 step 与摘要，和 assistant/message 一样可读。
         if (event.type !== 'assistant/message' && event.type !== 'plan/created') return null
         if (event.reasoning === undefined) return null
 

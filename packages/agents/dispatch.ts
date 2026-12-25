@@ -144,11 +144,9 @@ function toToolReport(status: RunStatus): ToolReport {
       ...(tool?.progress !== undefined ? { progress: tool.progress } : {}),
     }
   }
-  const detail = plan.phase === 'planning'
-    ? '规划中'
-    : plan.phase === 'summarizing'
-      ? '汇总中'
-      : `执行第 ${plan.currentIndex ?? '?'} 项：${plan.currentTitle ?? ''}`
+  const detail = plan.currentItemId === undefined
+    ? '思考中'
+    : `执行第 ${plan.currentIndex ?? '?'} 项：${plan.currentTitle ?? ''}`
   return {
     activity: 'dispatch',
     detail,
