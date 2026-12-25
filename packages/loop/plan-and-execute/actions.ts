@@ -1,6 +1,7 @@
-/** PAE 的计划编排动作：模型显式创建计划、开始计划项并记录完成结果。 */
+/** PAE 的计划编排动作：模型显式创建、修订计划并维护计划项状态。 */
 
 import { projectPlans, replayPlan } from '@pkg/session'
+import { collectInvalidatedItemIds, parsePlanItems, planItemsEqual } from './plan.ts'
 
 import type { ReasoningMeta, Session, SessionPayload } from '@pkg/session'
 import type { ActionOutcome, AgentAction } from '../types.ts'
@@ -12,11 +13,28 @@ interface PlanActionRuntime {
   reasoning: () => ReasoningMeta | undefined
 }
 
-interface PlanItemInput {
-  id: string
-  title: string
-  goal: string
-  dependencies: string[]
+const PLAN_ITEMS_SCHEMA = {
+  type: 'array',
+  minItems: 1,
+  description: '按计划顺序排列的执行项。每项只描述一个可独立核验的子目标，不要把最终答复单独列为一项。',
+  items: {
+    type: 'object',
+    properties: {
+      id: {
+        type: 'string',
+        description: '当前计划内唯一且稳定的计划项标识，如 item-1；依赖引用与后续状态操作都使用它。',
+      },
+      title: { type: 'string', description: '面向用户的简短计划项标题。' },
+      goal: { type: 'string', description: '可核验的完成判据，说明需要取得什么结果才算完成。' },
+      dependencies: {
+        type: 'array',
+        items: { type: 'string' },
+        uniqueItems: true,
+        description: '必须先完成的其他计划项 id；没有前置依赖时使用空数组。依赖关系必须是无环图。',
+      },
+    },
+    required: ['id', 'title', 'goal', 'dependencies'],
+  },
 }
 
 export function createPlanActions(runtime: PlanActionRuntime): AgentAction[] {
@@ -28,35 +46,11 @@ export function createPlanActions(runtime: PlanActionRuntime): AgentAction[] {
         '创建一份新的执行计划。任务需要多个可核验步骤、且现有计划不适用于当前目标时调用；简单问答或少量工具调用即可完成的任务不要创建。本调用只记录计划，不会自动开始计划项，也不会结束本轮。计划会跨轮保留，后续可继续推进。',
       parameters: {
         type: 'object',
-        properties: {
-          items: {
-            type: 'array',
-            minItems: 1,
-            description: '按计划顺序排列的执行项。每项只描述一个可独立核验的子目标，不要把最终答复单独列为一项。',
-            items: {
-              type: 'object',
-              properties: {
-                id: {
-                  type: 'string',
-                  description: '当前计划内唯一且稳定的计划项标识，如 item-1；依赖引用与后续状态操作都使用它。',
-                },
-                title: { type: 'string', description: '面向用户的简短计划项标题。' },
-                goal: { type: 'string', description: '可核验的完成判据，说明需要取得什么结果才算完成。' },
-                dependencies: {
-                  type: 'array',
-                  items: { type: 'string' },
-                  uniqueItems: true,
-                  description: '必须先完成的其他计划项 id；没有前置依赖时使用空数组。',
-                },
-              },
-              required: ['id', 'title', 'goal', 'dependencies'],
-            },
-          },
-        },
+        properties: { items: PLAN_ITEMS_SCHEMA },
         required: ['items'],
       },
       run(args) {
-        const items = parseItems(args.items)
+        const items = parsePlanItems(args.items)
         const planId = `plan-${projectPlans(runtime.session.events()).plans.length + 1}`
         const reasoning = runtime.reasoning()
         runtime.record({
@@ -70,10 +64,45 @@ export function createPlanActions(runtime: PlanActionRuntime): AgentAction[] {
       },
     },
     {
+      name: 'revise_plan',
+      uiName: '修订计划',
+      description:
+        '根据新事实或目标变化局部修订现有计划。传入修订后的完整 items，而不是只传变化项。goal 或 dependencies 变化的项及其下游会重置为 pending 并清空旧结论；仅修改 title 不会重置状态，未受影响的已完成分支不会重跑。可以新增、移除或重排计划项；依赖关系必须无环。本调用只记录修订，不会结束本轮。',
+      parameters: {
+        type: 'object',
+        properties: {
+          planId: { type: 'string', description: '要修订的计划 id。' },
+          reason: { type: 'string', description: '为什么需要修订，以及哪些新事实或目标变化导致了本次调整。' },
+          items: PLAN_ITEMS_SCHEMA,
+        },
+        required: ['planId', 'reason', 'items'],
+      },
+      run(args) {
+        const planId = requiredString(args.planId, 'planId')
+        const reason = requiredString(args.reason, 'reason')
+        const items = parsePlanItems(args.items)
+        const state = requirePlan(runtime.session, planId)
+        if (state.aborted !== null) throw new Error(`计划 ${planId} 已中止，不能修订。`)
+        if (planItemsEqual(state.items, items)) throw new Error(`计划 ${planId} 的定义没有变化。`)
+        const invalidatedItemIds = collectInvalidatedItemIds(state.items, items)
+        const reasoning = runtime.reasoning()
+        runtime.record({
+          type: 'plan/revised',
+          planId,
+          step: runtime.step(),
+          items,
+          invalidatedItemIds,
+          reason,
+          ...(reasoning !== undefined ? { reasoning } : {}),
+        })
+        return actionResult(`已修订计划 ${planId}；${invalidatedItemIds.length} 个计划项失效，其余项状态保持不变。`)
+      },
+    },
+    {
       name: 'start_plan_item',
       uiName: '开始计划项',
       description:
-        '把一个待执行计划项显式标记为进行中。准备实际推进该项时调用，每项只开始一次；已经开始的项在后续轮次直接续做，不要重复开始。所有依赖项必须已完成，同一份计划不能同时有多个进行中项。本调用只改变计划状态，不会完成计划项或结束本轮。',
+        '把一个待执行计划项显式标记为进行中。准备实际推进该项时调用，每项只开始一次；已经开始的项在后续轮次直接续做，不要重复开始。所有依赖项必须已完成，所有计划合计只能有一个进行中项，执行保持串行。本调用只改变计划状态，不会完成计划项或结束本轮。',
       parameters: {
         type: 'object',
         properties: {
@@ -92,9 +121,11 @@ export function createPlanActions(runtime: PlanActionRuntime): AgentAction[] {
         if (item.status !== 'pending') {
           throw new Error(`计划项 ${itemId} 当前状态为 ${item.status}，只能开始 pending 项。`)
         }
-        const running = state.items.find((candidate) => candidate.status === 'running')
+        const running = projectPlans(runtime.session.events()).plans
+          .flatMap((plan) => plan.items.map((item) => ({ planId: plan.id, item })))
+          .find((entry) => entry.item.status === 'running')
         if (running !== undefined) {
-          throw new Error(`计划项 ${running.id} 仍在进行中；先结束该项，再开始其他项。`)
+          throw new Error(`计划 ${running.planId} 的 ${running.item.id} 仍在进行中；先结束该项，再开始其他项。`)
         }
         const unmet = item.dependencies.filter((dependencyId) =>
           state.items.find((candidate) => candidate.id === dependencyId)?.status !== 'done',
@@ -156,34 +187,6 @@ export function createPlanActions(runtime: PlanActionRuntime): AgentAction[] {
       },
     },
   ]
-}
-
-function parseItems(value: unknown): PlanItemInput[] {
-  if (!Array.isArray(value) || value.length === 0) throw new Error('items 必须是非空数组。')
-  const items = value.map((raw, index): PlanItemInput => {
-    if (typeof raw !== 'object' || raw === null) throw new Error(`items[${index}] 必须是对象。`)
-    const item = raw as Record<string, unknown>
-    if (!Array.isArray(item.dependencies) || item.dependencies.some((dependency) => typeof dependency !== 'string')) {
-      throw new Error(`items[${index}].dependencies 必须是字符串数组。`)
-    }
-    return {
-      id: requiredString(item.id, `items[${index}].id`),
-      title: requiredString(item.title, `items[${index}].title`),
-      goal: requiredString(item.goal, `items[${index}].goal`),
-      dependencies: item.dependencies.map((dependency) => requiredString(dependency, `items[${index}].dependencies`)),
-    }
-  })
-
-  const ids = new Set<string>()
-  for (const item of items) {
-    if (ids.has(item.id)) throw new Error(`计划项 id 重复：${item.id}。`)
-    ids.add(item.id)
-  }
-  for (const item of items) {
-    const unknown = item.dependencies.filter((dependency) => !ids.has(dependency))
-    if (unknown.length > 0) throw new Error(`计划项 ${item.id} 引用了不存在的依赖：${unknown.join('、')}。`)
-  }
-  return items
 }
 
 function requirePlan(session: Session, planId: string) {

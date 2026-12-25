@@ -5,7 +5,7 @@ import { projectPlans } from '@pkg/session/plan.ts'
 import ReasoningRow from '@ui/components/conversation/body/process/ReasoningRow.vue'
 import { usePlanPanelStore } from '@ui/stores/plan-panel.ts'
 
-import type { PlanItem } from '@pkg/session/plan.ts'
+import type { PlanItem, PlanItemDefinition, PlanRevisionChange } from '@pkg/session/plan.ts'
 import type { ConversationEntry } from '@ui/types/view-model.ts'
 
 // states
@@ -45,6 +45,15 @@ function statusLabel(status: PlanItem['status']): string {
 
 function dependencyTitles(item: PlanItem): string {
   return item.dependencies.map((id) => selectedPlan.value?.items.find((candidate) => candidate.id === id)?.title ?? id).join('、')
+}
+
+function itemTitles(items: readonly PlanItemDefinition[]): string {
+  return items.map((item) => `${item.id}「${item.title}」`).join('、')
+}
+
+function revisionChangeText(change: PlanRevisionChange): string {
+  const labels = { title: '标题', goal: '目标', dependencies: '依赖' }
+  return `${change.itemId}「${change.after.title}」：更新${change.fields.map((field) => labels[field]).join('、')}`
 }
 
 // events
@@ -139,6 +148,31 @@ watch(() => props.sessionId, () => {
           </details>
         </li>
       </ol>
+
+      <section v-if="selectedPlan.revisions.length > 0" class="revisions">
+        <h3>修订历史</h3>
+        <details v-for="(revision, index) in selectedPlan.revisions" :key="revision.event.seq">
+          <summary>修订 {{ index + 1 }} · 第 {{ revision.event.turn }} 轮</summary>
+          <div class="revision-body">
+            <p class="revision-reason">{{ revision.event.reason }}</p>
+            <p v-if="revision.orderChanged">调整了计划项顺序。</p>
+            <p v-if="revision.addedItems.length > 0">新增：{{ itemTitles(revision.addedItems) }}</p>
+            <p v-if="revision.removedItems.length > 0">移除：{{ itemTitles(revision.removedItems) }}</p>
+            <p v-for="change in revision.changedItems" :key="change.itemId">
+              {{ revisionChangeText(change) }}
+            </p>
+            <p v-if="revision.invalidatedItems.length > 0" class="invalidated">
+              重新执行：{{ itemTitles(revision.invalidatedItems) }}
+            </p>
+            <ReasoningRow
+              v-if="revision.event.reasoning !== undefined"
+              :session-id="sessionId"
+              :seq="revision.event.seq"
+              label="修订思路"
+            />
+          </div>
+        </details>
+      </section>
 
       <p v-if="selectedPlan.aborted !== null" class="abort">{{ selectedPlan.aborted.text }}</p>
     </section>
@@ -363,6 +397,55 @@ watch(() => props.sessionId, () => {
         .reason {
           color: var(--fail);
         }
+      }
+    }
+  }
+
+  .revisions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding-top: 0.8rem;
+    border-top: 0.1rem solid var(--line);
+
+    h3 {
+      margin: 0;
+      color: var(--text-strong);
+      font: 1.2rem var(--mono);
+    }
+
+    details {
+      border-radius: 0.5rem;
+      background: var(--panel-2);
+    }
+
+    summary {
+      padding: 0.6rem 0.8rem;
+      color: var(--muted);
+      font: 1rem var(--mono);
+      cursor: pointer;
+    }
+
+    .revision-body {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding: 0 0.8rem 0.8rem;
+
+      p {
+        margin: 0;
+        color: var(--muted);
+        font: 1rem/1.6 var(--mono);
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .revision-reason {
+        color: var(--text);
+      }
+
+      .invalidated {
+        color: var(--warn);
       }
     }
   }

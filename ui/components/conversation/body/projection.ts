@@ -56,7 +56,7 @@ export interface ProcessStep {
 /** 对话流中的计划锚点；完整计划由右侧浮动面板展示。 */
 export interface PlanAnchorView {
   planId: string
-  kind: 'created' | 'paused' | 'resumed' | 'aborted'
+  kind: 'created' | 'revised' | 'paused' | 'resumed' | 'aborted'
   text?: string
 }
 
@@ -88,8 +88,8 @@ export type TranscriptVariant = 'main' | 'child'
  * 把对话条目归一化成渲染行。
  *
  * 分组凭据是事件自带的 turn / step：一轮 = 一次 loop.run，一步 = 轮内一次模型请求。
- * 答案判定只看 assistant/message 的 textRole：ReAct 的收尾文本与 PAE 的汇总答复是 answer，
- * 渲染在过程块之后；调用前说明与项内收尾是 process，留在过程块里。
+ * 答案判定只看 assistant/message 的 textRole：ReAct 的收尾文本与 PAE 的直接答复或最终交付是 answer，
+ * 渲染在过程块之后；调用前说明等非交付文本是 process，留在过程块里。
  * 不按「轮内最后一个无工具调用的 step」推断——那个位置假设只对 ReAct 成立。
  */
 export function projectTranscript(
@@ -233,6 +233,9 @@ export function projectTranscript(
       // 计划执行过程不进对话流，只保留创建与暂停类锚点；完整状态由浮动面板投影。
       case 'plan/created':
         planAnchors.push({ planId: event.planId, kind: 'created' })
+        break
+      case 'plan/revised':
+        if (planIds.has(event.planId)) planAnchors.push({ planId: event.planId, kind: 'revised', text: event.reason })
         break
       case 'plan/item-paused':
         if (planIds.has(event.planId)) planAnchors.push({ planId: event.planId, kind: 'paused' })

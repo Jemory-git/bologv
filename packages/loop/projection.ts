@@ -50,6 +50,7 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
       case 'run/aborted':
       case 'agent/handoff':
       case 'plan/created':
+      case 'plan/revised':
       case 'plan/item-started':
       case 'plan/item-paused':
       case 'plan/item-resumed':

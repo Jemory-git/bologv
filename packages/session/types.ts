@@ -129,7 +129,8 @@ type RunPayload = {
  *
  * planId 让计划成为跨轮的一等状态：同一计划可在后续轮次继续推进，会话也能保留多份计划。
  * 与 ModelPayload 不同，PlanPayload 不参与模型历史投影，只描述循环自身的编排行为。
- * plan/created 直接来自一次模型请求，所以携带该请求的 step 与思考摘要；其余事件不带 step。
+ * plan/created 与 plan/revised 直接来自模型请求，所以携带该请求的 step 与思考摘要；
+ * 其余状态事件不带 step。
  */
 export type PlanPayload =
   | {
@@ -137,8 +138,21 @@ export type PlanPayload =
       planId: string
       /** 创建计划的模型请求在本轮的步号；读取思考全文时需要它定位 reasoning/<turn>-<step>.txt。 */
       step: number
-      items: { id: string; title: string; goal: string; dependencies: string[] }[]
+      items: { id: string; title: string; goal: string; dependencies: readonly string[] }[]
       /** 创建计划时的思考摘要；全文按需读取。 */
+      reasoning?: ReasoningMeta
+    }
+  | {
+      type: 'plan/revised'
+      planId: string
+      /** 修订计划的模型请求步号。 */
+      step: number
+      /** 修订后的完整计划定义；未受影响的项由投影保留原状态。 */
+      items: { id: string; title: string; goal: string; dependencies: readonly string[] }[]
+      /** 本次明确失效并回到 pending 的项，包含被修改项及其下游。 */
+      invalidatedItemIds: string[]
+      /** 修订原因，供模型结果与修订历史展示。 */
+      reason: string
       reasoning?: ReasoningMeta
     }
   | {

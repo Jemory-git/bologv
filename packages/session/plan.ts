@@ -1,5 +1,5 @@
 /**
- * 计划纯投影：从事件日志重建全部计划及其跨轮状态。
+ * 计划纯投影：从事件日志重建全部计划、修订历史及其跨轮状态。
  *
  * 日志是唯一事实源；循环与 UI 共用这里的投影，避免各自维护一套状态机。
  * 所有函数都只读输入事件，不访问文件系统，也不持有跨调用可变状态。
@@ -9,25 +9,50 @@ import type { SessionEvent } from './types.ts'
 
 export type PlanItemStatus = 'pending' | 'running' | 'paused' | 'done' | 'failed'
 
-/** 单个计划项：静态定义来自 plan/created，状态与结论来自后续事件。 */
-export interface PlanItem {
+export interface PlanItemDefinition {
   readonly id: string
   readonly title: string
   readonly goal: string
   readonly dependencies: readonly string[]
+}
+
+/** 单个计划项：定义来自 created / revised，状态与结论来自后续事件。 */
+export interface PlanItem extends PlanItemDefinition {
   status: PlanItemStatus
   conclusion?: string
   reason?: string
 }
 
 export type PlanCreatedEvent = Extract<SessionEvent, { type: 'plan/created' }>
+export type PlanRevisedEvent = Extract<SessionEvent, { type: 'plan/revised' }>
 export type PlanAbortedEvent = Extract<SessionEvent, { type: 'plan/aborted' }>
 
-/** 一份计划的当前状态；created 保留创建事实，供 UI 读取轮次与思考摘要。 */
+export type PlanRevisionField = 'title' | 'goal' | 'dependencies'
+
+export interface PlanRevisionChange {
+  readonly itemId: string
+  readonly before: PlanItemDefinition
+  readonly after: PlanItemDefinition
+  readonly fields: readonly PlanRevisionField[]
+}
+
+/** 修订历史是投影产物；事件只保存新定义与失效 id，这里补齐稳定的展示快照。 */
+export interface PlanRevision {
+  readonly event: PlanRevisedEvent
+  readonly addedItems: readonly PlanItemDefinition[]
+  readonly removedItems: readonly PlanItemDefinition[]
+  readonly changedItems: readonly PlanRevisionChange[]
+  readonly invalidatedItems: readonly PlanItemDefinition[]
+  /** 仅项顺序变化时为 true；增删项已经在各自清单里表达。 */
+  readonly orderChanged: boolean
+}
+
+/** 一份计划的当前状态；created 与 revisions 共同保留完整演变历史。 */
 export interface PlanState {
   readonly id: string
   readonly created: PlanCreatedEvent
-  readonly items: readonly PlanItem[]
+  items: readonly PlanItem[]
+  revisions: readonly PlanRevision[]
   aborted: PlanAbortedEvent | null
 }
 
@@ -49,9 +74,15 @@ export function projectPlans(events: readonly SessionEvent[]): PlansProjection {
           id: event.planId,
           created: event,
           items: event.items.map((item) => ({ ...item, status: 'pending' })),
+          revisions: [],
           aborted: null,
         })
         activePlanId = event.planId
+        break
+      }
+      case 'plan/revised': {
+        const plan = plans.get(event.planId)
+        if (plan !== undefined) applyRevision(plan, event)
         break
       }
       case 'plan/item-started': {
@@ -93,6 +124,58 @@ export function replayPlan(events: readonly SessionEvent[], planId?: string): Pl
   const projection = projectPlans(events)
   const id = planId ?? projection.activePlanId
   return id === null ? null : projection.plans.find((plan) => plan.id === id) ?? null
+}
+
+export function planDependenciesEqual(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((dependency) => right.includes(dependency))
+}
+
+function applyRevision(plan: PlanState, event: PlanRevisedEvent): void {
+  const previous = plan.items
+  const previousById = new Map(previous.map((item) => [item.id, item]))
+  const nextIds = new Set(event.items.map((item) => item.id))
+  const invalidatedIds = new Set(event.invalidatedItemIds)
+
+  const addedItems = event.items.filter((item) => !previousById.has(item.id)).map(definitionOf)
+  const removedItems = previous.filter((item) => !nextIds.has(item.id)).map(definitionOf)
+  const changedItems: PlanRevisionChange[] = []
+  for (const after of event.items) {
+    const before = previousById.get(after.id)
+    if (before === undefined) continue
+    const fields: PlanRevisionField[] = []
+    if (before.title !== after.title) fields.push('title')
+    if (before.goal !== after.goal) fields.push('goal')
+    if (!planDependenciesEqual(before.dependencies, after.dependencies)) fields.push('dependencies')
+    if (fields.length > 0) {
+      changedItems.push({ itemId: after.id, before: definitionOf(before), after: definitionOf(after), fields })
+    }
+  }
+
+  const invalidatedItems = event.items.filter((item) => invalidatedIds.has(item.id)).map(definitionOf)
+  const orderChanged = addedItems.length === 0 && removedItems.length === 0
+    && previous.some((item, index) => event.items[index]?.id !== item.id)
+  plan.items = event.items.map((item) => {
+    const before = previousById.get(item.id)
+    if (before === undefined || invalidatedIds.has(item.id)) return { ...item, status: 'pending' }
+    return {
+      ...item,
+      status: before.status,
+      ...(before.conclusion !== undefined ? { conclusion: before.conclusion } : {}),
+      ...(before.reason !== undefined ? { reason: before.reason } : {}),
+    }
+  })
+  plan.revisions = [...plan.revisions, {
+    event,
+    addedItems,
+    removedItems,
+    changedItems,
+    invalidatedItems,
+    orderChanged,
+  }]
+}
+
+function definitionOf(item: PlanItemDefinition): PlanItemDefinition {
+  return { id: item.id, title: item.title, goal: item.goal, dependencies: [...item.dependencies] }
 }
 
 function findItem(plans: ReadonlyMap<string, PlanState>, planId: string, itemId: string): PlanItem | undefined {

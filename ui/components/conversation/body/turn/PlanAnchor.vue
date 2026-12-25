@@ -12,6 +12,7 @@ const panel = usePlanPanelStore()
 // computed
 const label = computed(() => ({
   created: '已创建计划',
+  revised: '已修订计划',
   paused: '计划已暂停',
   resumed: '计划已恢复',
   aborted: '计划已中止',
