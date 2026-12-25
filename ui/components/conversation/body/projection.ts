@@ -249,15 +249,15 @@ export function projectTranscript(
       case 'plan/item-started':
       case 'plan/item-finished':
         break
-      // 步数用尽的中止要让用户知道本轮没做完：先结清本轮，再压一条独立系统提示，
-      // 不与模型正文混排。
+      // 预算暂停是独立的系统提示；继续按钮由最后一条 run/paused 持久事实驱动。
+      case 'run/paused':
+        flushTurn()
+        turn = null
+        rows.push({ kind: 'notice', text: event.text, tone: 'notice' })
+        break
+      case 'run/resumed':
       // 用户主动取消不展示：那是用户自己的动作，运行状态已有反馈。
       case 'run/aborted':
-        if (event.reason === 'max-steps') {
-          flushTurn()
-          turn = null
-          rows.push({ kind: 'notice', text: event.text, tone: 'notice' })
-        }
         break
     }
   }

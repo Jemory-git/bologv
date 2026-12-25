@@ -7,7 +7,7 @@
  * 因而后续轮次可以续接，不在循环实例里保存跨轮状态。
  *
  * PAE 的调用批次按顺序执行；ReAct 保留并行执行。二者共用审批、运行态、结果落盘、
- * 历史投影和移交结算链。maxSteps 仍表示本轮模型请求数上限，收尾语义与 ReAct 一致。
+ * 历史投影和移交结算链。maxSteps 是一次授权的请求数；最后一步的调用落盘后再暂停。
  */
 
 import type { PluginObject } from '@pkg/cordis'
@@ -15,6 +15,7 @@ import {
   CHECKPOINT_SERVICE_NAME,
   SESSION_MANAGER_SERVICE_NAME,
   referenceWorkPath,
+  projectPlans,
   replayPlan,
   type CheckpointService,
   type ReasoningMeta,
@@ -30,6 +31,7 @@ import { APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types
 import {
   LOOP_REGISTRY_SERVICE_NAME,
   PAE_LOOP_KIND,
+  RUN_PAUSED_NOTICE,
   RUNS_SERVICE_NAME,
   type Callable,
   type ImageEmbedResolver,
@@ -42,8 +44,6 @@ import { executeCallBatch } from '../execution.ts'
 import { toChatMessages } from '../projection.ts'
 import { countProgress } from './plan.ts'
 import { createPlanActions } from './actions.ts'
-
-const MAX_STEPS_NOTICE = '本轮步数已用尽，未执行的调用已取消；发送新消息可继续。'
 
 export const paeLoopPlugin: PluginObject = {
   name: 'pae-loop',
@@ -68,7 +68,9 @@ export const paeLoopPlugin: PluginObject = {
           session.append({ turn, ...payload })
         }
 
-        if (input.kind === 'handoff') {
+        if (input.kind === 'resume') {
+          record({ type: 'run/resumed' })
+        } else if (input.kind === 'handoff') {
           record({
             type: 'agent/handoff',
             from: input.from,
@@ -79,6 +81,9 @@ export const paeLoopPlugin: PluginObject = {
           const references = input.references ?? []
           record({ type: 'user/message', text: input.text, ...(references.length > 0 ? { references: [...references] } : {}) })
         }
+
+        // 新消息也属于一次继续授权：若上轮暂停了计划项，本轮一并恢复其 running 状态。
+        resumePausedPlanItems(session.events(), record)
 
         const tools = await toolRegistry.forSession(sessionId)
         const allTools = tools.list()
@@ -116,7 +121,6 @@ export const paeLoopPlugin: PluginObject = {
 
             const events = session.events()
             const remainingSteps = maxSteps - step + 1
-            const isFinalStep = remainingSteps === 1
             const snapshot = planSnapshot(events)
             const history = toChatMessages(events, imageEmbeds)
             const prompt = buildSystemPrompt?.({
@@ -165,17 +169,10 @@ export const paeLoopPlugin: PluginObject = {
                 step,
                 type: 'assistant/message',
                 text: preamble,
-                textRole: isFinalStep ? 'answer' : 'process',
+                textRole: 'process',
                 ...(currentReasoning !== undefined ? { reasoning: currentReasoning } : {}),
                 ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
               })
-            }
-
-            // 最后一步仍提供工具，但不再执行调用：记录调用却不配真实结果会破坏历史协议。
-            if (isFinalStep) {
-              record({ step, type: 'run/aborted', reason: 'max-steps', text: MAX_STEPS_NOTICE })
-              await checkpoint.commit(session, 'turn-finished')
-              return { kind: 'done', content: preamble !== '' ? preamble : MAX_STEPS_NOTICE }
             }
 
             const handoff = await executeCallBatch(result.calls, {
@@ -192,6 +189,12 @@ export const paeLoopPlugin: PluginObject = {
               ...planPatch,
             }, 'serial')
             if (handoff !== null) return handoff
+            if (step === maxSteps) {
+              pauseRunningPlanItem(session.events(), record)
+              record({ step, type: 'run/paused', text: RUN_PAUSED_NOTICE })
+              await checkpoint.commit(session, 'turn-finished')
+              return { kind: 'paused', content: RUN_PAUSED_NOTICE }
+            }
           }
 
           throw new Error('plan-and-execute: maxSteps 必须 >= 1，循环未执行')
@@ -240,6 +243,28 @@ function planSnapshot(events: readonly SessionEvent[]): PlanSnapshot | undefined
       ...(current !== undefined ? { currentGoal: current.goal } : {}),
     },
   }
+}
+
+function pauseRunningPlanItem(
+  events: readonly SessionEvent[],
+  record: (payload: SessionPayload) => void,
+): void {
+  const running = projectPlans(events).plans
+    .flatMap((plan) => plan.items.map((item) => ({ planId: plan.id, item })))
+    .find((entry) => entry.item.status === 'running')
+  if (running !== undefined) {
+    record({ type: 'plan/item-paused', planId: running.planId, itemId: running.item.id })
+  }
+}
+
+function resumePausedPlanItems(
+  events: readonly SessionEvent[],
+  record: (payload: SessionPayload) => void,
+): void {
+  const paused = projectPlans(events).plans.flatMap((plan) =>
+    plan.items.filter((item) => item.status === 'paused').map((item) => ({ planId: plan.id, itemId: item.id })),
+  )
+  for (const item of paused) record({ type: 'plan/item-resumed', ...item })
 }
 
 function collectReferences(events: readonly SessionEvent[]): ReferenceMeta[] {

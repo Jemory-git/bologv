@@ -112,17 +112,27 @@ type ModelPayload = { step: number } & (
 )
 
 /**
- * 循环主动中止一轮：记录系统通知，不冒充 assistant 回复。
- * 两种来源：收尾请求里模型仍发起工具调用（max-steps，这些调用无法配对结果，只记通知）；
- * 或用户点击停止（user-abort，循环在安全点感知取消信号）。
- * 投影不把它送进模型历史，只用于界面与日志追溯。
+ * 循环运行控制：用户中止、预算暂停与继续授权。
+ * paused 只发生在当前工具批次真实执行并落盘之后；resumed 是轮开场事实。
+ * 这些通知不冒充 assistant 回复，也不进入模型历史投影。
  */
-type RunPayload = {
-  type: 'run/aborted'
-  step: number
-  reason: 'max-steps' | 'user-abort'
-  text: string
-}
+type RunPayload =
+  | {
+      type: 'run/aborted'
+      step: number
+      reason: 'user-abort'
+      text: string
+    }
+  | {
+      type: 'run/paused'
+      /** 本轮最后一次模型请求的步号；其工具批次已真实执行并落盘。 */
+      step: number
+      text: string
+    }
+  | {
+      /** 用户授权下一轮请求；轮开场事实，不伪造 user/message。 */
+      type: 'run/resumed'
+    }
 
 /**
  * 计划编排事实：计划创建、项状态迁移与整体中止。

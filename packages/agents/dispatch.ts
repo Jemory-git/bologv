@@ -118,7 +118,7 @@ export const dispatchPlugin: PluginObject = {
           })
           // 子循环被中止后照常返回停止通知；对父会话而言这是用户取消，不是委托结果。
           signal?.throwIfAborted()
-          return { ok: true, content: outcome.content, childSessionId }
+          return { ok: outcome.kind === 'done', content: outcome.content, childSessionId }
         } catch (error) {
           if (signal?.aborted === true) throw error
           return { ok: false, content: errorMessage(error), childSessionId }

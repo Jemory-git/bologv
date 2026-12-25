@@ -14,7 +14,7 @@
   import Input from '@ui/components/conversation/Input.vue'
   import PlanPanel from '@ui/components/conversation/PlanPanel.vue'
   import Body from '@ui/components/conversation/body/Body.vue'
-  import { abortChat, chat as httpChat } from '@ui/http/chat.ts'
+  import { abortChat, chat as httpChat, resumeChat } from '@ui/http/chat.ts'
   import { createSession } from '@ui/http/sessions.ts'
   import { useAgentsStore } from '@ui/stores/agents.ts'
   import { useConversationStore } from '@ui/stores/conversation.ts'
@@ -38,6 +38,15 @@
    */
   const busy = computed(() =>
     conversation.isRequesting(conversation.currentSessionId) || run.isRunning(conversation.currentSessionId))
+  /** 暂停是持久事实：刷新后仍可从最后一条 run/paused 恢复继续入口。 */
+  const paused = computed(() => {
+    if (busy.value) return false
+    for (let index = conversation.entries.length - 1; index >= 0; index -= 1) {
+      const entry = conversation.entries[index]
+      if (entry?.kind === 'event') return entry.event.type === 'run/paused'
+    }
+    return false
+  })
 
   //methods
   /** 发送失败：记录错误，并把输入框里刚清掉的草稿放回去，避免用户重打一遍。 */
@@ -102,6 +111,26 @@
     conversation.setRequesting(sessionId, false)
   }
 
+  /** 授权暂停任务继续；不附带用户文本，也不触碰输入框草稿。 */
+  async function resume(): Promise<void> {
+    const sessionId = conversation.currentSessionId
+    if (sessionId === null || busy.value || !paused.value) return
+    if (models.selectedModelRef === null) {
+      conversation.appendError('没有可用的语言模型，请先在「配置模型」中添加')
+      return
+    }
+
+    conversation.setRequesting(sessionId, true)
+    const [, body] = await resumeChat(sessionId)
+    if (body.code !== 0) {
+      conversation.appendError(`恢复失败：${body.msg || 'api error'}`)
+      if (body.errCode === 500) status.setStorageError(body.msg || '会话保存失败')
+    } else {
+      status.clearStorageError()
+    }
+    conversation.setRequesting(sessionId, false)
+  }
+
   /** 停止本轮：只发取消请求，运行态由后端收尾后的 idle 快照解除。 */
   function stop(): void {
     const id = conversation.currentSessionId
@@ -116,7 +145,14 @@
 
     <Body :entries="conversation.entries" :busy="busy" :session-id="conversation.currentSessionId" @suggest="send($event)" />
     <PlanPanel :entries="conversation.entries" :session-id="conversation.currentSessionId" />
-    <Input ref="inputRef" :busy="busy" @send="send($event)" @stop="stop" />
+    <Input
+      ref="inputRef"
+      :busy="busy"
+      :paused="paused"
+      @send="send($event)"
+      @resume="resume"
+      @stop="stop"
+    />
   </section>
 </template>
 

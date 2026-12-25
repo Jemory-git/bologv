@@ -38,8 +38,13 @@ export interface ChatRequest {
   sessionId: string
 }
 
-/** chat 只表示本轮完成；本轮事件经 IPC broadcast 推送，历史经 sessions API 拉取。 */
+/** chat 返回本轮是否完成；paused 表示工具结果已保存，可通过 resume 接口授权继续。 */
 export interface ChatResponse {
+  ok: true
+  status: 'done' | 'paused'
+}
+
+export interface ChatAbortResponse {
   ok: true
 }
 

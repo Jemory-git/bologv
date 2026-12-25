@@ -32,7 +32,7 @@ interface ComposerPayload {
 }
 
 //states
-const props = defineProps<{ busy: boolean }>()
+const props = defineProps<{ busy: boolean; paused: boolean }>()
 const bridge = useService<BridgeService>(BRIDGE_SERVICE)
 const conversation = useConversationStore()
 const projects = useProjectsStore()
@@ -159,13 +159,18 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
+/** 恢复暂停任务：不消费或修改当前草稿。 */
+function onResume(): void {
+  emit('resume')
+}
+
 /** 停止本轮：只发取消请求，运行态由后端收尾后的 idle 快照解除。 */
 function onStop(): void {
   emit('stop')
 }
 
 //events
-const emit = defineEmits<{ send: [payload: ComposerPayload]; stop: [] }>()
+const emit = defineEmits<{ send: [payload: ComposerPayload]; resume: []; stop: [] }>()
 
 //expose
 /** 由父级在发送结束后调用：失败回填草稿，成功丢弃快照。 */
@@ -198,6 +203,9 @@ defineExpose({ restoreDraft, discardDraft })
 
         <div class="composer-actions">
           <ModelPicker />
+          <button v-if="paused && !busy" type="button" class="resume" :disabled="locked" @click="onResume">
+            继续
+          </button>
           <!-- 运行中发送按钮换成停止：本轮只能等它收尾或主动取消。 -->
           <button v-if="busy" type="button" class="send" title="停止" aria-label="停止" @click="onStop">
             <IconSquare class="send-icon" aria-hidden="true" />
@@ -212,6 +220,7 @@ defineExpose({ restoreDraft, discardDraft })
     <p v-if="inspecting" class="composer-note">正在检查参考文件…</p>
     <p v-else-if="creating" class="composer-note">正在创建项目…</p>
     <p v-else-if="error !== ''" class="composer-note error">{{ error }}</p>
+    <p v-else-if="paused" class="composer-note">请求预算已用完，点击「继续」从已保存的结果接着运行</p>
     <p v-else class="composer-note">Enter 发送 · Shift + Enter 换行</p>
   </footer>
 </template>
@@ -302,6 +311,26 @@ defineExpose({ restoreDraft, discardDraft })
   align-items: center;
   gap: 0.8rem;
   min-width: 0;
+
+  .resume {
+    padding: 0.7rem 1.2rem;
+    border: 0.1rem solid var(--accent-line);
+    border-radius: 1.2rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: 1.2rem var(--mono);
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--panel-2);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
 }
 
 .tool {

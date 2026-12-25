@@ -5,7 +5,7 @@
  *   - favorite（用户标记常用，含强制 favorite 的 query_capabilities）每轮必带
  *   - 会话 discovered：从本会话事件投影累积（tool/result.data.discoveredTools），
  *     跨轮持久、会话隔离、重启可恢复——不在单例里持有跨会话状态
- *   - 工具下发数量不截断；收尾步照常下发，但最末一步产生的调用一律拒执行（见下）
+ *   - 工具下发数量不截断；最后一步的调用照常执行，结果落盘后暂停等待继续授权
  *   - 执行门禁：只执行本轮已下发的工具，未下发的调用回灌激活指引——
  *     「模型可调用 ⟺ 本轮已下发」，与发现协议保持一致
  *
@@ -13,13 +13,10 @@
  * 不认识任何具体工具；发现等结构化副产物由投影消费。
  * 成功与失败的约定：对象结果以工具自报的 ok 为准（缺省成功），抛错由循环兜底成失败。
  *
- * 轮次与步：一次 run 分配一个 turn（接在日志最后一条之后），轮内每次模型请求推进一个 step，
- * 本轮所有事件都带上这两个编号。maxSteps 是本轮请求次数上限；工具结果必须由下一次请求消费才有意义，
- * 所以「执行工具」的前提是「还有一次请求」（step < maxSteps），每个已执行的调用都必然有真实结果，
- * 不存在「记录了调用却只能伪造结果」的中间态。
- * 收尾步（step === maxSteps）不用 tool_choice:'none' 禁工具：任务做到一半时禁工具，会把模型的
- * 调用意图挤进正文（各家原生调用标记，协议层只能当纯文本），用户看到的就是一段标记。改为照常
- * 下发工具，最末一步产生的调用一律拒执行——与 plan-and-execute 的项末子步同款策略。
+ * 轮次与步：一次 run 分配一个 turn（接在日志最后一条之后），轮内每次模型请求推进一个 step。
+ * maxSteps 是一次用户授权的请求数。最后一步若仍发起调用，整个批次照常真实执行并落盘；
+ * 随后在下一次模型请求前记录 run/paused 并返回 paused。恢复输入只记 run/resumed，
+ * 历史里的完整调用结果直接供下一次请求消费，不伪造结果或用户消息。
  *
  * 本插件向 LoopRegistry 注册 'react'，不 provide 同名服务——同一容器可并存多种循环。
  */
@@ -43,6 +40,7 @@ import { APPROVAL_SERVICE_NAME, type ApprovalService } from '@pkg/approval/types
 import {
   LOOP_REGISTRY_SERVICE_NAME,
   RA_LOOP_KIND,
+  RUN_PAUSED_NOTICE,
   RUNS_SERVICE_NAME,
   type Callable,
   type ImageEmbedResolver,
@@ -54,10 +52,6 @@ import { executeCallBatch } from '../execution.ts'
 
 // 暂不截断下发工具数量；保留接缝，未来需要时再调小。
 const MAX_SEND_TOOLS = Number.MAX_SAFE_INTEGER
-
-// 步数用尽时的收尾说明：既是 run/aborted 事件的 text（界面渲染成独立系统提示），
-// 也是 run 的返回值兜底——委托方拿到的 content 不能为空。
-const MAX_STEPS_NOTICE = '本轮步数已用尽，未执行的调用已取消；发送新消息可继续。'
 
 export const raLoopPlugin: PluginObject = {
   name: 'ra-loop',
@@ -92,9 +86,10 @@ export const raLoopPlugin: PluginObject = {
           session.append({ turn, ...payload })
         }
 
-        // 轮开场：用户发言，或从另一个 agent 接手。接手指不伪造用户消息——
-        // 交接说明已在上一条 tool/result 里，模型读得到；这里只记编排事实。
-        if (input.kind === 'handoff') {
+        // 轮开场：恢复授权、用户发言或接手；三者都是真实编排事实，不伪造用户消息。
+        if (input.kind === 'resume') {
+          record({ type: 'run/resumed' })
+        } else if (input.kind === 'handoff') {
           record({
             type: 'agent/handoff',
             from: input.from,
@@ -132,8 +127,7 @@ export const raLoopPlugin: PluginObject = {
           }
         }
 
-        // 预算即边界：每一步要么以文本结束，要么把工具结果回灌后再走下一步。
-        // 收尾步照常下发工具，但该步发起的调用不执行、也不记录，由 isFinalStep 分支收尾。
+        // 每一步要么以文本结束，要么执行调用；预算边界只在结果落盘后暂停。
         //
         // 运行态快照的唯一出口：本轮每次状态变化都从这里广播，UI 不解析会话事件去猜进展；
         // finally 把「异常、取消、正常收尾」统一收敛回 idle，界面不会停在「正在下载」。
@@ -150,7 +144,6 @@ export const raLoopPlugin: PluginObject = {
 
             const events = session.events()
             const remainingSteps = maxSteps - step + 1
-            const isFinalStep = remainingSteps === 1
 
             // 本会话已激活的工具（事件投影，累积）；与启用注册表取交集，排除已在 favorite 的。
             const discovered = projectDiscovered(events)
@@ -210,21 +203,10 @@ export const raLoopPlugin: PluginObject = {
                 step,
                 type: 'assistant/message',
                 text: preamble,
-                // 收尾步模型仍发起调用：本轮已无下一次请求消费结果，这段前言就是本轮答复（见下方的 max-steps 分支）。
-                textRole: isFinalStep ? 'answer' : 'process',
+                textRole: 'process',
                 ...(reasoning !== undefined ? { reasoning } : {}),
                 ...(result.providerState !== undefined ? { providerState: result.providerState } : {}),
               })
-            }
-
-            // 收尾步模型仍发起调用：这些调用一律不执行、也不记录——记了就必须配对 tool/result，
-            // 而伪造一条「未执行」的结果会让模型读到一次并不存在的执行。
-            // 中止说明只落在 run/aborted：界面把它渲染成独立系统提示，不混进模型正文——否则两段同款
-            // 排版会让用户以为「步数已用尽」也是模型说的话。
-            if (isFinalStep) {
-              record({ step, type: 'run/aborted', reason: 'max-steps', text: MAX_STEPS_NOTICE })
-              await checkpoint.commit(session, 'turn-finished')
-              return { kind: 'done', content: preamble !== '' ? preamble : MAX_STEPS_NOTICE }
             }
 
             const handoff = await executeCallBatch(result.calls, {
@@ -240,9 +222,15 @@ export const raLoopPlugin: PluginObject = {
               checkpoint,
             }, 'parallel')
             if (handoff !== null) return handoff
+            if (step === maxSteps) {
+              // 当前批次已全部结算；暂停发生在下一次模型请求之前，恢复后可直接消费这些结果。
+              record({ step, type: 'run/paused', text: RUN_PAUSED_NOTICE })
+              await checkpoint.commit(session, 'turn-finished')
+              return { kind: 'paused', content: RUN_PAUSED_NOTICE }
+            }
           }
 
-          // 预算内每一步都以文本或违约收尾，只可能在 maxSteps < 1 时走到这里（注册表已校验为正整数）。
+          // 每个有效步骤都以文本、移交或暂停返回；只有 maxSteps < 1 才会走到这里。
           throw new Error('react: maxSteps 必须 >= 1，循环未执行')
         } catch (error) {
           // 用户取消不是失败：记一条中止事实后正常收尾；其余异常原样上抛。

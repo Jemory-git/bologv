@@ -2,7 +2,7 @@
  * 运行编排：一次用户请求可能跨越多个 agent。
  *
  * 每轮从事件日志解析「当前是谁」，按它的 loopKind 取循环；循环返回 handoff 时
- * 立刻以接手指开启下一轮（新 turn），直到某轮正常完成或达到跳数上限。
+ * 立刻以接手指开启下一轮（新 turn），直到某轮完成、预算暂停或达到跳数上限。
  *
  * 为什么需要这一层：路由只该知道「发起一次运行」，不该知道选哪个 agent、哪个循环、
  * 移交后怎么续跑。把这些集中在这里，chat 与 dispatch 就都只剩一次调用。
@@ -12,6 +12,7 @@ import type { PluginObject } from '@pkg/cordis'
 import {
   LOOP_REGISTRY_SERVICE_NAME,
   type AgentInput,
+  type LoopOutcome,
   type LoopRegistry,
 } from '@pkg/loop'
 import {
@@ -28,9 +29,9 @@ const MAX_HANDOFF_HOPS = 3
 
 export const RUN_ORCHESTRATOR_SERVICE_NAME = 'runOrchestrator'
 
-/** 编排服务契约：跑完一次用户请求，返回最终答复。 */
+/** 编排服务契约：跑到最终答复或预算暂停；移交由内部接力，不暴露给路由。 */
 export interface RunOrchestrator {
-  run(input: { sessionId: string; modelRef: string; input: AgentInput }): Promise<string>
+  run(input: { sessionId: string; modelRef: string; input: AgentInput }): Promise<Exclude<LoopOutcome, { kind: 'handoff' }>>
 }
 
 export const orchestratorPlugin: PluginObject = {
@@ -83,7 +84,7 @@ export const orchestratorPlugin: PluginObject = {
               }),
           })
 
-          if (outcome.kind === 'done') return outcome.content
+          if (outcome.kind !== 'handoff') return outcome
           current = {
             kind: 'handoff',
             from: agentId,

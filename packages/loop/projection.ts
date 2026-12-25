@@ -48,6 +48,8 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
         })
         break
       case 'run/aborted':
+      case 'run/paused':
+      case 'run/resumed':
       case 'agent/handoff':
       case 'plan/created':
       case 'plan/revised':

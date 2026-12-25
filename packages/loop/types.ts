@@ -16,7 +16,8 @@ import type { Tool, ToolActivity, ToolProgress } from '@pkg/tools/types.ts'
 // —— 输入与注入 ——
 
 /**
- * 一次运行的输入：用户发言，或从另一个 agent 接手。
+ * 一次运行的输入：用户发言、从另一个 agent 接手，或授权暂停任务继续。
+ * resume 只记录 run/resumed，不伪造用户消息。
  *
  * 接手指不带用户文本——不伪造用户消息（与「中止通知不冒充 assistant 回复」同一条纪律）。
  * 接手方在自己的轮开头记录 agent/handoff 事件，作为本轮的锚点。
@@ -24,6 +25,7 @@ import type { Tool, ToolActivity, ToolProgress } from '@pkg/tools/types.ts'
 export type AgentInput =
   | { kind: 'user'; text: string; references?: readonly ReferenceMeta[] }
   | { kind: 'handoff'; from: string; to: string; reason?: string }
+  | { kind: 'resume' }
 
 /**
  * 图片多模态片段表：键是**模型实际读取路径**（referenceWorkPath，快照优先），不是用户原始 path。
@@ -108,10 +110,13 @@ export type ActionOutcome =
   | { kind: 'result'; ok?: boolean; content: string; data?: Record<string, unknown> }
   | { kind: 'handoff'; to: string; content: string; reason?: string }
 
-/** 一次 run 的结局：正常完成，或把本会话移交给另一个 agent 继续。 */
+/** 一次 run 的结局：正常完成、预算暂停等待授权，或移交给另一个 agent。 */
 export type LoopOutcome =
   | { kind: 'done'; content: string }
+  | { kind: 'paused'; content: string }
   | { kind: 'handoff'; to: string; content: string; reason?: string }
+
+export const RUN_PAUSED_NOTICE = '本轮请求次数已用完，已执行的操作和结果均已保存；点击「继续」可接着运行。'
 
 /**
  * 一次运行的 agent 策略：无状态循环由它接收 agent 的 prompt 与步数上限。
@@ -129,7 +134,7 @@ export interface LoopRunContext {
    */
   agentId: string
   modelRef: string
-  /** 单轮请求次数上限；收尾步照常下发工具，但该步发起的调用一律拒执行。 */
+  /** 一次用户授权的请求数上限；最后一步的调用真实执行并落盘，随后暂停等待继续。 */
   maxSteps: number
   buildSystemPrompt?: SystemPromptBuilder
   /**
