@@ -19,7 +19,7 @@ import { referenceLabels, referenceWorkPath } from '@pkg/session'
 import type { ReferenceMeta, SessionEvent } from '@pkg/session'
 import type { ChatContentPart, ChatMessage } from '@pkg/models/language/types.ts'
 import type { ImageEmbedParts } from '../types.ts'
-import { getItemConclusion, type PlanState } from './plan.ts'
+import type { PlanState } from './plan.ts'
 
 // —— 规划 ——
 
@@ -57,7 +57,7 @@ export function planExecutingMessages(
   const messages = historyMessages(events, turn, imageEmbeds)
 
   // 当前项区间先算一次：逐事件扫描分不清「项开始前」与「当前项」，第 2 项起会把前面项的完整过程也带进来。
-  const range = itemRange(events, turn, currentItemId)
+  const range = itemRange(events, state.id, turn, currentItemId)
   for (const event of events) {
     if (event.type !== 'assistant/message' && event.type !== 'tool/call' && event.type !== 'tool/result') continue
     if (range === undefined || event.seq < range.start || (range.end !== null && event.seq > range.end)) continue
@@ -65,7 +65,7 @@ export function planExecutingMessages(
   }
 
   // 在最新一条 user 消息之后、本项内部事件之前，注入已完成项结论摘要
-  const doneConclusions = collectDoneConclusions(events, state, currentItemId, turn)
+  const doneConclusions = collectDoneConclusions(state, currentItemId)
   if (doneConclusions.length > 0) {
     insertAfterLastUser(messages, {
       role: 'user',
@@ -94,12 +94,12 @@ export function planSummarizingMessages(
   const summaries: string[] = []
   for (const item of state.items) {
     if (item.status === 'done') {
-      const conclusion = getItemConclusion(events, turn, item.id)
+      const conclusion = item.conclusion
       summaries.push(`✅ ${item.title}\n${conclusion ?? '(无产出)'}`)
     } else if (item.status === 'failed') {
-      const reason = findItemFailureReason(events, turn, item.id)
-      const progress = findItemLastProgress(events, turn, item.id)
-      const lastResult = findItemLastToolResult(events, turn, item.id)
+      const reason = item.reason
+      const progress = findItemLastProgress(events, state.id, turn, item.id)
+      const lastResult = findItemLastToolResult(events, state.id, turn, item.id)
       let text = `❌ ${item.title}\n(未完成${reason !== undefined ? '：' + reason : ''})`
       if (progress !== undefined) text += `\n失败前最后进展：${progress}`
       // 失败项可能已取得部分数据（如读到一半的名单），不带进汇总会让最终答复把"做了大半"误报成"没做"。
@@ -156,23 +156,24 @@ function historyMessages(
 /**
  * 当前项在本轮事件里的 seq 区间：[item-started, item-finished]，未结束则 end 为 null。
  *
- * 必须带 turn：计划项 id 每轮都从 item-1 重新编号，跨轮取区间会把本轮事件错配到上一轮同名项。
+ * planId 区分会话里的不同计划，turn 再把范围限定到本轮的执行区间。
  * 区间一次性算清，调用方按 seq 过滤——逐事件扫描分不清「项开始前」与「当前项」，
  * 会让后面的项混入前面项的工具过程。
  */
 function itemRange(
   events: readonly SessionEvent[],
+  planId: string,
   turn: number,
   itemId: string,
 ): { start: number; end: number | null } | undefined {
   let start: number | undefined
   for (const event of events) {
     if (event.turn !== turn) continue
-    if (event.type === 'plan/item-started' && event.itemId === itemId) {
+    if (event.type === 'plan/item-started' && event.planId === planId && event.itemId === itemId) {
       start = event.seq
       continue
     }
-    if (event.type === 'plan/item-finished' && event.itemId === itemId && start !== undefined) {
+    if (event.type === 'plan/item-finished' && event.planId === planId && event.itemId === itemId && start !== undefined) {
       return { start, end: event.seq }
     }
   }
@@ -180,31 +181,15 @@ function itemRange(
 }
 
 /** 收集已完成项的结论文本（不含当前项）。 */
-function collectDoneConclusions(
-  events: readonly SessionEvent[],
-  state: PlanState,
-  currentItemId: string,
-  turn: number,
-): string[] {
+function collectDoneConclusions(state: PlanState, currentItemId: string): string[] {
   const conclusions: string[] = []
   for (const item of state.items) {
     if (item.id === currentItemId) break // 串行：线性顺序，遇到当前项就停
-    if (item.status !== 'done') continue
-    const conclusion = getItemConclusion(events, turn, item.id)
-    if (conclusion) conclusions.push(`✅ ${item.title}\n${conclusion}`)
-  }
-  return conclusions
-}
-
-/** 取某失败项的 reason（来自本轮 plan/item-finished 事件）。 */
-function findItemFailureReason(events: readonly SessionEvent[], turn: number, itemId: string): string | undefined {
-  for (const event of events) {
-    if (event.turn !== turn) continue
-    if (event.type === 'plan/item-finished' && event.itemId === itemId && event.status === 'failed') {
-      return event.reason
+    if (item.status === 'done' && item.conclusion) {
+      conclusions.push(`✅ ${item.title}\n${item.conclusion}`)
     }
   }
-  return undefined
+  return conclusions
 }
 
 /**
@@ -212,8 +197,8 @@ function findItemFailureReason(events: readonly SessionEvent[], turn: number, it
  * 失败项没有收尾结论，若只给 reason，汇总会把「已做完大半、只是收尾超预算」误报成「没执行」；
  * 带上最后进展，最终答复才能如实区分「已完成」与「未完成」。
  */
-function findItemLastProgress(events: readonly SessionEvent[], turn: number, itemId: string): string | undefined {
-  const range = itemRange(events, turn, itemId)
+function findItemLastProgress(events: readonly SessionEvent[], planId: string, turn: number, itemId: string): string | undefined {
+  const range = itemRange(events, planId, turn, itemId)
   if (range === undefined) return undefined
   let last: string | undefined
   for (const event of events) {
@@ -234,10 +219,11 @@ function findItemLastProgress(events: readonly SessionEvent[], turn: number, ite
  */
 function findItemLastToolResult(
   events: readonly SessionEvent[],
+  planId: string,
   turn: number,
   itemId: string,
 ): { name: string; content: string } | undefined {
-  const range = itemRange(events, turn, itemId)
+  const range = itemRange(events, planId, turn, itemId)
   if (range === undefined) return undefined
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const event = events[i]

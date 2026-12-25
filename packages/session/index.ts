@@ -1,5 +1,6 @@
 /** 会话包：会话契约、服务工厂、管理器、检查点策略与可替换的存储实现。 */
 export * from './types.ts'
+export * from './plan.ts'
 export * from './events.ts'
 export * from './handoff.ts'
 export * from './id.ts'

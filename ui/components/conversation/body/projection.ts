@@ -5,11 +5,12 @@
  * 思考全文不在这里，只带摘要与事件 seq，由 ReasoningRow 在展开时按需读取。
  */
 
+import { projectPlans } from '@pkg/session'
 import { REFERENCE_KINDS } from '@pkg/session/references.ts'
 import { ARTIFACTS_DATA_KEY, CHILD_SESSION_DATA_KEY } from '@pkg/tools/types.ts'
 
 import type { ReferenceKind, ReferenceMeta } from '@pkg/session/references.ts'
-import type { ProtectionSnapshot, SessionEvent } from '@pkg/session'
+import type { PlanItemStatus, ProtectionSnapshot, SessionEvent } from '@pkg/session'
 import type { ToolArtifact } from '@pkg/tools/types.ts'
 import type { ConversationEntry } from '@ui/types/view-model.ts'
 
@@ -57,11 +58,12 @@ export interface ProcessStep {
 export interface PlanItemView {
   id: string
   title: string
-  status: 'pending' | 'running' | 'done' | 'failed'
+  status: PlanItemStatus
 }
 
 /** 一轮的计划视图：中止说明来自 plan/aborted，缺省表示计划未被中止。 */
 export interface PlanView {
+  id: string
   items: PlanItemView[]
   note?: string
   /** 规划请求的思考；展开时按 seq 读取全文。 */
@@ -106,6 +108,18 @@ export function projectTranscript(
   options?: { variant?: TranscriptVariant },
 ): TranscriptRow[] {
   const variant = options?.variant ?? 'main'
+  const events = entries.flatMap((entry) => entry.kind === 'event' ? [entry.event] : [])
+  const plansProjection = projectPlans(events)
+  const planView = (planId: string): PlanView | undefined => {
+    const state = plansProjection.plans.find((candidate) => candidate.id === planId)
+    if (state === undefined) return undefined
+    return {
+      id: state.id,
+      items: state.items.map((item) => ({ id: item.id, title: item.title, status: item.status })),
+      ...(state.aborted !== null ? { note: state.aborted.text } : {}),
+      ...(state.created.reasoning !== undefined ? { reasoning: { seq: state.created.seq } } : {}),
+    }
+  }
   const rows: TranscriptRow[] = []
   let turn: number | null = null
   let steps: ProcessStep[] = []
@@ -235,25 +249,14 @@ export function projectTranscript(
           ...(event.reason !== undefined ? { reason: event.reason } : {}),
         })
         break
-      // PAE 的编排事件：不进过程步骤，单独聚合成本轮的计划视图。
+      // 计划是跨轮状态：任何计划事件都把对应计划的最新投影锚定到本轮。
       case 'plan/created':
-        plan = {
-          items: event.items.map((item) => ({ id: item.id, title: item.title, status: 'pending' })),
-          ...(event.reasoning !== undefined ? { reasoning: { seq: event.seq } } : {}),
-        }
-        break
-      case 'plan/item-started': {
-        const item = plan?.items.find((candidate) => candidate.id === event.itemId)
-        if (item !== undefined) item.status = 'running'
-        break
-      }
-      case 'plan/item-finished': {
-        const item = plan?.items.find((candidate) => candidate.id === event.itemId)
-        if (item !== undefined) item.status = event.status
-        break
-      }
+      case 'plan/item-started':
+      case 'plan/item-paused':
+      case 'plan/item-resumed':
+      case 'plan/item-finished':
       case 'plan/aborted':
-        if (plan !== undefined) plan.note = event.text
+        plan = planView(event.planId)
         break
       // 步数用尽的中止要让用户知道本轮没做完：先结清本轮，再压一条独立系统提示，
       // 不与模型正文混排。

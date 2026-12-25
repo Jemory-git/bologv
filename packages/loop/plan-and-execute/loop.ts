@@ -28,6 +28,7 @@ import {
   CHECKPOINT_SERVICE_NAME,
   SESSION_MANAGER_SERVICE_NAME,
   referenceWorkPath,
+  replayPlan,
   type CheckpointService,
   type ProtectionSnapshot,
   type ReasoningMeta,
@@ -54,7 +55,6 @@ import {
   computeReady,
   countProgress,
   planBlockCause,
-  replayPlan,
   type PlanState,
 } from './plan.ts'
 import {
@@ -89,6 +89,7 @@ export const paeLoopPlugin: PluginObject = {
 
         const session = sessionManager.sessionOf(sessionId)
         const turn = (session.events().at(-1)?.turn ?? 0) + 1
+        const planId = `plan-${turn}`
         const record = (payload: SessionPayload): void => {
           session.append({ turn, ...payload })
         }
@@ -182,6 +183,7 @@ export const paeLoopPlugin: PluginObject = {
           const planningReasoning = await saveReasoning(globalStep, planResult.reasoning)
           record({
             type: 'plan/created',
+            planId,
             step: globalStep,
             items: planItems,
             ...(planningReasoning !== undefined ? { reasoning: planningReasoning } : {}),
@@ -196,12 +198,13 @@ export const paeLoopPlugin: PluginObject = {
           while (true) {
             runHandle.signal.throwIfAborted()
 
-            const state = replayPlan(session.events())
-            if (!state || state.abortedSeq !== null) break
+            const state = replayPlan(session.events(), planId)
+            if (!state || state.aborted !== null) break
             const blockCause = planBlockCause(state)
             if (blockCause) {
               record({
                 type: 'plan/aborted',
+                planId,
                 reason: blockCause,
                 text: blockCause === 'dependency-failed'
                   ? '前置项失败，依赖它的后续项无法继续执行。'
@@ -219,12 +222,12 @@ export const paeLoopPlugin: PluginObject = {
             // 全局预算检查：至少留 1 步给汇总
             const remaining = maxSteps - globalStep - 1
             if (remaining <= 0) {
-              record({ type: 'plan/aborted', reason: 'budget-exhausted', text: '预算耗尽，剩余步骤跳过，将直接汇总。' })
+              record({ type: 'plan/aborted', planId, reason: 'budget-exhausted', text: '预算耗尽，剩余步骤跳过，将直接汇总。' })
               break
             }
 
             // 开始该项
-            record({ type: 'plan/item-started', itemId: currentItem.id })
+            record({ type: 'plan/item-started', planId, itemId: currentItem.id })
             const { done, total } = countProgress(state)
             runHandle.update(globalStep, {
               phase: 'thinking',
@@ -261,7 +264,7 @@ export const paeLoopPlugin: PluginObject = {
               // （各家原生标记），decode 当纯文本后项被误判完成。改为照常提供工具，模型仍发起调用时拒执行并判失败（见下）。
               const isItemFinalStep = stepsLeft <= 0 || itemSteps >= subBudget
 
-              const itemState = replayPlan(session.events())!
+              const itemState = replayPlan(session.events(), planId)!
               const execMessages = planExecutingMessages(session.events(), itemState, currentItem.id, turn, imageEmbeds)
               const callable = allTools
               const { done, total } = countProgress(itemState)
@@ -343,6 +346,7 @@ export const paeLoopPlugin: PluginObject = {
               if (isItemFinalStep) {
                 record({
                   type: 'plan/item-finished',
+                  planId,
                   itemId: currentItem.id,
                   status: 'failed',
                   reason: stepsLeft <= 0 ? '全局预算耗尽' : '本项子预算耗尽',
@@ -432,20 +436,21 @@ export const paeLoopPlugin: PluginObject = {
             if (itemDone) {
               // 从事件重放确定状态：如果没被失败标记过（子预算耗尽分支里直接写了 failed），默认 done
               // 这里简单处理：正常文本收尾 → done；显式写了 failed 的分支已经提前 return 了
-              const finalItemState = replayPlan(session.events())?.items.find((it) => it.id === currentItem.id)
+              const finalItemState = replayPlan(session.events(), planId)?.items.find((it) => it.id === currentItem.id)
               const alreadyMarked = finalItemState && finalItemState.status !== 'pending' && finalItemState.status !== 'running'
               if (!alreadyMarked) {
-                record({ type: 'plan/item-finished', itemId: currentItem.id, status: 'done', conclusion: itemConclusion })
+                record({ type: 'plan/item-finished', planId, itemId: currentItem.id, status: 'done', conclusion: itemConclusion })
               }
             } else {
               // itemDone = false 跳出 while（预算耗尽但未达子预算上限）
               record({
                 type: 'plan/item-finished',
+                planId,
                 itemId: currentItem.id,
                 status: 'failed',
                 reason: '全局预算耗尽',
               })
-              record({ type: 'plan/aborted', reason: 'budget-exhausted', text: '全局预算耗尽。' })
+              record({ type: 'plan/aborted', planId, reason: 'budget-exhausted', text: '全局预算耗尽。' })
               break
             }
 
@@ -456,7 +461,7 @@ export const paeLoopPlugin: PluginObject = {
           globalStep++
           await checkpoint.commit(session, 'request-context')
 
-          const finalState = replayPlan(session.events())!
+          const finalState = replayPlan(session.events(), planId)!
           const doneCount = finalState.items.filter((it) => it.status === 'done').length
           runHandle.update(globalStep, {
             phase: 'thinking',
@@ -491,7 +496,7 @@ export const paeLoopPlugin: PluginObject = {
           return { kind: 'done', content: finalText }
         } catch (error) {
           if (!runHandle.signal.aborted) throw error
-          record({ type: 'plan/aborted', reason: 'user-abort', text: '已停止本轮任务。' })
+          record({ type: 'plan/aborted', planId, reason: 'user-abort', text: '已停止本轮任务。' })
           await checkpoint.commit(session, 'turn-finished')
           return { kind: 'done', content: '已停止本轮任务。' }
         } finally {

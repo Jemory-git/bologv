@@ -64,6 +64,8 @@ export function toChatMessages(events: readonly SessionEvent[], imageEmbeds: Ima
       // ReAct 循环永远不会产生这类事件，但未来同一会话若被 PAE 接过，历史投影也要能正常跑。
       case 'plan/created':
       case 'plan/item-started':
+      case 'plan/item-paused':
+      case 'plan/item-resumed':
       case 'plan/item-finished':
       case 'plan/aborted':
         break

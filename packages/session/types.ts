@@ -125,25 +125,16 @@ type RunPayload = {
 }
 
 /**
- * plan-and-execute 循环的编排事实：计划的创建、项的执行状态迁移、以及整体中止。
+ * 计划编排事实：计划创建、项状态迁移与整体中止。
  *
- * 与 ModelPayload 不同——PlanPayload 不参与模型历史投影，只描述循环自身的编排行为。
- * 其中 plan/created 直接来自规划请求，所以携带该请求的 step 与思考摘要（全文按 turn/step 落盘）；
- * 其余三项只通过事件顺序定位（和 user/message / run/aborted 同性质），不带 step 编号。
- *
- * 四项事件：
- *   plan/created      规划产出：全量快照，天然幂等（重放时按最后一条为准）
- *   plan/item-started 开始执行某一项
- *   plan/item-finished 某一项结束；status 二值，失败时 reason 给出模型可读原因
- *   plan/aborted      计划整体中止：前置失败阻塞、循环依赖或预算耗尽，剩项不再执行
- *
- * 串行版本：dependencies 退化到线性，每项依赖上一项；留字段是为了未来并行演进。
- * done 项的结论文本就写在 item-finished.conclusion 上（显式事实），不依赖扫描区间内最后一条
- * assistant/message 来推断——那是隐式的、位置敏感的，容易被区间末尾的非结论文本污染。
+ * planId 让计划成为跨轮的一等状态：同一计划可在后续轮次继续推进，会话也能保留多份计划。
+ * 与 ModelPayload 不同，PlanPayload 不参与模型历史投影，只描述循环自身的编排行为。
+ * plan/created 直接来自一次模型请求，所以携带该请求的 step 与思考摘要；其余事件不带 step。
  */
 export type PlanPayload =
   | {
       type: 'plan/created'
+      planId: string
       /** 规划请求在本轮的步号；读取思考全文时需要它定位 reasoning/<turn>-<step>.txt。 */
       step: number
       items: { id: string; title: string; goal: string; dependencies: string[] }[]
@@ -152,18 +143,31 @@ export type PlanPayload =
     }
   | {
       type: 'plan/item-started'
+      planId: string
+      itemId: string
+    }
+  | {
+      type: 'plan/item-paused'
+      planId: string
+      itemId: string
+    }
+  | {
+      type: 'plan/item-resumed'
+      planId: string
       itemId: string
     }
   | {
       type: 'plan/item-finished'
+      planId: string
       itemId: string
       status: 'done' | 'failed'
-      /** 仅 done 项有值：该项的结论文本（模型收尾时的纯文本）。 */
+      /** 仅 done 项有值：该项的结论文本。 */
       conclusion?: string
       reason?: string
     }
   | {
       type: 'plan/aborted'
+      planId: string
       reason: 'dependency-failed' | 'deadlock' | 'budget-exhausted' | 'user-abort'
       text: string
     }
