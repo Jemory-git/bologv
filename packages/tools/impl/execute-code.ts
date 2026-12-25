@@ -435,9 +435,10 @@ async function buildOutput(
   if (full.length <= MAX_OUTPUT_CHARS) return full
 
   const overflowPath = await dumpOverflow(scratch, full)
+  // 落盘失败必须明说：否则模型拿到的是一段被截断、又没有任何提示的正文。
   const note =
     overflowPath === undefined
-      ? ''
+      ? `\n（输出共 ${full.length} 字符，超出上限；本次没有可用的暂存目录，尾部内容已丢弃）`
       : `\n（完整输出共 ${full.length} 字符，已写入 ${overflowPath}；用 execute_code 配合 scratch.read 分段读取，read_file 读不到该目录）`
 
   // 结果段是交付物，先按总预算裁剪；日志只是调试信息，只能用剩下的额度。
@@ -478,7 +479,7 @@ function formatReturnValue(value: object | null): string {
   }
 }
 
-/** 日志段：预算不足时保留尾部——越接近出错点的日志越有诊断价值。 */
+/** 日志段：只吃结果段剩下的额度，保留尾部——越接近出错点的日志越有诊断价值。 */
 function buildLogSection(logs: string[], budget: number): string {
   if (logs.length === 0) return ''
 
@@ -486,16 +487,17 @@ function buildLogSection(logs: string[], budget: number): string {
   const body = logs.join('\n')
   if (header.length + 1 + body.length <= budget) return `${header}\n${body}`
 
-  const note = `（日志过长已截断，原始 ${body.length} 字符）`
+  // 额度可能被结果段吃掉大半，未必是日志本身超长，按「超出剩余预算」归因才不会误导模型。
+  const note = `（日志超出剩余输出预算，已截断，原始 ${body.length} 字符）`
   // 截断态多占一行说明与一个省略号换行，先扣掉再决定保留多少尾部内容。
   const keep = Math.max(0, budget - header.length - note.length - 3)
   return keep === 0 ? `${header}\n${note}` : `${header}\n${note}\n…${body.slice(body.length - keep)}`
 }
 
-/** 从头部裁剪到上限，截断处追加说明。 */
+/** 从头部裁剪到上限，截断处说明如何取回完整内容。 */
 function truncateFromHead(text: string, limit: number): string {
   if (text.length <= limit) return text
 
-  const note = `（已截断，原始 ${text.length} 字符）`
+  const note = `（返回值已截断，原始 ${text.length} 字符；请 return 摘要，或先写入 scratch 再分段读取）`
   return `${text.slice(0, Math.max(0, limit - note.length - 1))}\n${note}`
 }
