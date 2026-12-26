@@ -44,6 +44,7 @@ export const queryCapabilities: ToolFactory = (ctx) => ({
         ? `已检索到 ${names.length} 个工具（${names.join('、')}），本轮内后续步骤可直接调用。命中仅表示关键词相关，是否满足需求请核对工具描述；没有合适的就如实告诉用户不具备该能力。`
         : '未检索到匹配的工具。可换更短、更泛的关键词（如 "file"、"image"）重试，或留空 filter 查看全部可激活工具。'
     return {
+      ok: true,
       content,
       data: { [DISCOVERED_TOOLS_DATA_KEY]: names },
     }

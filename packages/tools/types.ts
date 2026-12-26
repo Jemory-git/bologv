@@ -364,20 +364,20 @@ export interface Tool {
   favoriteEditable?: boolean
   /** favoriteEditable=false 时固定的 favorite 值。默认 false。 */
   fixedFavorite?: boolean
-  /** 执行工具逻辑。能力已在工厂构造时注入，run 收 args 与本次执行的 execution；返回纯文本或 {content, data}。 */
-  run(args: Record<string, unknown>, execution?: ToolExecution): Promise<string | ToolResult> | string | ToolResult
+  /** 执行工具逻辑。能力已在工厂构造时注入，run 收 args 与本次执行的 execution；返回工具结果。 */
+  run(args: Record<string, unknown>, execution?: ToolExecution): Promise<ToolResult> | ToolResult
 }
 
-/** 工具结果：模型可见文本 + 可选结构化副产物。 */
+/** 工具结果：模型可见文本 + 成功标记 + 可选结构化副产物。 */
 export interface ToolResult {
   /**
-   * 是否成功。缺省视为成功。
+   * 本次调用是否达成了工具的目标；必须显式声明，不再有「缺省即成功」。
    *
-   * 与抛错的分工：可预期的否定结果（文件不存在、下载失败、参数写错）用它表达，
+   * 与抛错的分工：可预期的否定结果（文件不存在、下载失败、参数写错）用 false 表达，
    * 内容是给模型看的结论，仍会回灌；抛错只留给意外故障（IO 崩、依赖缺失），
    * 由循环兜底成失败并加工错误信息。前者能带 data，后者不能。
    */
-  ok?: boolean
+  ok: boolean
   /** 模型可见的文本结果。 */
   content: string
   /**

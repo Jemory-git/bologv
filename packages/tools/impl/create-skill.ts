@@ -49,19 +49,19 @@ export const createSkill: ToolFactory = (ctx) => ({
   fixedFavorite: true,
   async run(args, execution) {
     const skills = ctx.skills
-    if (skills === undefined) return '当前环境没有可用的 skill 目录，无法创建。'
-    if (execution === undefined) return '缺少执行上下文，无法确定本次运行的 agent。'
+    if (skills === undefined) return { ok: false, content: '当前环境没有可用的 skill 目录，无法创建。' }
+    if (execution === undefined) return { ok: false, content: '缺少执行上下文，无法确定本次运行的 agent。' }
 
     const name = text(args.name)
     const uiName = text(args.uiName)
     const description = text(args.description)
     const body = text(args.body)
     const problems = validate({ name, uiName, description, body })
-    if (problems.length > 0) return `参数不合法，未写入：\n- ${problems.join('\n- ')}`
+    if (problems.length > 0) return { ok: false, content: `参数不合法，未写入：\n- ${problems.join('\n- ')}` }
 
     // 只新建不覆盖：既有 skill 一律让模型回到对话里与用户确认，不给「换名硬写」的余地。
     if (skills.exists(name)) {
-      return `已存在同名 skill「${name}」，未写入。请与用户确认改用其他名称，或直接告知用户已有该 skill。`
+      return { ok: false, content: `已存在同名 skill「${name}」，未写入。请与用户确认改用其他名称，或直接告知用户已有该 skill。` }
     }
 
     // 「本 agent」由执行上下文给出：工具不读任何活跃会话状态。
@@ -69,9 +69,9 @@ export const createSkill: ToolFactory = (ctx) => ({
     try {
       const dir = await skills.create({ name, uiName, description, body }, owner)
       const scope = owner === 'shared' ? '公共，所有 agent 可见' : `归属 ${owner}，仅该 agent 可见`
-      return `已创建 skill「${name}」（${scope}）。\n目录：${dir}\n可在 skill 面板查看；下一轮起 load_skill 即可加载。`
+      return { ok: true, content: `已创建 skill「${name}」（${scope}）。\n目录：${dir}\n可在 skill 面板查看；下一轮起 load_skill 即可加载。` }
     } catch (error) {
-      return `创建失败：${errorMessage(error)}`
+      return { ok: false, content: `创建失败：${errorMessage(error)}` }
     }
   },
 })

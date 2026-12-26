@@ -31,16 +31,16 @@ export const grepFiles: ToolFactory = (ctx) => ({
   },
   async run(args) {
     const fs = ctx.fs
-    if (!fs) return 'Tool 未配置文件系统能力'
+    if (!fs) return { ok: false, content: 'Tool 未配置文件系统能力' }
 
     const source = String(args.pattern ?? '').trim()
-    if (!source) return 'pattern 不能为空'
+    if (!source) return { ok: false, content: 'pattern 不能为空' }
 
     let regex: RegExp
     try {
       regex = new RegExp(source)
     } catch (error) {
-      return `正则表达式无效：${errorMessage(error)}`
+      return { ok: false, content: `正则表达式无效：${errorMessage(error)}` }
     }
 
     const include = typeof args.include === 'string' && args.include.trim() !== ''
@@ -70,13 +70,13 @@ export const grepFiles: ToolFactory = (ctx) => ({
     })
 
     // 零命中同样是结果：structured 必须始终是数组，否则 execute_code 里 `.length` 会取到提示语的字符数。
-    if (outLines.length === 0) return { content: `工作目录下没有匹配 "${source}" 的内容`, data: { structured } }
+    if (outLines.length === 0) return { ok: true, content: `工作目录下没有匹配 "${source}" 的内容`, data: { structured } }
     const body = outLines.join('\n')
     const content = outLines.length >= maxResults
       ? `${body}\n（已达到 ${maxResults} 条上限，可用更精确的 pattern 或 path 缩小范围）`
       : body
     // content 给普通调用（带 路径:行号 前缀）；structured 给 execute_code 沙箱（免解析的对象数组）。
-    return { content, data: { structured } }
+    return { ok: true, content, data: { structured } }
   },
 })
 

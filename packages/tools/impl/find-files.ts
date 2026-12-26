@@ -28,10 +28,10 @@ export const findFiles: ToolFactory = (ctx) => ({
   },
   async run(args) {
     const fs = ctx.fs
-    if (!fs) return 'Tool 未配置文件系统能力'
+    if (!fs) return { ok: false, content: 'Tool 未配置文件系统能力' }
 
     const pattern = String(args.pattern ?? '').trim()
-    if (!pattern) return 'pattern 不能为空'
+    if (!pattern) return { ok: false, content: 'pattern 不能为空' }
     const scope = typeof args.path === 'string' ? args.path.trim() : ''
     const maxResults = clampMaxResults(Number(args.maxResults ?? DEFAULT_MAX_RESULTS))
 
@@ -49,13 +49,13 @@ export const findFiles: ToolFactory = (ctx) => ({
 
     // 零命中同样是结果：structured 必须始终是数组，否则 execute_code 里 `(await find_files(...)).length`
     // 会取到提示语的字符数，凭空造出并不存在的文件。
-    if (lines.length === 0) return { content: `工作目录下没有匹配 "${pattern}" 的文件`, data: { structured } }
+    if (lines.length === 0) return { ok: true, content: `工作目录下没有匹配 "${pattern}" 的文件`, data: { structured } }
     const body = lines.join('\n')
     const content = lines.length >= maxResults
       ? `${body}\n（已达到 ${maxResults} 条上限，可用更精确的 pattern 或 path 缩小范围）`
       : body
     // content 给普通调用（人类可读）；structured 给 execute_code 沙箱（免解析的数组）。
-    return { content, data: { structured } }
+    return { ok: true, content, data: { structured } }
   },
 })
 

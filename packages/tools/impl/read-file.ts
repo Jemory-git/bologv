@@ -43,11 +43,11 @@ export const readFile: ToolFactory = (ctx) => ({
   fixedFavorite: true,
   async run(args) {
     const path = String(args.path ?? '').trim()
-    if (!path) return 'path 不能为空'
+    if (!path) return { ok: false, content: 'path 不能为空' }
 
     const outcome = await readByPath(ctx, path)
-    if ('error' in outcome) return outcome.error
-    if (outcome.text === '') return `文件为空：${path}`
+    if ('error' in outcome) return { ok: false, content: outcome.error }
+    if (outcome.text === '') return { ok: true, content: `文件为空：${path}` }
 
     const lines = outcome.text.split(/\r?\n/)
     // 结尾换行产生的空串不计入行数，避免多报一行。
@@ -55,7 +55,7 @@ export const readFile: ToolFactory = (ctx) => ({
 
     const rawOffset = Number(args.offset ?? 1)
     const offset = Number.isFinite(rawOffset) && rawOffset >= 1 ? Math.trunc(rawOffset) : 1
-    if (offset > total) return `offset 超出文件行数：共 ${total} 行`
+    if (offset > total) return { ok: false, content: `offset 超出文件行数：共 ${total} 行` }
 
     const rawLimit = Number(args.limit ?? DEFAULT_LIMIT)
     const limit = Number.isFinite(rawLimit) && rawLimit >= 1
@@ -67,7 +67,7 @@ export const readFile: ToolFactory = (ctx) => ({
     // structured：始终为 raw 原文，execute_code 沙箱优先取它——代码场景里免解析、免记 raw 参数。
     const raw = renderRaw(slice, offset, total)
     const body = args.raw === true ? raw : renderNumbered(slice, offset, total)
-    return { content: `${body}${await stagedNotice(ctx, path)}`, data: { structured: raw } }
+    return { ok: true, content: `${body}${await stagedNotice(ctx, path)}`, data: { structured: raw } }
   },
 })
 
@@ -115,7 +115,7 @@ function renderNumbered(slice: readonly string[], offset: number, total: number)
   return `${body.trimEnd()}\n（文件共 ${total} 行，本次显示第 ${offset}-${lastShown} 行；继续读取请传 offset=${lastShown + 1}）`
 }
 
-/** 按路径形态选择读取能力；错误转成模型可读文案，不向上抛。 */
+/** 按路径形态选择读取能力；错误转成模型可读文案，不向上抛（调用方按 ok:false 回灌）。 */
 async function readByPath(ctx: ToolRunContext, path: string): Promise<ReadOutcome> {
   if (isAbsolute(path)) {
     if (!ctx.referenceReader) return { error: 'Tool 未配置参考文件读取能力' }

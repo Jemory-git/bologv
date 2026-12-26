@@ -228,7 +228,7 @@ async function invokeCall(
       if (outcome.kind === 'result') {
         return {
           kind: 'tool',
-          ok: outcome.ok ?? true,
+          ok: outcome.ok,
           content: outcome.content,
           ...(outcome.data !== undefined ? { data: outcome.data } : {}),
           durationMs: elapsed(),
@@ -259,11 +259,9 @@ async function invokeCall(
 
   try {
     const raw = await tool.run(call.args, execution)
-    if (typeof raw === 'string') return { kind: 'tool', ok: true, content: raw, durationMs: elapsed() }
-    const ok = raw.ok ?? true
     return raw.data === undefined
-      ? { kind: 'tool', ok, content: raw.content, durationMs: elapsed() }
-      : { kind: 'tool', ok, content: raw.content, data: raw.data, durationMs: elapsed() }
+      ? { kind: 'tool', ok: raw.ok, content: raw.content, durationMs: elapsed() }
+      : { kind: 'tool', ok: raw.ok, content: raw.content, data: raw.data, durationMs: elapsed() }
   } catch (error) {
     if (execution.signal?.aborted === true) throw error
     return { kind: 'tool', ok: false, content: errorMessage(error), durationMs: elapsed() }

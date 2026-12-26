@@ -21,10 +21,10 @@ export const shellExec: ToolFactory = (ctx) => ({
   },
   async run(args, execution) {
     if (!ctx.shell) {
-      return 'Tool 未配置 Shell 能力'
+      return { ok: false, content: 'Tool 未配置 Shell 能力' }
     }
     const command = String(args.command ?? '').trim()
-    if (!command) return 'command 不能为空'
+    if (!command) return { ok: false, content: 'command 不能为空' }
 
     const timeoutMs = args.timeoutMs !== undefined ? Number(args.timeoutMs) : undefined
     const result = await ctx.shell.exec(command, { timeoutMs, execution })
@@ -34,6 +34,7 @@ export const shellExec: ToolFactory = (ctx) => ({
     ]
     if (result.stdout) lines.push(`--- stdout ---\n${result.stdout}`)
     if (result.stderr) lines.push(`--- stderr ---\n${result.stderr}`)
-    return lines.join('\n')
+    // 非零退出码是命令的执行结果，不是工具失败：调用方需要拿到 stdout/stderr 自行判断。
+    return { ok: true, content: lines.join('\n') }
   },
 })

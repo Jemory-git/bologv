@@ -65,7 +65,7 @@ export const webSearch: ToolFactory = (ctx) => ({
     if (outcome.hits.length === 0) {
       // 零命中是「搜索成功但没有结果」，不是失败：仍回传提示文本，并下发空数组，
       // 让 execute_code 里能直接判空（ok:false 在沙箱中会抛错，零命中不该打断脚本）。
-      return { content: `未检索到「${query}」的结果，可换关键词重试。`, data: { [STRUCTURED_DATA_KEY]: [] } }
+      return { ok: true, content: `未检索到「${query}」的结果，可换关键词重试。`, data: { [STRUCTURED_DATA_KEY]: [] } }
     }
     return formatResults(query, outcome.hits)
   },
@@ -120,6 +120,7 @@ function formatResults(query: string, hits: SearchHit[]): ToolResult {
   const lines = hits.map((h, i) => `${i + 1}. [${h.title}](${h.url})${h.snippet === '' ? '' : `\n   ${h.snippet}`}`)
   const content = `搜索「${query}」得到 ${hits.length} 条结果：\n\n${lines.join('\n\n')}\n\n读取全文用 web_fetch。`
   return {
+    ok: true,
     content,
     data: {
       [STRUCTURED_DATA_KEY]: hits.map((h) => ({

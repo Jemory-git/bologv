@@ -54,21 +54,22 @@ export const videoGenerate: ToolFactory = (ctx) => ({
     },
     required: ['framesDir'],
   },
-  async run(args, execution): Promise<ToolResult | string> {
+  async run(args, execution): Promise<ToolResult> {
     // 1. ffmpeg 探测
     const ffmpegPath = resolveBinary(ctx, 'ffmpeg')
     if (!ffmpegPath) {
       return {
+        ok: false,
         content: 'ffmpeg 未安装。请先调用 ensure_binary({name:"ffmpeg", action:"check"}) 确认，缺失则 install。',
       }
     }
 
-    if (!ctx.shell) return 'shell 能力未启用，无法执行 ffmpeg。'
-    if (!ctx.fs) return 'fs 能力未启用，无法验证输入文件。'
+    if (!ctx.shell) return { ok: false, content: 'shell 能力未启用，无法执行 ffmpeg。' }
+    if (!ctx.fs) return { ok: false, content: 'fs 能力未启用，无法验证输入文件。' }
 
     // 2. 参数解析
     const framesDir = typeof args.framesDir === 'string' ? args.framesDir.trim() : ''
-    if (!framesDir) return 'framesDir 不能为空'
+    if (!framesDir) return { ok: false, content: 'framesDir 不能为空' }
 
     const fpsRaw = args.fps as unknown
     const wRaw = args.width as unknown
@@ -80,10 +81,10 @@ export const videoGenerate: ToolFactory = (ctx) => ({
     const output = typeof args.output === 'string' && args.output.trim() ? args.output.trim() : 'output.mp4'
 
     if ((width !== undefined) !== (height !== undefined)) {
-      return 'width 和 height 必须同时给出，不能只传一个。'
+      return { ok: false, content: 'width 和 height 必须同时给出，不能只传一个。' }
     }
     const refusal = await writeRefusal(ctx.fs, output, 'artifact')
-    if (refusal !== undefined) return refusal
+    if (refusal !== undefined) return { ok: false, content: refusal }
 
     // 3. 验证 framesDir 存在且有图片
     let framePattern: string
@@ -91,19 +92,19 @@ export const videoGenerate: ToolFactory = (ctx) => ({
     try {
       const entries = await ctx.fs.listDir(framesDir)
       const imgs = entries.filter((e) => !e.isDir && /\.(png|jpg|jpeg|webp|bmp)$/i.test(e.name)).sort()
-      if (imgs.length === 0) return `目录 "${framesDir}" 下没有找到图片文件。`
+      if (imgs.length === 0) return { ok: false, content: `目录 "${framesDir}" 下没有找到图片文件。` }
       frameCount = imgs.length
       // 取第一张帧文件的序号位数和格式（ffmpeg %04d 形式）
       const first = imgs[0]!.name
       const match = first.match(/^(\d+)\.(png|jpg|jpeg|webp|bmp)$/i)
       if (!match) {
-        return `帧文件名必须是纯数字序号加扩展名（如 0001.png），当前 "${first}" 不符合。`
+        return { ok: false, content: `帧文件名必须是纯数字序号加扩展名（如 0001.png），当前 "${first}" 不符合。` }
       }
       const pad = match[1]!.length
       const ext = match[2]!.toLowerCase().replace('jpeg', 'jpg')
       framePattern = `${framesDir}/%0${pad}d.${ext}`
     } catch {
-      return `无法读取目录 "${framesDir}"：检查路径是否存在。${await stagedMissingHint(ctx.fs, framesDir)}`
+      return { ok: false, content: `无法读取目录 "${framesDir}"：检查路径是否存在。${await stagedMissingHint(ctx.fs, framesDir)}` }
     }
 
     // 4. 验证音频（如有）
@@ -111,7 +112,7 @@ export const videoGenerate: ToolFactory = (ctx) => ({
       try {
         await ctx.fs.stat(audio)
       } catch {
-        return `音频文件 "${audio}" 不存在。${await stagedMissingHint(ctx.fs, audio)}`
+        return { ok: false, content: `音频文件 "${audio}" 不存在。${await stagedMissingHint(ctx.fs, audio)}` }
       }
     }
 
@@ -160,7 +161,7 @@ export const videoGenerate: ToolFactory = (ctx) => ({
     try {
       result = await ctx.shell.exec(cmd, { timeoutMs: 120_000, execution })
     } catch (err: any) {
-      return `执行失败：${err?.message ?? err}`
+      return { ok: false, content: `执行失败：${err?.message ?? err}` }
     } finally {
       stopWatching?.()
       await closeProgressFile(progressFile)
@@ -168,7 +169,7 @@ export const videoGenerate: ToolFactory = (ctx) => ({
 
     if (result.exitCode !== 0) {
       const tail = (result.stderr || result.stdout || '').split('\n').slice(-10).join('\n').trim()
-      return `ffmpeg 执行失败（exit ${result.exitCode}）：\n${tail}`
+      return { ok: false, content: `ffmpeg 执行失败（exit ${result.exitCode}）：\n${tail}` }
     }
 
     // 7. 产出物上报
@@ -185,6 +186,7 @@ export const videoGenerate: ToolFactory = (ctx) => ({
     } catch { /* ignore */ }
 
     return {
+      ok: true,
       content: `视频合成成功：${output}（${fps} fps${width ? `，${width}x${height}` : ''}${audio ? '，含音频' : ''}）\n路径：${outFullPath}`,
       data: { [ARTIFACTS_DATA_KEY]: [artifact] },
     }

@@ -14,6 +14,7 @@
  */
 
 import { browser } from './impl/browser.ts'
+import { dispatchAgent } from './impl/dispatch.ts'
 import { editFile } from './impl/edit-file.ts'
 import { ensureBinary } from './impl/ensure-binary.ts'
 import { executeCode } from './impl/execute-code.ts'
@@ -49,6 +50,7 @@ export function discoverTools(): ToolFactory[] {
     editFile,
     shellExec,
     executeCode,
+    dispatchAgent,
     webFetch,
     webSearch,
     browser,

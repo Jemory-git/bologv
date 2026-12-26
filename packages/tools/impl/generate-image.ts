@@ -66,7 +66,7 @@ export const generateImage: ToolFactory = (ctx) => ({
   // 与 create-skill 同一档位：favorite 固定，但仍允许用户禁用。
   favoriteEditable: false,
   fixedFavorite: true,
-  async run(args, execution): Promise<ToolResult | string> {
+  async run(args, execution): Promise<ToolResult> {
     if (!ctx.lim) {
       return { ok: false, content: '图片生成服务未启用：请在「配置模型」中添加图片模型后重试。' }
     }
@@ -112,12 +112,18 @@ export const generateImage: ToolFactory = (ctx) => ({
     const artifacts = await persistImages(ctx.fs, images)
     if (artifacts.length === 0) {
       // 落盘失败（无 fs 或全部下载/解码失败）：退化为回传原始 URL，至少让结果可见。
-      return formatUrlFallback(images)
+      return { ok: false, content: formatUrlFallback(images) }
     }
 
+    // 逐张下载/保存是独立失败点，成功数少于请求数时必须告知，否则「已生成 3 张」会被读成全部成功。
+    const failed = images.length - artifacts.length
+    const summary = failed === 0
+      ? `已生成 ${artifacts.length} 张图片，保存到工作目录：`
+      : `已生成 ${images.length} 张图片，其中 ${artifacts.length} 张保存到工作目录，另有 ${failed} 张下载或保存失败、未能落盘：`
     const lines = artifacts.map(formatArtifactLocation)
     return {
-      content: `${notes.map((note) => `${note}\n`).join('')}已生成 ${artifacts.length} 张图片，保存到工作目录：\n${lines.join('\n')}\n后续基于这些图片生成时，将对应 url 与 path 放入 images；url 有效时不会读取本地文件。`,
+      ok: true,
+      content: `${notes.map((note) => `${note}\n`).join('')}${summary}\n${lines.join('\n')}\n后续基于这些图片生成时，将对应 url 与 path 放入 images；url 有效时不会读取本地文件。`,
       data: { [ARTIFACTS_DATA_KEY]: artifacts },
     }
   },

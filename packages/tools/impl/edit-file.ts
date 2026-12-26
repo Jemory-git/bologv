@@ -7,6 +7,9 @@
  * 替换锚定在文件真实内容上，模型写不出它没见过的原文，所以这里允许原地修改已有文件：
  * 整文件覆盖的风险（用自己的想象替换未读部分）不成立。需要对已存在文件整体重写时，
  * 模型应先用 write_file 写到待应用区，再对那份副本用本工具。
+ *
+ * 所有未改到文件的情况（参数错误、文件不存在、原文不命中或不唯一、写入异常）都返回 ok:false：
+ * 「没改成」是否定结果，不能被调用方当成成功（execute_code 依此抛错）。
  */
 
 import { errorMessage } from '@pkg/errors'
@@ -28,39 +31,39 @@ export const editFile: ToolFactory = (ctx) => ({
   },
   async run(args) {
     const fs = ctx.fs
-    if (!fs) return 'Tool 未配置文件系统能力'
+    if (!fs) return { ok: false, content: 'Tool 未配置文件系统能力' }
 
     const path = String(args.path ?? '').trim()
-    if (!path) return 'path 不能为空'
-    if (typeof args.oldString !== 'string' || args.oldString === '') return 'oldString 不能为空'
-    if (typeof args.newString !== 'string') return 'newString 必须是字符串'
+    if (!path) return { ok: false, content: 'path 不能为空' }
+    if (typeof args.oldString !== 'string' || args.oldString === '') return { ok: false, content: 'oldString 不能为空' }
+    if (typeof args.newString !== 'string') return { ok: false, content: 'newString 必须是字符串' }
 
     const exists = await fs.stat(path).then(() => true).catch(() => false)
-    if (!exists) return `${path} 不存在；新建文件请用 write_file`
+    if (!exists) return { ok: false, content: `${path} 不存在；新建文件请用 write_file` }
 
     let text: string
     try {
       text = await fs.readText(path)
     } catch (error) {
-      return errorMessage(error)
+      return { ok: false, content: errorMessage(error) }
     }
 
     const first = text.indexOf(args.oldString)
     if (first === -1) {
-      return `未找到 oldString 的精确匹配：请核对空白、缩进与换行（需要完整原文时用 read_file 重新读取）。`
+      return { ok: false, content: `未找到 oldString 的精确匹配：请核对空白、缩进与换行（需要完整原文时用 read_file 重新读取）。` }
     }
     if (text.indexOf(args.oldString, first + args.oldString.length) !== -1) {
-      return `oldString 在文件中出现多次，无法确定修改位置：请补充更多上下文使其唯一。`
+      return { ok: false, content: `oldString 在文件中出现多次，无法确定修改位置：请补充更多上下文使其唯一。` }
     }
 
     const updated = `${text.slice(0, first)}${args.newString}${text.slice(first + args.oldString.length)}`
     try {
       await fs.writeText(path, updated)
     } catch (error) {
-      return errorMessage(error)
+      return { ok: false, content: errorMessage(error) }
     }
 
     const line = text.slice(0, first).split(/\r?\n/).length
-    return `已修改 ${path}（第 ${line} 行）`
+    return { ok: true, content: `已修改 ${path}（第 ${line} 行）` }
   },
 })

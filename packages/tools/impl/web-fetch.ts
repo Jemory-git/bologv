@@ -48,35 +48,38 @@ export const webFetch: ToolFactory = () => ({
       return { ok: false, content: `抓取失败：${errorMessage(error)}` }
     }
     if (doc.isBinary) {
-      return `该地址返回的是非文本内容（${doc.contentType || '未知类型'}，约 ${doc.byteLength} 字节），web_fetch 不解析二进制。请改用 shell_exec 下载（如 curl.exe -L -o 到会话暂存目录）后用对应工具解析。`
+      return { ok: false, content: `该地址返回的是非文本内容（${doc.contentType || '未知类型'}，约 ${doc.byteLength} 字节），web_fetch 不解析二进制。请改用 shell_exec 下载（如 curl.exe -L -o 到会话暂存目录）后用对应工具解析。` }
     }
-    if (raw || !/html/i.test(doc.contentType)) return truncateText(doc.text)
+    if (raw || !/html/i.test(doc.contentType)) return { ok: true, content: truncateText(doc.text) }
 
     const extracted = extractText(doc.text, doc.url)
-    if (extracted !== '') return truncateText(extracted)
+    if (extracted !== '') return { ok: true, content: truncateText(extracted) }
 
     // 栏目根常是「空壳页 + meta refresh 立即跳转」：跟随一层并在正文前注明来源。
     // 不跟随的话正文为空，模型只能改用 browser 逐页打开，多花几步才拿到同样的内容。
     const target = metaRefreshTarget(doc.text, doc.url)
-    if (target === undefined) return truncateText(EMPTY_BODY_HINT)
+    if (target === undefined) return { ok: true, content: truncateText(EMPTY_BODY_HINT) }
 
     let next: Document
     try {
       next = await fetchDocument(target, timeoutMs)
     } catch (error) {
-      return truncateText(`该页是 meta refresh 跳转（→ ${target}），跟随失败：${errorMessage(error)}`)
+      return { ok: false, content: truncateText(`该页是 meta refresh 跳转（→ ${target}），跟随失败：${errorMessage(error)}`) }
     }
     if (next.isBinary) {
-      return `该页是 meta refresh 跳转（→ ${target}），目标为非文本二进制内容（${next.contentType || '未知类型'}，约 ${next.byteLength} 字节），web_fetch 不解析二进制，请改用 shell_exec 下载解析。`
+      return { ok: false, content: `该页是 meta refresh 跳转（→ ${target}），目标为非文本二进制内容（${next.contentType || '未知类型'}，约 ${next.byteLength} 字节），web_fetch 不解析二进制，请改用 shell_exec 下载解析。` }
     }
-    if (raw) return truncateText(next.text)
+    if (raw) return { ok: true, content: truncateText(next.text) }
 
     const nextExtracted = extractText(next.text, next.url)
-    return truncateText(
-      nextExtracted === ''
-        ? `该页是 meta refresh 跳转（→ ${target}），目标页正文同样为空`
-        : `（已跟随 meta refresh 跳转到 ${target}）\n\n${nextExtracted}`,
-    )
+    return {
+      ok: true,
+      content: truncateText(
+        nextExtracted === ''
+          ? `该页是 meta refresh 跳转（→ ${target}），目标页正文同样为空`
+          : `（已跟随 meta refresh 跳转到 ${target}）\n\n${nextExtracted}`,
+      ),
+    }
   },
 })
 

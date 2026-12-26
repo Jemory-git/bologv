@@ -36,18 +36,21 @@ export const loadSkill: ToolFactory = (ctx) => ({
   run(args, execution) {
     const name = typeof args.name === 'string' ? args.name.trim() : ''
     const catalog = ctx.skills
-    if (catalog === undefined) return '当前环境没有可用的 skill。'
-    if (execution === undefined) return '缺少执行上下文，无法确定本次运行的 agent。'
+    if (catalog === undefined) return { ok: false, content: '当前环境没有可用的 skill。' }
+    if (execution === undefined) return { ok: false, content: '缺少执行上下文，无法确定本次运行的 agent。' }
 
     // 可见性规则在 skill 域：这里只拿本 agent 的视图，不自己判断归属。
     const visible = catalog.forAgent(execution.agentId)
 
     const skill = visible.get(name)
-    if (skill !== undefined) return `# skill：${skill.name}\n\n${skill.body}`
+    if (skill !== undefined) return { ok: true, content: `# skill：${skill.name}\n\n${skill.body}` }
 
     const names = visible.list().map((item) => item.name)
-    return names.length > 0
-      ? `未找到 skill「${name}」。可用 skill：${names.join('、')}。`
-      : `未找到 skill「${name}」。当前没有可用 skill。`
+    return {
+      ok: false,
+      content: names.length > 0
+        ? `未找到 skill「${name}」。可用 skill：${names.join('、')}。`
+        : `未找到 skill「${name}」。当前没有可用 skill。`,
+    }
   },
 })

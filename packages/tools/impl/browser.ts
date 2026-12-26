@@ -71,7 +71,9 @@ export const browser: ToolFactory = (ctx) => ({
     }
 
     const content = parts.join('\n\n')
-    return artifacts.length > 0 ? { content, data: { [ARTIFACTS_DATA_KEY]: artifacts } } : { content }
+    return artifacts.length > 0
+      ? { ok: true, content, data: { [ARTIFACTS_DATA_KEY]: artifacts } }
+      : { ok: true, content }
   },
 })
 

@@ -33,8 +33,8 @@ export const pdfCompose: ToolFactory = (ctx) => ({
     },
     required: ['output'],
   },
-  async run(args): Promise<ToolResult | string> {
-    if (!ctx.fs) return 'fs 能力未启用。'
+  async run(args): Promise<ToolResult> {
+    if (!ctx.fs) return { ok: false, content: 'fs 能力未启用。' }
 
     const images = Array.isArray(args.images)
       ? args.images.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
@@ -45,10 +45,10 @@ export const pdfCompose: ToolFactory = (ctx) => ({
     const output = typeof args.output === 'string' && args.output.trim() ? args.output.trim() : 'output.pdf'
 
     if (images.length === 0 && merge.length === 0) {
-      return 'images 和 merge 至少传一个。'
+      return { ok: false, content: 'images 和 merge 至少传一个。' }
     }
     const refusal = await writeRefusal(ctx.fs, output, 'artifact')
-    if (refusal !== undefined) return refusal
+    if (refusal !== undefined) return { ok: false, content: refusal }
 
     // pdf-lib 动态 import（避免未装时启动就炸）
     const mod: any = await import('pdf-lib')
@@ -58,22 +58,22 @@ export const pdfCompose: ToolFactory = (ctx) => ({
     try {
       pdf = await PDFDocument.create()
     } catch (err: unknown) {
-      return `pdf-lib 初始化失败：${String(err)}`
+      return { ok: false, content: `pdf-lib 初始化失败：${String(err)}` }
     }
 
     // 1. 先合并现有 PDF（保持 merge 数组的顺序）
     for (const relPath of merge) {
       try { await ctx.fs.stat(relPath) } catch {
-        return `PDF 合并失败：读不到 "${relPath}"。${await stagedMissingHint(ctx.fs, relPath)}`
+        return { ok: false, content: `PDF 合并失败：读不到 "${relPath}"。${await stagedMissingHint(ctx.fs, relPath)}` }
       }
       const absPath = resolve(ctx.fs.rootDir, relPath)
       let bytes: Uint8Array
       try { bytes = readFileSync(absPath) } catch {
-        return `PDF 合并失败：读不到 "${relPath}"。`
+        return { ok: false, content: `PDF 合并失败：读不到 "${relPath}"。` }
       }
       let src
       try { src = await PDFDocument.load(bytes) } catch {
-        return `PDF 合并失败："${relPath}" 不是有效的 PDF 文件。`
+        return { ok: false, content: `PDF 合并失败："${relPath}" 不是有效的 PDF 文件。` }
       }
       const copied = await pdf.copyPages(src, src.getPageIndices())
       copied.forEach((page) => pdf.addPage(page))
@@ -82,12 +82,12 @@ export const pdfCompose: ToolFactory = (ctx) => ({
     // 2. 再嵌入图片（每图一页 A4）
     for (const relPath of images) {
       try { await ctx.fs.stat(relPath) } catch {
-        return `图片嵌入失败：读不到 "${relPath}"。${await stagedMissingHint(ctx.fs, relPath)}`
+        return { ok: false, content: `图片嵌入失败：读不到 "${relPath}"。${await stagedMissingHint(ctx.fs, relPath)}` }
       }
       const absPath = resolve(ctx.fs.rootDir, relPath)
       let bytes: Uint8Array
       try { bytes = readFileSync(absPath) } catch {
-        return `图片嵌入失败：读不到 "${relPath}"。`
+        return { ok: false, content: `图片嵌入失败：读不到 "${relPath}"。` }
       }
 
       // 按扩展名选 embedJpg / embedPng；两种都不行就返回图片名
@@ -100,7 +100,7 @@ export const pdfCompose: ToolFactory = (ctx) => ({
           image = await pdf.embedPng(bytes).catch(() => pdf.embedJpg(bytes))
         }
       } catch {
-        return `图片嵌入失败："${relPath}" 不是有效的 png 或 jpg。`
+        return { ok: false, content: `图片嵌入失败："${relPath}" 不是有效的 png 或 jpg。` }
       }
 
       const page = pdf.addPage(PageSizes.A4)
@@ -130,7 +130,7 @@ export const pdfCompose: ToolFactory = (ctx) => ({
     // 3. 保存
     let pdfBytes: Uint8Array
     try { pdfBytes = await pdf.save() } catch {
-      return 'PDF 保存失败。'
+      return { ok: false, content: 'PDF 保存失败。' }
     }
 
     const outAbsPath = resolve(ctx.fs.rootDir, output)
@@ -138,7 +138,7 @@ export const pdfCompose: ToolFactory = (ctx) => ({
       await prepareStaging(ctx.fs, output)
       await ctx.fs.writeBinary(output, Buffer.from(pdfBytes).toString('base64'))
     } catch {
-      return `无法写入 "${output}"。`
+      return { ok: false, content: `无法写入 "${output}"。` }
     }
 
     const pageCount = (pdf as any).getPageCount?.() ?? 0
@@ -154,6 +154,7 @@ export const pdfCompose: ToolFactory = (ctx) => ({
     if (merge.length) parts.push(`${merge.length} 个 PDF 合并`)
     if (images.length) parts.push(`${images.length} 张图片嵌入`)
     return {
+      ok: true,
       content: `PDF 合成成功：${output}（共 ${pageCount} 页，${parts.join('、')}）`,
       data: { [ARTIFACTS_DATA_KEY]: [artifact] },
     }

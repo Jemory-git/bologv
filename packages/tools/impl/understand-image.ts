@@ -37,13 +37,13 @@ export const understandImage: ToolFactory = (ctx) => ({
   favoriteEditable: false,
   fixedFavorite: true,
   async run(args) {
-    if (!ctx.referenceReader) return 'Tool 未配置参考文件读取能力'
+    if (!ctx.referenceReader) return { ok: false, content: 'Tool 未配置参考文件读取能力' }
 
     const path = String(args.path ?? '').trim()
-    if (!path) return 'path 不能为空'
+    if (!path) return { ok: false, content: 'path 不能为空' }
 
     const url = typeof args.url === 'string' ? args.url.trim() : ''
-    if (url !== '' && !/^https?:\/\//i.test(url)) return 'url 必须是 http 或 https 链接'
+    if (url !== '' && !/^https?:\/\//i.test(url)) return { ok: false, content: 'url 必须是 http 或 https 链接' }
 
     const question =
       typeof args.question === 'string' && args.question.trim() !== ''
@@ -54,12 +54,12 @@ export const understandImage: ToolFactory = (ctx) => ({
     try {
       await ctx.referenceReader.inspect(path)
     } catch (error) {
-      return errorMessage(error)
+      return { ok: false, content: errorMessage(error) }
     }
 
     const modelRef = await ctx.pickModel({ category: 'language', inputModality: 'image' })
     if (modelRef === undefined) {
-      return '当前已配置的模型中没有能读图的对话模型（需类别 language 且输入模态含 image），无法理解图片。请前往【设置->配置模型】添加此类模型。'
+      return { ok: false, content: '当前已配置的模型中没有能读图的对话模型（需类别 language 且输入模态含 image），无法理解图片。请前往【设置->配置模型】添加此类模型。' }
     }
 
     const ask = (image: ChatImagePart): Promise<LLMResult> =>
@@ -73,7 +73,7 @@ export const understandImage: ToolFactory = (ctx) => ({
     // 有链接就先用链接：省一次本地读取与 base64 上传。
     if (url !== '') {
       try {
-        return textOf(await ask({ type: 'image', source: 'url', url }))
+        return { ok: true, content: textOf(await ask({ type: 'image', source: 'url', url })) }
       } catch {
         // 临时链接过期（生成类产物一般一天）不该让整次理解失败：落到下面读本地字节。
       }
@@ -83,11 +83,11 @@ export const understandImage: ToolFactory = (ctx) => ({
     try {
       image = await ctx.referenceReader.readImage2B64(path)
     } catch (error) {
-      return errorMessage(error)
+      return { ok: false, content: errorMessage(error) }
     }
-    if (image === null) return `图片不可读取：${path}`
+    if (image === null) return { ok: false, content: `图片不可读取：${path}` }
 
-    return textOf(await ask({ type: 'image', source: 'base64', mimeType: image.mime, data: image.data }))
+    return { ok: true, content: textOf(await ask({ type: 'image', source: 'base64', mimeType: image.mime, data: image.data })) }
   },
 })
 

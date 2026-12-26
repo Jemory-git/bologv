@@ -201,5 +201,5 @@ function requiredString(value: unknown, name: string): string {
 }
 
 function actionResult(content: string): ActionOutcome {
-  return { kind: 'result', content }
+  return { kind: 'result', ok: true, content }
 }

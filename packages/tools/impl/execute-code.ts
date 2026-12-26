@@ -35,6 +35,12 @@ const MAX_OUTPUT_CHARS = 16_000
 /** 单条日志上限：一条巨型 JSON 不该独自占满整个窗口。 */
 const MAX_LOG_LINE_CHARS = 4_000
 
+/** 统计明细上限：失败按「工具 + 错误」聚合，最多列这么多类。 */
+const MAX_STATS_GROUPS = 8
+
+/** 统计里单条错误的字符上限。 */
+const MAX_STATS_ERROR_CHARS = 80
+
 /**
  * 日志缓冲上限 = 展示预算 + 单条上限。
  * 展示只取缓冲区尾部，回收按整条丢弃；最坏一次丢满一条，
@@ -153,6 +159,8 @@ interface Sandbox {
   logs: string[]
   /** 被调工具上报的产物清单（宿主侧状态）。 */
   artifacts: unknown[]
+  /** 每次嵌套工具调用的结果；脚本自己 try/catch 吞掉也照样记录。 */
+  stats: ToolCallStat[]
   /**
    * 执行结束后毒化沙箱：VM 内可能还有没被 await 的残留任务，
    * 它们不该再产生日志、工具调用、暂存写入或新的定时器。
@@ -160,10 +168,19 @@ interface Sandbox {
   end(): void
 }
 
-/** 构建沙箱：注入全局与工具，宿主侧持有日志与产物收集器。 */
+/** 一次嵌套工具调用的结果：只留工具名与失败摘要，不存正文。 */
+interface ToolCallStat {
+  name: string
+  ok: boolean
+  /** 失败时的首行错误，用于聚合展示。 */
+  error?: string
+}
+
+/** 构建沙箱：注入全局与工具，宿主侧持有日志、产物与调用统计收集器。 */
 function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execution: ToolExecution | undefined): Sandbox {
   const logs: string[] = []
   const artifacts: unknown[] = []
+  const stats: ToolCallStat[] = []
   let logChars = 0
   let ended = false
 
@@ -206,8 +223,14 @@ function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execu
       // 结束后悬停而非抛错：残留调用通常没有被 await，抛错会变成未处理拒绝。
       if (ended) return frozen()
 
-      const result = await tool.run(args, execution)
-      if (typeof result === 'string') return result
+      let result: ToolResult
+      try {
+        result = await tool.run(args, execution)
+      } catch (error) {
+        // 先记录再抛出：脚本自己 try/catch 接住异常，也不该让这次失败从统计里消失。
+        stats.push({ name: tool.name, ok: false, error: errorSummary(describeError(error)) })
+        throw error
+      }
 
       // 收集 artifacts
       const items = result.data?.[ARTIFACTS_DATA_KEY]
@@ -215,7 +238,12 @@ function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execu
 
       // 失败抛错而不是回传文本：否则「抓取失败：HTTP 404」这类否定结果会被当成正常数据
       // 继续参与后续处理，调用方的 try/catch 也永远不触发。
-      if (result.ok === false) throw new Error(result.content)
+      if (!result.ok) {
+        stats.push({ name: tool.name, ok: false, error: errorSummary(result.content) })
+        throw new Error(result.content)
+      }
+
+      stats.push({ name: tool.name, ok: true })
 
       // PTC 优先返回结构化结果（免解析）；未提供 structured 的工具回退 content 字符串。
       const structured = result.data?.[STRUCTURED_DATA_KEY]
@@ -240,6 +268,7 @@ function createSandbox(tools: Tool[], scratch: ToolScratchApi | undefined, execu
     globals,
     logs,
     artifacts,
+    stats,
     end: () => {
       ended = true
     },
@@ -331,9 +360,10 @@ async function runInSandbox(code: string, sandbox: Sandbox, options: SandboxRunO
       approvalWait,
     })
 
-    // 合并输出：logs + return value
+    // 合并输出：logs + return value + 嵌套调用统计
     return {
-      content: await buildOutput(sandbox.logs, { returnValue }, scratch),
+      ok: true,
+      content: await buildOutput(sandbox.logs, { returnValue }, scratch, sandbox.stats),
       ...artifactData(sandbox.artifacts),
     }
   } catch (error) {
@@ -345,7 +375,7 @@ async function runInSandbox(code: string, sandbox: Sandbox, options: SandboxRunO
     // 失败前已经产出的产物照样上报：那段工作确实发生过，不该因为最后一行抛错就消失。
     return {
       ok: false,
-      content: await buildOutput(sandbox.logs, { errorMsg: describeError(error) }, scratch),
+      content: await buildOutput(sandbox.logs, { errorMsg: describeError(error) }, scratch, sandbox.stats),
       ...artifactData(sandbox.artifacts),
     }
   } finally {
@@ -365,6 +395,12 @@ function describeError(error: unknown): string {
 
   const frame = stack.split('\n').find((line) => line.includes('execute_code.js:'))
   return frame === undefined ? message : `${message}\n${frame.trim()}`
+}
+
+/** 统计用的错误摘要：只取首行并限长，避免把整段正文塞进统计。 */
+function errorSummary(text: string): string {
+  const first = text.split('\n', 1)[0]?.trim() ?? ''
+  return first.length > MAX_STATS_ERROR_CHARS ? `${first.slice(0, MAX_STATS_ERROR_CHARS)}…` : first
 }
 
 /**
@@ -417,22 +453,25 @@ function artifactData(artifacts: unknown[]): Pick<ToolResult, 'data'> {
 /**
  * 构建输出：结果段优先占预算，日志吃剩余额度并保留尾部，整体受 MAX_OUTPUT_CHARS 约束。
  * 超预算时把完整正文落盘到会话暂存目录并在正文里给出路径——截断只影响本轮上下文，信息不丢。
+ * 嵌套调用统计是执行事实，永远整体追加在末尾，不参与裁剪。
  */
 async function buildOutput(
   logs: string[],
   result: { returnValue?: unknown; errorMsg?: string },
   scratch: ToolScratchApi | undefined,
+  stats: ToolCallStat[],
 ): Promise<string> {
+  const statsSection = buildStatsSection(stats)
   const resultSection = buildResultSection(result.returnValue, result.errorMsg)
 
   if (resultSection === '' && logs.length === 0) {
-    return '代码执行完成，无输出。请用 return 语句返回结果，或用 console.log() 输出。'
+    return joinStats('代码执行完成，无输出。请用 return 语句返回结果，或用 console.log() 输出。', statsSection)
   }
 
   const full = [buildLogSection(logs, Number.POSITIVE_INFINITY), resultSection]
     .filter((section) => section !== '')
     .join('\n')
-  if (full.length <= MAX_OUTPUT_CHARS) return full
+  if (full.length <= MAX_OUTPUT_CHARS) return joinStats(full, statsSection)
 
   const overflowPath = await dumpOverflow(scratch, full)
   // 落盘失败必须明说：否则模型拿到的是一段被截断、又没有任何提示的正文。
@@ -441,13 +480,54 @@ async function buildOutput(
       ? `\n（输出共 ${full.length} 字符，超出上限；本次没有可用的暂存目录，尾部内容已丢弃）`
       : `\n（完整输出共 ${full.length} 字符，已写入 ${overflowPath}；用 execute_code 配合 scratch.read 分段读取，read_file 读不到该目录）`
 
-  // 结果段是交付物，先按总预算裁剪；日志只是调试信息，只能用剩下的额度。
-  const logBudget = MAX_OUTPUT_CHARS - resultSection.length - note.length - (resultSection === '' ? 0 : 1)
+  // 结果段是交付物，先按总预算裁剪；日志只是调试信息，只能用剩下的额度，
+  // 统计段要完整保留，所以连同它与正文之间的空行一起从日志额度里扣掉。
+  const logBudget =
+    MAX_OUTPUT_CHARS - resultSection.length - note.length - (resultSection === '' ? 0 : 1) -
+    statsSection.length - (statsSection === '' ? 0 : 2)
   const body = [buildLogSection(logs, logBudget), truncateFromHead(resultSection, MAX_OUTPUT_CHARS)]
     .filter((section) => section !== '')
     .join('\n')
 
-  return `${body}${note}`
+  return joinStats(`${body}${note}`, statsSection)
+}
+
+/** 统计段与正文之间空一行；无嵌套调用时整段省略。 */
+function joinStats(body: string, statsSection: string): string {
+  return statsSection === '' ? body : `${body}\n\n${statsSection}`
+}
+
+/**
+ * 嵌套工具调用统计：摘要 + 失败明细。
+ * 与脚本自称的结果独立——脚本吞掉异常、或把尝试数当成功数时，这一段仍反映真实调用。
+ */
+function buildStatsSection(stats: ToolCallStat[]): string {
+  if (stats.length === 0) return ''
+
+  const failed = stats.filter((stat) => !stat.ok)
+  const lines = ['--- 工具调用 ---', `共 ${stats.length} 次：成功 ${stats.length - failed.length}，失败 ${failed.length}`]
+  if (failed.length > 0) {
+    lines.push('失败明细：')
+    // 同工具同错误聚合，避免几十条相同失败把输出撑满。
+    const groups = new Map<string, { name: string; error: string; count: number }>()
+    for (const stat of failed) {
+      const error = stat.error ?? ''
+      const key = `${stat.name}\u0000${error}`
+      const existing = groups.get(key)
+      if (existing !== undefined) existing.count += 1
+      else groups.set(key, { name: stat.name, error, count: 1 })
+    }
+    const list = [...groups.values()]
+    for (const group of list.slice(0, MAX_STATS_GROUPS)) {
+      lines.push(
+        group.error === ''
+          ? `- ${group.name} ×${group.count}`
+          : `- ${group.name} ×${group.count}：${group.error}`,
+      )
+    }
+    if (list.length > MAX_STATS_GROUPS) lines.push(`- 另有 ${list.length - MAX_STATS_GROUPS} 类失败未列出`)
+  }
+  return lines.join('\n')
 }
 
 /** 完整正文落盘到会话暂存目录；写入失败返回 undefined，退化成纯截断。 */

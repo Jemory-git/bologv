@@ -3,6 +3,9 @@
  *
  * 不覆盖：目标已存在时直接拒绝，说明原因并给出待应用区落点（<workingDir>/.bologv/staging/<相对路径>），
  * 由模型决定下一步。工具不会把内容写到别处——读到的、写到的，始终是参数指定的路径。
+ *
+ * 所有未写入的情况（参数错误、拒绝覆盖、写入异常）都返回 ok:false：
+ * 拒绝是「没写成」的否定结果，不能被调用方当成成功（execute_code 依此抛错）。
  */
 
 import { errorMessage } from '@pkg/errors'
@@ -24,21 +27,21 @@ export const writeFile: ToolFactory = (ctx) => ({
   },
   async run(args) {
     const fs = ctx.fs
-    if (!fs) return 'Tool 未配置文件系统能力'
+    if (!fs) return { ok: false, content: 'Tool 未配置文件系统能力' }
 
     const path = String(args.path ?? '').trim()
-    if (!path) return 'path 不能为空'
-    if (typeof args.content !== 'string') return 'content 必须是字符串'
+    if (!path) return { ok: false, content: 'path 不能为空' }
+    if (typeof args.content !== 'string') return { ok: false, content: 'content 必须是字符串' }
 
     const refusal = await writeRefusal(fs, path, 'text')
-    if (refusal !== undefined) return refusal
+    if (refusal !== undefined) return { ok: false, content: refusal }
 
     try {
       await prepareStaging(fs, path)
       await fs.writeText(path, args.content)
     } catch (error) {
-      return errorMessage(error)
+      return { ok: false, content: errorMessage(error) }
     }
-    return `已写入 ${path}（${args.content.length} 字符）`
+    return { ok: true, content: `已写入 ${path}（${args.content.length} 字符）` }
   },
 })

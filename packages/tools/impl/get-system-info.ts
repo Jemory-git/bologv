@@ -18,17 +18,20 @@ export const getSystemInfo: ToolFactory = (ctx) => ({
   },
   async run() {
     const info = ctx.systemInfo
-    if (info === undefined) return 'Tool 未配置应用信息能力'
+    if (info === undefined) return { ok: false, content: 'Tool 未配置应用信息能力' }
     // 目录是本 run 绑定的会话工作目录，与 fs / shell 同源。
     const workingDir = ctx.workingDir ?? '（未知）'
 
-    return [
-      `应用版本：${info.appVersion}`,
-      `安装目录：${info.installDir}`,
-      `配置目录：${info.settingsDir}`,
-      `会话日志目录：${info.sessionsDir}`,
-      `工作目录：${workingDir}`,
-      `运行环境：${info.platform}/${info.arch}，Electron ${info.electronVersion}，Node ${info.nodeVersion}`,
-    ].join('\n')
+    return {
+      ok: true,
+      content: [
+        `应用版本：${info.appVersion}`,
+        `安装目录：${info.installDir}`,
+        `配置目录：${info.settingsDir}`,
+        `会话日志目录：${info.sessionsDir}`,
+        `工作目录：${workingDir}`,
+        `运行环境：${info.platform}/${info.arch}，Electron ${info.electronVersion}，Node ${info.nodeVersion}`,
+      ].join('\n'),
+    }
   },
 })

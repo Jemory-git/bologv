@@ -107,7 +107,7 @@ export type AgentAction = Callable & {
 
 /** 动作结局：普通结果继续推理，移交结束当前 agent 的这一轮。 */
 export type ActionOutcome =
-  | { kind: 'result'; ok?: boolean; content: string; data?: Record<string, unknown> }
+  | { kind: 'result'; ok: boolean; content: string; data?: Record<string, unknown> }
   | { kind: 'handoff'; to: string; content: string; reason?: string }
 
 /** 一次 run 的结局：正常完成、预算暂停等待授权，或移交给另一个 agent。 */

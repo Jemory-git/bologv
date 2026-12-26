@@ -37,24 +37,25 @@ export const videoTranscode: ToolFactory = (ctx) => ({
     },
     required: ['input', 'output'],
   },
-  async run(args, execution): Promise<ToolResult | string> {
+  async run(args, execution): Promise<ToolResult> {
     const ffmpegPath = resolveBinary(ctx, 'ffmpeg')
     if (!ffmpegPath) {
       return {
+        ok: false,
         content: 'ffmpeg 未安装。请先 ensure_binary({name:"ffmpeg", action:"install"})。',
       }
     }
-    if (!ctx.shell) return 'shell 能力未启用。'
-    if (!ctx.fs) return 'fs 能力未启用。'
+    if (!ctx.shell) return { ok: false, content: 'shell 能力未启用。' }
+    if (!ctx.fs) return { ok: false, content: 'fs 能力未启用。' }
 
     const input = typeof args.input === 'string' ? args.input.trim() : ''
     const output = typeof args.output === 'string' ? args.output.trim() : ''
-    if (!input || !output) return 'input 和 output 都不能为空。'
+    if (!input || !output) return { ok: false, content: 'input 和 output 都不能为空。' }
 
     // 验证输入
-    try { await ctx.fs.stat(input) } catch { return `输入文件 "${input}" 不存在。${await stagedMissingHint(ctx.fs, input)}` }
+    try { await ctx.fs.stat(input) } catch { return { ok: false, content: `输入文件 "${input}" 不存在。${await stagedMissingHint(ctx.fs, input)}` } }
     const refusal = await writeRefusal(ctx.fs, output, 'artifact')
-    if (refusal !== undefined) return refusal
+    if (refusal !== undefined) return { ok: false, content: refusal }
 
     const wRaw = args.width as unknown
     const hRaw = args.height as unknown
@@ -66,7 +67,7 @@ export const videoTranscode: ToolFactory = (ctx) => ({
     const format = args.format as string | undefined
 
     if ((width !== undefined) !== (height !== undefined)) {
-      return 'width 和 height 必须同时给出。'
+      return { ok: false, content: 'width 和 height 必须同时给出。' }
     }
 
     // 组装命令
@@ -108,7 +109,7 @@ export const videoTranscode: ToolFactory = (ctx) => ({
     try {
       result = await ctx.shell.exec(parts.join(' '), { timeoutMs: 300_000, execution })
     } catch (err: any) {
-      return `执行失败：${err?.message ?? err}`
+      return { ok: false, content: `执行失败：${err?.message ?? err}` }
     } finally {
       stopWatching?.()
       await closeProgressFile(progressFile)
@@ -116,7 +117,7 @@ export const videoTranscode: ToolFactory = (ctx) => ({
 
     if (result.exitCode !== 0) {
       const tail = (result.stderr || '').split('\n').slice(-10).join('\n').trim()
-      return `ffmpeg 执行失败（exit ${result.exitCode}）：\n${tail}`
+      return { ok: false, content: `ffmpeg 执行失败（exit ${result.exitCode}）：\n${tail}` }
     }
 
     const artifact: ToolArtifact = {
@@ -131,6 +132,7 @@ export const videoTranscode: ToolFactory = (ctx) => ({
     const dims = width ? `${width}x${height}` : '原始尺寸'
     const fpsStr = fps ? `，${fps} fps` : ''
     return {
+      ok: true,
       content: `转码成功：${output}（${dims}${fpsStr}${bitrate ? `，码率 ${bitrate}` : ''}${format ? `，${format}` : ''}）`,
       data: { [ARTIFACTS_DATA_KEY]: [artifact] },
     }

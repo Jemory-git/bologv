@@ -122,9 +122,9 @@ async function actionCheck(ctx: ToolRunContext, name: string) {
     try {
       const { stdout } = await execFileAsync(path, ['-version'], { timeout: 5000 })
       const firstLine = stdout.split('\n')[0]?.trim() ?? ''
-      return { content: `已安装（本地）：${firstLine}\n路径：${path}` }
+      return { ok: true, content: `已安装（本地）：${firstLine}\n路径：${path}` }
     } catch {
-      return { content: `本地文件存在但无法执行，建议 force 重装。路径：${path}` }
+      return { ok: true, content: `本地文件存在但无法执行，建议 force 重装。路径：${path}` }
     }
   }
 
@@ -142,13 +142,14 @@ async function actionCheck(ctx: ToolRunContext, name: string) {
     try {
       const { stdout } = await execFileAsync(sysPath, ['-version'], { timeout: 5000 })
       const firstLine = stdout.split('\n')[0]?.trim() ?? ''
-      return { content: `已安装（系统 PATH）：${firstLine}\n路径：${sysPath}` }
+      return { ok: true, content: `已安装（系统 PATH）：${firstLine}\n路径：${sysPath}` }
     } catch {
-      return { content: `系统 PATH 中有 ${sysPath} 但无法执行。` }
+      return { ok: true, content: `系统 PATH 中有 ${sysPath} 但无法执行。` }
     }
   }
 
   return {
+    ok: true,
     content: `未安装。调用 ensure_binary({name:"${name}", action:"install"}) 自动下载安装。`,
   }
 }
@@ -164,7 +165,7 @@ async function actionInstall(ctx: ToolRunContext, name: string, force: boolean, 
   const localExe = join(localDir, process.platform === 'win32' ? `${spec.exe}.exe` : spec.exe)
 
   if (!force && fs.existsSync(localExe)) {
-    return { content: `已安装。路径：${localExe}。force=true 可重装。` }
+    return { ok: true, content: `已安装。路径：${localExe}。force=true 可重装。` }
   }
 
   await fsp.mkdir(localDir, { recursive: true })
@@ -251,7 +252,7 @@ async function actionInstall(ctx: ToolRunContext, name: string, force: boolean, 
   try {
     const { stdout } = await execFileAsync(localExe, ['-version'], { timeout: 5000 })
     const firstLine = stdout.split('\n')[0]?.trim() ?? ''
-    return { content: `安装成功：${firstLine}\n路径：${localExe}` }
+    return { ok: true, content: `安装成功：${firstLine}\n路径：${localExe}` }
   } catch (err: unknown) {
     return { ok: false, content: `安装完成但执行校验失败：${String(err)}。可手动运行 ${localExe} 确认。` }
   }
@@ -263,7 +264,7 @@ async function actionList(ctx: ToolRunContext) {
     const path = resolveBinary(binariesDir, n)
     return path ? `  ${n} ✓ 已安装（${path}）` : `  ${n} ✗ 未安装`
   })
-  return { content: `已知二进制安装状态：\n${results.join('\n')}` }
+  return { ok: true, content: `已知二进制安装状态：\n${results.join('\n')}` }
 }
 
 // —— 工具函数 ——
