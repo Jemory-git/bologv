@@ -6,6 +6,7 @@
  */
 import troubleshoot from './troubleshoot/SKILL.md'
 import explain from './explain/SKILL.md'
+import webSectionDigest from './web-section-digest/SKILL.md'
 
 /** 公共内置 skill 源文本；组合根聚合后注入 skills 服务。 */
-export const sharedSkillSources: readonly string[] = [troubleshoot, explain]
+export const sharedSkillSources: readonly string[] = [troubleshoot, explain, webSectionDigest]
